@@ -70,6 +70,38 @@ typedef enum {
     PB_TARGET_SOURCE_BED_PREHEAT,      // AUTO: bed preheat (params.auto_target_c)
 } pb_target_source_t;
 
+// The follow range for a printer chamber target (PB_SRC_TARGET_PRINTER_CHAMBER):
+// a target below follow_min_c gives no heat, a target above follow_max_c heats to
+// follow_max_c (clamp) or gives no heat (ignore). Persisted with the other params.
+// The range can only reduce heat: follow_max_c never exceeds the heater maximum.
+#define PB_POLICY_FOLLOW_LOWEST_C       30U   // the lowest target of a heat mode
+#define PB_POLICY_FOLLOW_MIN_DEFAULT_C  40U
+#define PB_POLICY_FOLLOW_MAX_DEFAULT_C  70U
+
+typedef enum {
+    PB_FOLLOW_NONE = 0,            // the target does not come from the printer chamber
+    PB_FOLLOW_NO_TARGET,           // the printer target is 0 (no target, or no print)
+    PB_FOLLOW_IN_RANGE,
+    PB_FOLLOW_BELOW_MIN,           // no heat
+    PB_FOLLOW_ABOVE_MAX_CLAMPED,   // heat to the maximum
+    PB_FOLLOW_ABOVE_MAX_IGNORED,   // no heat
+} pb_follow_status_t;
+
+// True if min_c..max_c is a valid follow range for a heater maximum of
+// heater_max_c: PB_POLICY_FOLLOW_LOWEST_C <= min_c <= max_c <= heater_max_c.
+static inline bool pb_policy_follow_range_valid(uint32_t min_c, uint32_t max_c,
+                                                float heater_max_c)
+{
+    return min_c >= PB_POLICY_FOLLOW_LOWEST_C && min_c <= max_c
+        && (float)max_c <= heater_max_c;
+}
+
+// Apply the follow range to a printer chamber target (pure, host-tested).
+// Returns the target to heat to (0 = no heat) and sets *status.
+float pb_follow_apply(float printer_c, float min_c, float max_c, bool ignore_above,
+                      pb_follow_status_t *status);
+const char *pb_follow_status_str(pb_follow_status_t status);
+
 typedef enum {
     PB_POLICY_OK = 0,
     PB_POLICY_INVALID,
@@ -100,6 +132,9 @@ typedef struct {
     float filter_temp_c;          // AUTO fan-only band: blower runs alone at bed>=this
     bool filter_auto_enable;      // enable the AUTO fan-only (filtration) band
     bool auto_follow_bed;         // preheat from printer bed setpoint before filament is reported
+    uint8_t follow_min_c;         // follow range of a printer chamber target (°C)
+    uint8_t follow_max_c;
+    bool follow_ignore_above;     // above follow_max_c: false = clamp, true = no heat
 } pb_policy_params_t;
 
 typedef struct {
@@ -110,6 +145,9 @@ typedef struct {
     float requested_target_c;
     float effective_target_c;
     pb_target_source_t target_source;
+    pb_follow_status_t follow_status;   // NONE unless target_source is PRINTER_CHAMBER
+    float follow_requested_c;           // the printer's chamber target
+    float follow_applied_c;             // after the follow range (0 = no heat)
     bool heater_demand;
     bool heater_output;
 
@@ -261,6 +299,12 @@ void pb_policy_set_env(
 // Set true when the active filament resolves to a configured zone. This separate
 // flag preserves an explicit Off (0 °C) zone, which must override bed preheat.
 void pb_policy_set_source_zone_available(bool available);
+
+// Set the follow range of a printer chamber target. Checks
+// pb_policy_follow_range_valid() against the live heater maximum, else returns
+// PB_POLICY_INVALID and changes nothing. Persists; never changes the mode.
+pb_policy_result_t pb_policy_set_follow_range(uint8_t min_c, uint8_t max_c,
+                                              bool ignore_above);
 
 // pb_policy_set_env() with the kind of src_target_c, in one locked update, so a
 // snapshot never shows a target with the kind of the previous call.

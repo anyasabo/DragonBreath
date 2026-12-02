@@ -10,6 +10,7 @@
 #include "pb_leds.h"
 #include "pb_policy.h"
 #include "pb_httpd_input.h"
+#include "pb_httpd_follow.h"
 #include "dc_source.h"
 #include "dc_bambu.h"
 #include "dc_moonraker.h"
@@ -273,6 +274,15 @@ static cJSON *state_json(const pb_policy_snapshot_t *s)
     add_num1(target, "maximum_c", pb_heater_get_max_target_c());
     cJSON_AddStringToObject(target, "source",
                             pb_policy_target_source_str(s->target_source));
+    // The follow range result of a printer chamber target; null for other sources.
+    if (s->follow_status != PB_FOLLOW_NONE) {
+        cJSON *follow = cJSON_AddObjectToObject(target, "follow");
+        add_num1(follow, "requested_c", s->follow_requested_c);
+        add_num1(follow, "applied_c", s->follow_applied_c);
+        cJSON_AddStringToObject(follow, "status", pb_follow_status_str(s->follow_status));
+    } else {
+        cJSON_AddNullToObject(target, "follow");
+    }
 
     cJSON *config = cJSON_AddObjectToObject(o, "config");
     add_num1(config, "max", pb_heater_get_max_target_c());
@@ -398,6 +408,10 @@ static cJSON *state_json(const pb_policy_snapshot_t *s)
     add_num1(pj, "filter_temp_c", s->params.filter_temp_c);
     cJSON_AddBoolToObject(pj, "filter_auto_enable", s->params.filter_auto_enable);
     cJSON_AddBoolToObject(pj, "auto_follow_bed", s->params.auto_follow_bed);
+    cJSON_AddNumberToObject(pj, "follow_min_c", s->params.follow_min_c);
+    cJSON_AddNumberToObject(pj, "follow_max_c", s->params.follow_max_c);
+    cJSON_AddStringToObject(pj, "follow_above_max",
+                            s->params.follow_ignore_above ? "ignore" : "clamp");
 
     // First-heat check (docs/SAFETY.md). `state` is this session, `stored` the
     // NVS result, `stock_hint` the stock firmware's ntc_bit (never applied).
@@ -583,6 +597,7 @@ static esp_err_t info_get(httpd_req_t *req)
     cJSON_AddItemToArray(cap, cJSON_CreateString("drying"));
     cJSON_AddItemToArray(cap, cJSON_CreateString("lease_heartbeat"));
     cJSON_AddItemToArray(cap, cJSON_CreateString("timed_power_on"));
+    cJSON_AddItemToArray(cap, cJSON_CreateString("auto_follow_range"));
     cJSON_AddItemToArray(cap, cJSON_CreateString("sse"));
     return send_json(req, o);
 }
@@ -951,7 +966,9 @@ static esp_err_t settings_send(httpd_req_t *req)
     pb_heater_foldback_thresholds(pb_ntc_rref_kohm(), &fbdef_cut, &fbdef_resume);
     pb_heater_first_heat_t fh;
     pb_heater_get_first_heat(&fh);
-    char buf[840];
+    pb_policy_params_t pp;
+    pb_policy_get_params(&pp);
+    char buf[920];
     int n = snprintf(buf, sizeof buf,
         "{\"max\":%.1f,\"max_min\":%.1f,\"max_abs\":%.1f,"
         "\"comms_ms\":%u,\"comms_ms_min\":%u,\"comms_ms_max\":%u,"
@@ -959,6 +976,7 @@ static esp_err_t settings_send(httpd_req_t *req)
         "\"fb_cut\":%.1f,\"fb_cut_default\":%.1f,\"fb_cut_min\":%.1f,\"fb_cut_max\":%.1f,"
         "\"filter_temp\":%.1f,\"filter_temp_min\":%.1f,\"filter_temp_max\":%.1f,"
         "\"filter_auto\":%s,"
+        "\"follow_min\":%u,\"follow_max\":%u,\"follow_above\":\"%s\",\"follow_lowest\":%u,"
         "\"leds_enabled\":%s,"
         "\"swap_thermistors\":%s,\"swap_thermistors_active\":%s,"
         "\"first_heat_stored\":\"%s\",\"first_heat_stock_hint\":\"%s\"}",
@@ -979,6 +997,9 @@ static esp_err_t settings_send(httpd_req_t *req)
         (double)PB_POLICY_FILTER_TEMP_MIN_C,
         (double)PB_POLICY_FILTER_TEMP_MAX_C,
         pb_policy_get_filter_auto_enable() ? "true" : "false",
+        (unsigned)pp.follow_min_c, (unsigned)pp.follow_max_c,
+        pp.follow_ignore_above ? "ignore" : "clamp",
+        (unsigned)PB_POLICY_FOLLOW_LOWEST_C,
         pb_leds_get_enabled() ? "true" : "false",
         pb_ntc_get_swap_thermistors() ? "true" : "false",
         pb_ntc_get_swap_thermistors_active() ? "true" : "false",
@@ -1024,10 +1045,30 @@ static esp_err_t settings_post(httpd_req_t *req)
     pb_httpd_settings_t s;
     const char *bad = pb_httpd_settings_parse(q, &s);
     if (bad) { httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, bad); return ESP_FAIL; }
+    // Follow range of a printer chamber target: check it with the other fields,
+    // against the max that this request leaves (pb_heater clamps a new max).
+    pb_httpd_follow_t follow;
+    {
+        char fmin[8], fmax[8], fab[8];
+        bool hmin = httpd_query_key_value(q, "follow_min", fmin, sizeof fmin) == ESP_OK;
+        bool hmax = httpd_query_key_value(q, "follow_max", fmax, sizeof fmax) == ESP_OK;
+        bool hab = httpd_query_key_value(q, "follow_above", fab, sizeof fab) == ESP_OK;
+        pb_policy_params_t pp;
+        pb_policy_get_params(&pp);
+        const pb_httpd_follow_t cur = { false, pp.follow_min_c, pp.follow_max_c,
+                                        pp.follow_ignore_above };
+        float new_max = pb_heater_get_max_target_c();
+        if (s.has_max)
+            new_max = fminf(fmaxf(s.max, PB_HEATER_MIN_TARGET_C), PB_HEATER_ABS_MAX_TARGET_C);
+        const char *ferr = pb_httpd_follow_parse(hmin ? fmin : NULL, hmax ? fmax : NULL,
+                                                 hab ? fab : NULL, &cur, new_max, &follow);
+        if (ferr) { httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, ferr); return ESP_FAIL; }
+    }
     if (!s.has_max && !s.has_comms_ms && !s.has_cool_release && !s.has_fb_cut
             && !s.has_filter_temp && !s.has_filter_auto && !s.has_leds_enabled && !s.has_swap
-            && !s.has_first_heat_rerun && !s.has_first_heat_apply_swap) {
-        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "no known settings (max, comms_ms, cool_release, fb_cut, filter_temp, filter_auto, leds_enabled, swap_thermistors, first_heat_rerun, first_heat_apply_swap)");
+            && !s.has_first_heat_rerun && !s.has_first_heat_apply_swap
+            && !follow.given) {
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "no known settings (max, comms_ms, cool_release, fb_cut, filter_temp, filter_auto, follow_min, follow_max, follow_above, leds_enabled, swap_thermistors, first_heat_rerun, first_heat_apply_swap)");
         return ESP_FAIL;
     }
     // first_heat_apply_swap needs a stored "wrong_roles" result. Check it before
@@ -1053,6 +1094,12 @@ static esp_err_t settings_post(httpd_req_t *req)
         if (pb_policy_set_filter_config(ft, fa) != PB_POLICY_OK)
             return api_error(req, "500 Internal Server Error", "internal",
                              "could not set the filtration band", NULL);
+    }
+    if (follow.given
+            && pb_policy_set_follow_range(follow.min_c, follow.max_c, follow.ignore_above)
+               != PB_POLICY_OK) {
+        return api_error(req, "500 Internal Server Error", "internal",
+                         "could not set the follow range", NULL);
     }
     if (s.has_leds_enabled && pb_leds_set_enabled(s.leds_enabled) != ESP_OK)   // persists; may fail
         return api_error(req, "500 Internal Server Error", "persist_failed",

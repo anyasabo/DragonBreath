@@ -170,7 +170,7 @@ the blower — whenever `filter_auto` is enabled, Moonraker is connected, and th
 mode (it runs even while idle). AUTO heat engagement is separate: every source
 (Klipper, Bambu, PrusaLink) uses the active print's filament-zone target.
 
-Some printer firmware sends `printer.target_chamber` and `printer.temp_chamber` in the PrusaLink `GET /api/v1/status`. Stock Prusa firmware does not send them. If the printer sends `target_chamber`, AUTO heats to that target. Then AUTO does not use the filament zone or the bed preheat. A target of 0 means that the printer has no chamber target, so AUTO does not heat. While AUTO follows that target, it regulates from `temp_chamber`. If the printer does not send `temp_chamber`, AUTO regulates from the local chamber NTC. The local NTC and PTC remain the safety sensors (`docs/SAFETY.md`, "Regulation from a printer chamber sensor"). If the printer goes offline or its status becomes stale, AUTO stops the heat. The printer clears its chamber target at the end of each print, so AUTO then stops the heat.
+Some printer firmware sends `printer.target_chamber` and `printer.temp_chamber` in the PrusaLink `GET /api/v1/status`. Stock Prusa firmware does not send them. If the printer sends `target_chamber`, AUTO does not use the filament zone or the bed preheat. During a print (`printer.state` `PRINTING` or `PAUSED`), AUTO heats to that target. In other states, AUTO does not heat. The reason: the printer keeps a chamber target also with no print. A menu preheat or a filament load with preheat sets it. Only the end of a print, Cooldown or `M141 S0` clears it, and the printer safety timer does not. A target of 0 means that the printer has no chamber target, so AUTO does not heat. While AUTO follows that target, it regulates from `temp_chamber`. If the printer does not send `temp_chamber`, AUTO regulates from the local chamber NTC. The local NTC and PTC remain the safety sensors (`docs/SAFETY.md`, "Regulation from a printer chamber sensor"). If the printer goes offline or its status becomes stale, AUTO stops the heat. At the end of a print, the state is no longer `PRINTING`, so AUTO stops the heat.
 
 `target.source` tells where `target.effective_c` comes from:
 
@@ -180,7 +180,7 @@ Some printer firmware sends `printer.target_chamber` and `printer.temp_chamber` 
 | `manual` | The `power_on` target (Manual). |
 | `drying` | The `drying_start` target. |
 | `filament_zone` | AUTO: the zone of the printing filament. The zone can be Off (0). |
-| `printer_chamber` | AUTO: the chamber target of the printer (PrusaLink `target_chamber`). The target can be 0. |
+| `printer_chamber` | AUTO: the chamber target of the printer (PrusaLink `target_chamber`). The effective target is 0 if the printer has no target or does not print. |
 | `bed_preheat` | AUTO: the preheat target (`params.auto_target_c`). "Follow the bed" is on and no zone applies. |
 
 In AUTO, `target.source` also names an input that holds the heat at 0. `environment.auto_engaged` tells whether AUTO heats.

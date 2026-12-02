@@ -2,6 +2,7 @@
 #include "db_prusa_auto.h"
 
 #include <math.h>
+#include <string.h>
 
 void db_prusa_auto_input(const dc_prusa_status_t *ps, db_zone_resolve_fn resolve,
                          db_auto_input_t *out)
@@ -21,10 +22,19 @@ void db_prusa_auto_input(const dc_prusa_status_t *ps, db_zone_resolve_fn resolve
     out->bed_target_c = ps->bed_target;
 
     if (isfinite(ps->chamber_target)) {
-        // pb_policy_set_env() clamps the target to 0..PB_HEATER_ABS_MAX_TARGET_C.
+        // The printer keeps a chamber target also with no print: a menu preheat
+        // (Buddy M1700) or a filament load with preheat sets it, and only the end
+        // of a print, Cooldown or M141 S0 clears it. The printer safety timer does
+        // not clear it. Thus follow it only during a print, the same gate as the
+        // filament material of dc_prusa. Else hold the heat at 0, and do not fall
+        // back to the zone table or the bed preheat.
         out->src_target = PB_SRC_TARGET_PRINTER_CHAMBER;
-        out->src_target_c = ps->chamber_target;
-        if (isfinite(ps->chamber_temp)) out->chamber_src_c = ps->chamber_temp;
+        if (strcmp(ps->printer_state, "PRINTING") == 0 ||
+            strcmp(ps->printer_state, "PAUSED") == 0) {
+            // pb_policy_set_env_target() clamps it to 0..PB_HEATER_ABS_MAX_TARGET_C.
+            out->src_target_c = ps->chamber_target;
+            if (isfinite(ps->chamber_temp)) out->chamber_src_c = ps->chamber_temp;
+        }
         return;
     }
 

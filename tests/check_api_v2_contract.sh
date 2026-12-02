@@ -66,7 +66,7 @@ fi
 grep -q "EventSource('/api/v2/events')" "$portal"    # SSE observer
 grep -q "if(polling)" "$portal"                      # serialized poll fallback (no overlapping fetches)
 grep -q "lease_id:id" "$portal"                      # heartbeat sends the exact device-issued lease
-grep -q "takeLease(r.lease_id)" "$portal"            # lease taken only from the command response
+grep -q "takeLease(r.lease_id, r)" "$portal"         # lease (and its time) taken only from the command response
 grep -q "indexOf('timed_power_on')" "$portal"        # timed Manual run only if the device advertises it
 grep -q "l.owner!==actor" "$portal"                  # a stale/foreign lease is dropped
 grep -q "s.target.maximum_c" "$portal"               # UI honors the runtime max-target ceiling

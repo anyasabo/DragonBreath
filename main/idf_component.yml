@@ -4,52 +4,52 @@ dependencies:
   dc_prusa:
     git: https://github.com/anyasabo/dragon-core.git
     path: components/dc_prusa
-    version: f3065f5c6040d603462bb280bd5cf1910fd8eabd
+    version: 8e39061edff8ee1e23214a7041027c48134fcbe6
   dc_evlog:
     git: https://github.com/anyasabo/dragon-core.git
     path: components/dc_evlog
-    version: f3065f5c6040d603462bb280bd5cf1910fd8eabd
+    version: 8e39061edff8ee1e23214a7041027c48134fcbe6
   dc_source:
     git: https://github.com/anyasabo/dragon-core.git
     path: components/dc_source
-    version: f3065f5c6040d603462bb280bd5cf1910fd8eabd
+    version: 8e39061edff8ee1e23214a7041027c48134fcbe6
   dc_bambu:
     git: https://github.com/anyasabo/dragon-core.git
     path: components/dc_bambu
-    version: f3065f5c6040d603462bb280bd5cf1910fd8eabd
+    version: 8e39061edff8ee1e23214a7041027c48134fcbe6
   dc_wifi:
     git: https://github.com/anyasabo/dragon-core.git
     path: components/dc_wifi
-    version: f3065f5c6040d603462bb280bd5cf1910fd8eabd
+    version: 8e39061edff8ee1e23214a7041027c48134fcbe6
   dc_moonraker:
     git: https://github.com/anyasabo/dragon-core.git
     path: components/dc_moonraker
-    version: f3065f5c6040d603462bb280bd5cf1910fd8eabd
+    version: 8e39061edff8ee1e23214a7041027c48134fcbe6
   dc_ui:
     git: https://github.com/anyasabo/dragon-core.git
     path: components/dc_ui
-    version: f3065f5c6040d603462bb280bd5cf1910fd8eabd
+    version: 8e39061edff8ee1e23214a7041027c48134fcbe6
   dc_mqtt:
     git: https://github.com/anyasabo/dragon-core.git
     path: components/dc_mqtt
-    version: f3065f5c6040d603462bb280bd5cf1910fd8eabd
+    version: 8e39061edff8ee1e23214a7041027c48134fcbe6
   dc_portal:
     git: https://github.com/anyasabo/dragon-core.git
     path: components/dc_portal
-    version: f3065f5c6040d603462bb280bd5cf1910fd8eabd
+    version: 8e39061edff8ee1e23214a7041027c48134fcbe6
   dc_pid:
     git: https://github.com/anyasabo/dragon-core.git
     path: components/dc_pid
-    version: f3065f5c6040d603462bb280bd5cf1910fd8eabd
+    version: 8e39061edff8ee1e23214a7041027c48134fcbe6
   dc_peer:
     git: https://github.com/anyasabo/dragon-core.git
     path: components/dc_peer
-    version: f3065f5c6040d603462bb280bd5cf1910fd8eabd
+    version: 8e39061edff8ee1e23214a7041027c48134fcbe6
   dc_time:
     git: https://github.com/anyasabo/dragon-core.git
     path: components/dc_time
-    version: f3065f5c6040d603462bb280bd5cf1910fd8eabd
+    version: 8e39061edff8ee1e23214a7041027c48134fcbe6
   dc_syslog:
     git: https://github.com/anyasabo/dragon-core.git
     path: components/dc_syslog
-    version: f3065f5c6040d603462bb280bd5cf1910fd8eabd
+    version: 8e39061edff8ee1e23214a7041027c48134fcbe6

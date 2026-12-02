@@ -1046,22 +1046,20 @@ static esp_err_t settings_post(httpd_req_t *req)
     const char *bad = pb_httpd_settings_parse(q, &s);
     if (bad) { httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, bad); return ESP_FAIL; }
     // Follow range of a printer chamber target: check it with the other fields,
-    // against the max that this request leaves (pb_heater clamps a new max).
+    // against the max that this request leaves (the clamp of pb_heater), with the
+    // stored range fitted under that max (a lower max pulls it down).
     pb_httpd_follow_t follow;
     {
-        char fmin[8], fmax[8], fab[8];
-        bool hmin = httpd_query_key_value(q, "follow_min", fmin, sizeof fmin) == ESP_OK;
-        bool hmax = httpd_query_key_value(q, "follow_max", fmax, sizeof fmax) == ESP_OK;
-        bool hab = httpd_query_key_value(q, "follow_above", fab, sizeof fab) == ESP_OK;
+        const float new_max = pb_httpd_settings_new_max(
+            s.has_max, s.max, pb_heater_get_max_target_c(),
+            PB_HEATER_MIN_TARGET_C, PB_HEATER_ABS_MAX_TARGET_C);
         pb_policy_params_t pp;
         pb_policy_get_params(&pp);
-        const pb_httpd_follow_t cur = { false, pp.follow_min_c, pp.follow_max_c,
-                                        pp.follow_ignore_above };
-        float new_max = pb_heater_get_max_target_c();
-        if (s.has_max)
-            new_max = fminf(fmaxf(s.max, PB_HEATER_MIN_TARGET_C), PB_HEATER_ABS_MAX_TARGET_C);
-        const char *ferr = pb_httpd_follow_parse(hmin ? fmin : NULL, hmax ? fmax : NULL,
-                                                 hab ? fab : NULL, &cur, new_max, &follow);
+        pb_httpd_follow_t cur = { false, pp.follow_min_c, pp.follow_max_c,
+                                  pp.follow_ignore_above };
+        pb_policy_follow_fit(&cur.min_c, &cur.max_c, new_max);
+        const char *ferr = pb_httpd_follow_from_query(httpd_query_key_value, q, &cur,
+                                                      new_max, &follow);
         if (ferr) { httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, ferr); return ESP_FAIL; }
     }
     if (!s.has_max && !s.has_comms_ms && !s.has_cool_release && !s.has_fb_cut
@@ -1081,7 +1079,11 @@ static esp_err_t settings_post(httpd_req_t *req)
                              "no stored first-heat wrong_roles result", NULL);
     }
 
-    if (s.has_max) pb_heater_set_max_target_c(s.max);                    // clamps + persists
+    if (s.has_max) {
+        pb_heater_set_max_target_c(s.max);                               // clamps + persists
+        // A lower max pulls the stored follow range down to it (and persists it).
+        pb_policy_follow_fit_to_max(pb_heater_get_max_target_c());
+    }
     if (s.has_comms_ms) pb_heater_set_comms_timeout_ms(s.comms_ms);      // clamps + persists
     if (s.has_cool_release) pb_heater_set_cool_release_c(s.cool_release); // clamps + persists
     if (s.has_fb_cut) pb_heater_set_fb_cut_c(s.fb_cut);   // 0 clears override -> auto; else clamps [90,104] + persists

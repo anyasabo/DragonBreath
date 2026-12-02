@@ -706,7 +706,7 @@ These predate/sit beside the versioned control surface and are stable:
   next heat checks the new mapping. Without a stored `wrong_roles` result the
   response is HTTP 409 and no field changes. The firmware never applies a swap
   by itself.
-  `follow_min=<°C>&follow_max=<°C>&follow_above=<clamp|ignore>`: each field is optional. An absent field keeps its value. `follow_min` and `follow_max` must be whole numbers (digits only). The result must agree with 30 ≤ `follow_min` ≤ `follow_max` ≤ the current `max`. The device checks the three fields before it changes a setting. If a check fails, the answer is HTTP 400 and the follow range does not change. The range is persisted.
+  `follow_min=<°C>&follow_max=<°C>&follow_above=<clamp|ignore>`: each field is optional. An absent field keeps its value. `follow_min` and `follow_max` must be whole numbers (digits only). The result must agree with 30 ≤ `follow_min` ≤ `follow_max` ≤ `max`. Here `max` is the value after this request, so a `max` in the same request counts. A value that is too long is a bad value. The device checks the three fields before it changes a setting. If a check fails, the answer is HTTP 400 and no setting changes. The range is persisted. A lower `max` also lowers the stored range. Then `follow_max` goes down to the new `max`. If `follow_min` is higher than the new `follow_max`, it goes down to `follow_max`. A higher `max` does not raise the range.
 - `GET /api/v2/calibration` — the per-channel temperature calibration offsets plus
   their bounds and the live readings:
   `{"api_version":2,"chamber_offset_c","ptc_offset_c","min":-5,"max":5,"chamber_c","ptc_c","chamber_raw_c","ptc_raw_c"}`.

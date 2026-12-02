@@ -4,8 +4,10 @@
 // follow_max (whole °C) and follow_above ("clamp" or "ignore"). Pure: the host
 // test tests/pb_httpd_follow_host_test.c uses it. It applies nothing.
 
+#include "esp_err.h"
 #include "pb_policy.h"
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <string.h>
 
@@ -50,4 +52,35 @@ static inline const char *pb_httpd_follow_parse(
     if (out->given && !pb_policy_follow_range_valid(out->min_c, out->max_c, heater_max_c))
         return "follow range must be 30 <= follow_min <= follow_max <= max";
     return NULL;
+}
+
+// The max that a /settings request leaves: the requested max, clamped to lo..hi
+// as pb_heater_set_max_target_c() does, else the current max.
+static inline float pb_httpd_settings_new_max(bool has_max, float max_c, float current_c,
+                                              float lo_c, float hi_c)
+{
+    if (!has_max) return current_c;
+    return max_c < lo_c ? lo_c : (max_c > hi_c ? hi_c : max_c);
+}
+
+// httpd_query_key_value() in the firmware; a fake in the host test.
+typedef esp_err_t (*pb_httpd_query_fn)(const char *q, const char *key, char *val, size_t size);
+
+// Read the three follow fields of query q and check them (pb_httpd_follow_parse).
+// A field that does not fit its buffer is a bad field, never an absent one.
+static inline const char *pb_httpd_follow_from_query(
+    pb_httpd_query_fn query, const char *q, const pb_httpd_follow_t *cur,
+    float new_max_c, pb_httpd_follow_t *out)
+{
+    static const char *const keys[3] = { "follow_min", "follow_max", "follow_above" };
+    static const char *const bad[3] = { "bad follow_min", "bad follow_max",
+                                        "bad follow_above (clamp or ignore)" };
+    char val[3][8];
+    const char *arg[3] = { NULL, NULL, NULL };
+    for (int i = 0; i < 3; i++) {
+        esp_err_t r = query(q, keys[i], val[i], sizeof val[i]);
+        if (r == ESP_OK) arg[i] = val[i];
+        else if (r != ESP_ERR_NOT_FOUND) { *out = *cur; return bad[i]; }
+    }
+    return pb_httpd_follow_parse(arg[0], arg[1], arg[2], cur, new_max_c, out);
 }

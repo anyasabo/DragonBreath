@@ -41,6 +41,24 @@ typedef enum {
     DB_SOURCE_WATCHDOG,
 } db_source_t;
 
+// What sets the chamber target that the control source gives to AUTO.
+typedef enum {
+    PB_SRC_TARGET_NONE = 0,         // no source target: bed preheat or idle
+    PB_SRC_TARGET_FILAMENT_ZONE,    // the zone of the printing filament (0 = Off zone)
+    PB_SRC_TARGET_PRINTER_CHAMBER,  // the printer's own chamber target (0 = no target)
+} pb_src_target_t;
+
+// Where the effective target of the current mode comes from (state JSON
+// target.source).
+typedef enum {
+    PB_TARGET_SOURCE_NONE = 0,         // no heat target
+    PB_TARGET_SOURCE_MANUAL,           // POWER_ON target
+    PB_TARGET_SOURCE_DRYING,           // drying target
+    PB_TARGET_SOURCE_FILAMENT_ZONE,    // AUTO: filament zone
+    PB_TARGET_SOURCE_PRINTER_CHAMBER,  // AUTO: the printer's chamber target
+    PB_TARGET_SOURCE_BED_PREHEAT,      // AUTO: bed preheat (params.auto_target_c)
+} pb_target_source_t;
+
 typedef enum {
     PB_POLICY_OK = 0,
     PB_POLICY_INVALID,
@@ -80,6 +98,7 @@ typedef struct {
 
     float requested_target_c;
     float effective_target_c;
+    pb_target_source_t target_source;
     bool heater_demand;
     bool heater_output;
 
@@ -217,7 +236,15 @@ void pb_policy_set_env(
 
 // Set true when the active filament resolves to a configured zone. This separate
 // flag preserves an explicit Off (0 °C) zone, which must override bed preheat.
+// Same as pb_policy_set_source_target(available ? FILAMENT_ZONE : NONE).
 void pb_policy_set_source_zone_available(bool available);
+
+// Tell what sets src_target_c of the last pb_policy_set_env() call. Call it after
+// pb_policy_set_env(), which resets it to FILAMENT_ZONE if src_target_c > 0, else
+// to NONE. Each value other than NONE replaces the bed preheat, also with a target
+// of 0. PRINTER_CHAMBER: the printer reports its own chamber target (for example
+// PrusaLink target_chamber), so AUTO follows the printer, not the zone table.
+void pb_policy_set_source_target(pb_src_target_t kind);
 
 // Report whether the Klipper `[dragonbreath]` helper is present on the printer's
 // Moonraker (dc_moonraker's db_present). The helper is itself a manual chamber
@@ -282,4 +309,5 @@ void pb_policy_get_snapshot(pb_policy_snapshot_t *out);
 pb_mode_t pb_policy_get_mode(void);
 const char *pb_policy_mode_str(pb_mode_t mode);
 const char *pb_policy_source_str(db_source_t source);
+const char *pb_policy_target_source_str(pb_target_source_t source);
 const char *pb_policy_result_str(pb_policy_result_t result);

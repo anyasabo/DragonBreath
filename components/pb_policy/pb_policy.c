@@ -85,9 +85,11 @@ typedef struct {
     bool auto_engaged;
     bool auto_filtering;         // AUTO fan-only band latch (blower on, no heat)
     float src_target_c;          // source-requested chamber target (e.g. Bambu filament
-    bool src_zone_available;      // matched filament zone; true even when explicitly Off
                                  // zone); 0 = none. When >0 in AUTO it engages heat to
                                  // this target directly, bypassing the bed threshold.
+    pb_src_target_t src_target;  // what sets src_target_c. Not NONE: a matched filament
+                                 // zone (also an explicit Off zone) or a printer chamber
+                                 // target (also 0); either one replaces the bed preheat.
     float chamber_src_c;         // printer-reported chamber temperature;
                                  // NAN = unavailable; used for regulation when
                                  // the external source is live
@@ -764,18 +766,26 @@ void pb_policy_set_env(
     s.bed_target_c = isfinite(bed_target_c) ? bed_target_c : 0.0f;
     s.mk_connected = source_connected;
     s.src_target_c = src_target_c;
-    s.src_zone_available = src_target_c > 0.0f;
+    s.src_target = src_target_c > 0.0f ? PB_SRC_TARGET_FILAMENT_ZONE : PB_SRC_TARGET_NONE;
     s.chamber_src_c = isfinite(chamber_src_c) ? chamber_src_c : NAN;
 
     xSemaphoreGive(s_lock);
 }
 
-void pb_policy_set_source_zone_available(bool available)
+void pb_policy_set_source_target(pb_src_target_t kind)
 {
     if (!s_lock) return;
+    if (kind != PB_SRC_TARGET_FILAMENT_ZONE && kind != PB_SRC_TARGET_PRINTER_CHAMBER)
+        kind = PB_SRC_TARGET_NONE;
     xSemaphoreTake(s_lock, portMAX_DELAY);
-    s.src_zone_available = available;
+    s.src_target = kind;
     xSemaphoreGive(s_lock);
+}
+
+void pb_policy_set_source_zone_available(bool available)
+{
+    pb_policy_set_source_target(available ? PB_SRC_TARGET_FILAMENT_ZONE
+                                          : PB_SRC_TARGET_NONE);
 }
 
 void pb_policy_set_klipper_helper(bool present)
@@ -1086,6 +1096,10 @@ void pb_policy_tick(void)
             // engages only while the source is connected and reporting a zone target,
             // and always to that target. Safety cutoffs are evaluated elsewhere and
             // are unaffected; this only ever narrows when AUTO heats.
+            // A printer chamber target (PrusaLink target_chamber) takes the place of
+            // the filament zone: AUTO heats to the printer's target (0 = idle) and
+            // never uses the zone table or the bed preheat for it.
+            bool src_target_set = s.src_target != PB_SRC_TARGET_NONE;
             bool was_engaged = s.auto_engaged;
             // When the Klipper [dragonbreath] helper is installed it is the active
             // manual controller; AUTO must not also drive the heater (two pieces of
@@ -1093,13 +1107,13 @@ void pb_policy_tick(void)
             // while the helper is present — the helper's commands drive POWER_ON
             // instead. Remove the helper and AUTO resumes on the next tick.
             bool bed_preheat = s.params.auto_follow_bed && s.bed_target_c > 0.0f
-                               && !s.src_zone_available;
+                               && !src_target_set;
             s.auto_engaged = (!s.klipper_helper_present && s.mk_connected
                               && (s.src_target_c > 0.0f || bed_preheat));
             if (s.auto_engaged != was_engaged)
                 revision_advance_locked(s.source);
             if (s.auto_engaged) {
-                target = s.src_zone_available ? s.src_target_c : s.params.auto_target_c;
+                target = src_target_set ? s.src_target_c : s.params.auto_target_c;
                 autonomous = true;
             }
             break;
@@ -1252,6 +1266,30 @@ void pb_policy_tick(void)
     }
 }
 
+// Where the effective target of the current mode comes from. AUTO names its
+// input also while that input holds the heat at 0 (an Off zone, or no printer
+// chamber target), so a client can tell why AUTO waits.
+static pb_target_source_t target_source_locked(void)
+{
+    switch (s.mode) {
+        case PB_MODE_POWER_ON: return PB_TARGET_SOURCE_MANUAL;
+        case PB_MODE_DRYING:   return PB_TARGET_SOURCE_DRYING;
+        case PB_MODE_AUTO:
+            if (s.klipper_helper_present || !s.mk_connected)
+                return PB_TARGET_SOURCE_NONE;
+            if (s.src_target == PB_SRC_TARGET_PRINTER_CHAMBER)
+                return PB_TARGET_SOURCE_PRINTER_CHAMBER;
+            if (s.src_target == PB_SRC_TARGET_FILAMENT_ZONE)
+                return PB_TARGET_SOURCE_FILAMENT_ZONE;
+            // With no source target, an engaged AUTO heats to the preheat target.
+            return s.auto_engaged ? PB_TARGET_SOURCE_BED_PREHEAT
+                                  : PB_TARGET_SOURCE_NONE;
+        case PB_MODE_OFF:
+        default:
+            return PB_TARGET_SOURCE_NONE;
+    }
+}
+
 void pb_policy_get_snapshot(pb_policy_snapshot_t *out)
 {
     if (!out) return;
@@ -1264,6 +1302,7 @@ void pb_policy_get_snapshot(pb_policy_snapshot_t *out)
     out->mode = s.mode;
     out->source = s.source;
     out->requested_target_c = s.requested_target_c;
+    out->target_source = target_source_locked();
     out->requested_fan_percent = s.requested_fan_percent;
     out->moonraker_connected = s.mk_connected;
     out->bed_c = s.bed_c;
@@ -1344,6 +1383,19 @@ const char *pb_policy_source_str(db_source_t source)
         case DB_SOURCE_WATCHDOG:return "watchdog";
         case DB_SOURCE_BOOT:
         default:                return "boot";
+    }
+}
+
+const char *pb_policy_target_source_str(pb_target_source_t source)
+{
+    switch (source) {
+        case PB_TARGET_SOURCE_MANUAL:          return "manual";
+        case PB_TARGET_SOURCE_DRYING:          return "drying";
+        case PB_TARGET_SOURCE_FILAMENT_ZONE:   return "filament_zone";
+        case PB_TARGET_SOURCE_PRINTER_CHAMBER: return "printer_chamber";
+        case PB_TARGET_SOURCE_BED_PREHEAT:     return "bed_preheat";
+        case PB_TARGET_SOURCE_NONE:
+        default:                               return "none";
     }
 }
 

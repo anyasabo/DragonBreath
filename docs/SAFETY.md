@@ -43,6 +43,13 @@ guarantee** — no firmware can promise the absence of every fault.
 - **Boot state** → SSR forced OFF in `pb_heater_init()` before anything else runs;
   a hung control loop trips the task watchdog (`CONFIG_ESP_TASK_WDT_PANIC`).
 
+## Regulation from a printer chamber sensor
+In AUTO, a printer can supply the chamber value for regulation. This applies to a Bambu printer (an opt-in setting) and to a PrusaLink printer that sends its own chamber target. That value only changes how much heat the regulation asks for. All safety decisions stay on the local sensors:
+- The 105 °C PTC cutoff, the 85 °C chamber cutoff, the sensor fault trips and the element foldback do not change.
+- While a printer value regulates, a local chamber foldback cuts the heat at 72 °C on the local chamber NTC. The heat resumes below 67 °C. Thus a printer sensor that reads too low cannot push the local chamber air above 72 °C.
+- The target clamp (`max`, at most 70 °C) also applies to a printer target.
+- If the printer value is missing, the local chamber NTC regulates. If the printer goes offline or its status becomes stale, AUTO stops the heat.
+
 ## Sensor calibration is bounded (cannot defeat a cutoff)
 Each temperature channel (chamber, PTC) has a user-settable calibration
 **offset** so a mis-reading sensor can be corrected. The offset is **hard-clamped

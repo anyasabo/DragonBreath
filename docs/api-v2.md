@@ -52,7 +52,8 @@ The complete snapshot, not locally remembered intent, is the source of truth:
   "target": {
     "requested_c": 45.0,
     "effective_c": 45.0,
-    "maximum_c": 70.0
+    "maximum_c": 70.0,
+    "source": "manual"
   },
   "config": {
     "max": 70.0,
@@ -169,6 +170,21 @@ the blower — whenever `filter_auto` is enabled, Moonraker is connected, and th
 mode (it runs even while idle). AUTO heat engagement is separate: every source
 (Klipper, Bambu, PrusaLink) uses the active print's filament-zone target.
 
+Some printer firmware sends `printer.target_chamber` and `printer.temp_chamber` in the PrusaLink `GET /api/v1/status`. Stock Prusa firmware does not send them. If the printer sends `target_chamber`, AUTO heats to that target. Then AUTO does not use the filament zone or the bed preheat. A target of 0 means that the printer has no chamber target, so AUTO does not heat. While AUTO follows that target, it regulates from `temp_chamber`. If the printer does not send `temp_chamber`, AUTO regulates from the local chamber NTC. The local NTC and PTC remain the safety sensors (`docs/SAFETY.md`, "Regulation from a printer chamber sensor"). If the printer goes offline or its status becomes stale, AUTO stops the heat. The printer clears its chamber target at the end of each print, so AUTO then stops the heat.
+
+`target.source` tells where `target.effective_c` comes from:
+
+| Value | Meaning |
+|---|---|
+| `none` | No heat target: OFF, or AUTO with no source input (no printer link, the Klipper helper is active, or no zone and no preheat). |
+| `manual` | The `power_on` target (Manual). |
+| `drying` | The `drying_start` target. |
+| `filament_zone` | AUTO: the zone of the printing filament. The zone can be Off (0). |
+| `printer_chamber` | AUTO: the chamber target of the printer (PrusaLink `target_chamber`). The target can be 0. |
+| `bed_preheat` | AUTO: the preheat target (`params.auto_target_c`). "Follow the bed" is on and no zone applies. |
+
+In AUTO, `target.source` also names an input that holds the heat at 0. `environment.auto_engaged` tells whether AUTO heats.
+
 `params` reports the *remembered* mode parameters — the values most recently
 accepted for each mode, used to pre-fill the UI and to re-arm a mode when the
 caller supplies no values of its own (the front-panel buttons). These are the
@@ -201,6 +217,7 @@ Supported commands:
 - `{"name":"auto","target_c":45,"bed_threshold_c":60}` — arms device AUTO.
   Filament-aware sources use the active filament-zone target; bed-follow sources
   use `target_c` once the observed bed setpoint reaches `bed_threshold_c`.
+  A PrusaLink printer that sends its own chamber target replaces the zone (see `target.source`).
 - `{"name":"drying_start","target_c":50,"hours":4}` — bounded to 1–12 hours.
 - `{"name":"drying_stop"}` — unconditional safer stop.
 - `{"name":"filter","percent":100}` — manual fan-only filtration blower (0 = off,

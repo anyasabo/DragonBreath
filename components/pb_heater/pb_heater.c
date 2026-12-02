@@ -668,7 +668,8 @@ void pb_heater_tick(void)          // control-task context; sole writer of s_on
 
     // Here: armed && !latched && cs==OK && ps==OK.
     // Step 1 — select the process variable. Policy supplies a finite external value
-    // only for AUTO mode with fresh Bambu telemetry and the persisted preference on;
+    // only for AUTO mode with fresh printer telemetry: Bambu with the persisted
+    // preference on, or PrusaLink with a printer chamber target;
     // NAN means use DragonBreath's local chamber NTC. Both sources feed this same PID
     // path. Local sensors above remain authoritative for every safety decision.
     bool external_regulation;

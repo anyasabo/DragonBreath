@@ -7,6 +7,10 @@ below into the GitHub Release notes.
 
 ## [Unreleased]
 
+### Added
+- **AUTO follows the chamber target of the printer (PrusaLink).** Some printer firmware sends `printer.target_chamber` in `/api/v1/status`. Then AUTO heats to that target, and 0 stops the heat. The filament zone and the bed preheat do not apply. If the printer sends `printer.temp_chamber`, AUTO regulates from it. Else the local chamber NTC regulates. All safety checks stay on the local sensors. Stock printer firmware does not send the field, so AUTO operates as before.
+- `target.source` in `/api/v2/state` tells where the effective target comes from: `none`, `manual`, `drying`, `filament_zone`, `printer_chamber` or `bed_preheat`.
+
 ## [1.1.19] - 2026-09-23
 
 ### Added

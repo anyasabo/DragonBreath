@@ -490,19 +490,22 @@ void pb_policy_set_control_source(dc_ctl_source_t source)
     xSemaphoreGive(s_lock);
 }
 
+// duration_ms == 0: a remote run with a lease. Else a run that ends at a device
+// deadline after duration_ms, with no lease (a local run, or a remote timed run).
 static pb_policy_result_t set_power_on(
     float target_c,
     db_source_t source,
     const char *owner,
     uint32_t expected_revision,
     pb_policy_lease_t *lease_out,
-    uint32_t local_duration_ms,
+    uint32_t duration_ms,
     bool require_unbound)
 {
     if (!s_lock) return PB_POLICY_INHIBITED;
     if (lease_out) memset(lease_out, 0, sizeof *lease_out);
-    if (!source_is_remote(source) &&
-        (local_duration_ms == 0 || local_duration_ms > PB_POLICY_LOCAL_POWER_MAX_MS))
+    const bool use_lease = duration_ms == 0;
+    if (use_lease ? !source_is_remote(source)
+                  : duration_ms > PB_POLICY_LOCAL_POWER_MAX_MS)
         return PB_POLICY_INVALID;
 
     xSemaphoreTake(s_lock, portMAX_DELAY);
@@ -539,12 +542,12 @@ static pb_policy_result_t set_power_on(
     s.drying_deadline_us = 0;
     s.local_power_deadline_us = 0;
 
-    if (source_is_remote(source)) {
+    if (use_lease) {
         lease_issue_locked(owner, now, lease_out);
         pb_heater_notify_link_alive();
     } else {
         s.local_power_deadline_us =
-            now + (int64_t)local_duration_ms * 1000;
+            now + (int64_t)duration_ms * 1000;
     }
     revision_advance_locked(source);
     s.params.manual_target_c = s.requested_target_c;   // post-clamp
@@ -563,7 +566,20 @@ pb_policy_result_t pb_policy_set_power_on(
     pb_policy_lease_t *lease_out)
 {
     return set_power_on(target_c, source, owner, expected_revision, lease_out,
-                        PB_POLICY_LOCAL_POWER_DEFAULT_MS, false);
+                        source_is_remote(source) ? 0U : PB_POLICY_LOCAL_POWER_DEFAULT_MS,
+                        false);
+}
+
+pb_policy_result_t pb_policy_set_power_on_timed(
+    float target_c,
+    uint8_t hours,
+    db_source_t source,
+    uint32_t expected_revision)
+{
+    if (hours < 1 || hours > PB_POLICY_POWER_ON_MAX_HOURS)
+        return PB_POLICY_INVALID;
+    return set_power_on(target_c, source, NULL, expected_revision, NULL,
+                        (uint32_t)hours * 60U * 60U * 1000U, false);
 }
 
 pb_policy_result_t pb_policy_set_button_power_on(
@@ -1328,6 +1344,11 @@ void pb_policy_get_snapshot(pb_policy_snapshot_t *out)
     if (out->drying && s.drying_deadline_us > now) {
         out->drying_remaining_s =
             (uint32_t)((s.drying_deadline_us - now + 999999) / 1000000);
+    }
+    if (s.mode == PB_MODE_POWER_ON && !s.lease_active
+            && s.local_power_deadline_us > now) {
+        out->power_on_remaining_s =
+            (uint32_t)((s.local_power_deadline_us - now + 999999) / 1000000);
     }
     out->lease_active = s.lease_active && now < s.lease_deadline_us;
     if (out->lease_active) {

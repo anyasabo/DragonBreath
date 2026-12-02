@@ -1466,6 +1466,130 @@ static void test_target_source_for_each_mode(void)
     CHECK(strcmp(pb_policy_target_source_str(PB_TARGET_SOURCE_NONE), "none") == 0);
 }
 
+// A web POWER_ON with "hours" runs on a device deadline, like a button run. It
+// has no lease, needs no heartbeat, and ends at the deadline without a fault.
+static void test_timed_remote_power_on_uses_deadline_not_lease(void)
+{
+    reset_fixture();
+    CHECK(pb_policy_set_power_on_timed(
+        50.0f, 2, DB_SOURCE_WEB, 1) == PB_POLICY_OK);
+    pb_policy_snapshot_t snap = snapshot();
+    CHECK(snap.mode == PB_MODE_POWER_ON);
+    CHECK(snap.source == DB_SOURCE_WEB);
+    CHECK(snap.requested_target_c == 50.0f);
+    CHECK(!snap.lease_active);
+    CHECK(snap.power_on_remaining_s == 2U * 60U * 60U);
+    CHECK(snapshot().params.manual_target_c == 50.0f);
+
+    // No lease exists, so a heartbeat cannot refresh anything.
+    pb_policy_lease_t invented = {0};
+    memset(invented.id, 'a', PB_POLICY_LEASE_ID_LEN);
+    CHECK(pb_policy_heartbeat(&invented) == PB_POLICY_STALE_LEASE);
+
+    // Far beyond the lease time with no heartbeat: still heating, no fault.
+    pb_policy_tick();
+    CHECK(pb_heater_is_on());
+    unsigned pets = heater_link_pets;
+    fake_now_us += (int64_t)heater_comms_timeout_ms * 1000 * 3;
+    pb_policy_tick();
+    snap = snapshot();
+    CHECK(snap.mode == PB_MODE_POWER_ON);
+    CHECK(!snap.fault_latched);
+    CHECK(snap.heater_output);
+    CHECK(heater_link_pets > pets);   // the policy tick keeps the heater link alive
+    CHECK(snap.power_on_remaining_s == 2U * 60U * 60U - 3U * 5U * 60U);
+
+    // At the deadline: OFF, attributed to the watchdog, no fault.
+    fake_now_us += (int64_t)2 * 60 * 60 * 1000000;
+    pb_policy_tick();
+    snap = snapshot();
+    CHECK(snap.mode == PB_MODE_OFF);
+    CHECK(snap.source == DB_SOURCE_WATCHDOG);
+    CHECK(!snap.fault_latched);
+    CHECK(snap.effective_target_c == 0.0f);
+    CHECK(snap.power_on_remaining_s == 0);
+}
+
+// The run length is 1 to 24 whole hours. A bad value changes nothing.
+static void test_timed_remote_power_on_rejects_bad_hours(void)
+{
+    reset_fixture();
+    CHECK(pb_policy_set_power_on_timed(
+        50.0f, 0, DB_SOURCE_WEB, 1) == PB_POLICY_INVALID);
+    CHECK(pb_policy_set_power_on_timed(
+        50.0f, 25, DB_SOURCE_WEB, 1) == PB_POLICY_INVALID);
+    CHECK(snapshot().mode == PB_MODE_OFF);
+    CHECK(snapshot().state_revision == 1);
+    CHECK(pb_policy_set_power_on_timed(
+        50.0f, 24, DB_SOURCE_KLIPPER, 1) == PB_POLICY_OK);
+    CHECK(snapshot().power_on_remaining_s == 24U * 60U * 60U);
+
+    // The other checks of a heat command still apply.
+    CHECK(pb_policy_set_power_on_timed(
+        50.0f, 1, DB_SOURCE_WEB, 1) == PB_POLICY_REVISION_CONFLICT);
+    CHECK(pb_policy_set_power_on_timed(
+        20.0f, 1, DB_SOURCE_WEB, PB_POLICY_REVISION_ANY) == PB_POLICY_INVALID);
+
+    // The JSON check: whole hours from 1 to 24 only.
+    CHECK(pb_policy_power_on_hours_valid(1.0));
+    CHECK(pb_policy_power_on_hours_valid(12.0));
+    CHECK(pb_policy_power_on_hours_valid(24.0));
+    CHECK(!pb_policy_power_on_hours_valid(0.0));
+    CHECK(!pb_policy_power_on_hours_valid(-1.0));
+    CHECK(!pb_policy_power_on_hours_valid(0.5));
+    CHECK(!pb_policy_power_on_hours_valid(12.5));
+    CHECK(!pb_policy_power_on_hours_valid(24.000001));
+    CHECK(!pb_policy_power_on_hours_valid(25.0));
+    CHECK(!pb_policy_power_on_hours_valid(NAN));
+    CHECK(!pb_policy_power_on_hours_valid(INFINITY));
+}
+
+// A lease run has no deadline. A button run reports its deadline.
+static void test_power_on_remaining_time_by_kind(void)
+{
+    reset_fixture();
+    pb_policy_lease_t lease;
+    CHECK(pb_policy_set_power_on(
+        45.0f, DB_SOURCE_WEB, "tab-1", 1, &lease) == PB_POLICY_OK);
+    CHECK(snapshot().lease_active);
+    CHECK(snapshot().power_on_remaining_s == 0);
+
+    reset_fixture();
+    CHECK(pb_policy_set_power_on(
+        45.0f, DB_SOURCE_BUTTON, "panel", 1, NULL) == PB_POLICY_OK);
+    CHECK(snapshot().power_on_remaining_s == PB_POLICY_LOCAL_POWER_DEFAULT_MS / 1000U);
+}
+
+// #72: a timed web run that replaced AUTO returns to AUTO "waiting" at its
+// deadline, as a button run does.
+static void test_timed_remote_override_of_auto_reverts_at_deadline(void)
+{
+    reset_fixture();
+    CHECK(pb_policy_set_auto(60.0f, 100.0f, false, DB_SOURCE_WEB, 1) == PB_POLICY_OK);
+    CHECK(pb_policy_set_power_on_timed(
+        45.0f, 1, DB_SOURCE_WEB, snapshot().state_revision) == PB_POLICY_OK);
+    pb_policy_tick();
+    CHECK(snapshot().heater_output);
+
+    fake_now_us += (int64_t)60 * 60 * 1000000 + 1;
+    pb_policy_tick();
+    pb_policy_snapshot_t snap = snapshot();
+    CHECK(snap.mode == PB_MODE_AUTO);
+    CHECK(!snap.auto_engaged);
+    CHECK(!snap.fault_latched);
+    CHECK(snap.effective_target_c == 0.0f);
+
+    // An explicit OFF during a timed override stays OFF.
+    reset_fixture();
+    CHECK(pb_policy_set_auto(60.0f, 100.0f, false, DB_SOURCE_WEB, 1) == PB_POLICY_OK);
+    CHECK(pb_policy_set_power_on_timed(
+        45.0f, 1, DB_SOURCE_WEB, snapshot().state_revision) == PB_POLICY_OK);
+    pb_policy_set_mode_off(DB_SOURCE_WEB);
+    fake_now_us += (int64_t)60 * 60 * 1000000 + 1;
+    pb_policy_tick();
+    CHECK(snapshot().mode == PB_MODE_OFF);
+}
+
 // #72: a one-off manual run started while AUTO returns to AUTO "waiting" when it
 // ends as a run (local timer completion OR the on-device On-button toggle-off),
 // instead of dropping to idle.
@@ -1620,6 +1744,10 @@ int main(void)
     test_manual_override_explicit_off_stays_off();
     test_manual_from_off_ends_off();
     test_manual_override_safety_off_no_revert();
+    test_timed_remote_power_on_uses_deadline_not_lease();
+    test_timed_remote_power_on_rejects_bad_hours();
+    test_power_on_remaining_time_by_kind();
+    test_timed_remote_override_of_auto_reverts_at_deadline();
     puts("pb_policy host tests: PASS");
     return 0;
 }

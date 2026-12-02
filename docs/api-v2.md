@@ -159,6 +159,7 @@ The complete snapshot, not locally remembered intent, is the source of truth:
     "auto_bed_threshold_c": 0.0
   },
   "drying": {"active": false, "remaining_seconds": 0},
+  "power_on": {"remaining_seconds": 0},
   "params": {
     "manual_target_c": 50.0,
     "auto_target_c": 60.0,
@@ -257,6 +258,8 @@ unknown poweron ext sw panic int_wdt task_wdt wdt deepsleep
 brownout sdio usb jtag efuse pwr_glitch cpu_lockup
 ```
 
+`power_on.remaining_seconds` is the time to the end of a POWER_ON run that has a deadline: a timed run (`power_on` with `hours`) or a run from the On button. It is 0 for a lease run and in the other modes.
+
 `state_revision` changes only for control, mode, lease, fault, and safety
 transitions; ordinary temperature samples and successful heartbeats do not
 increment it.
@@ -329,6 +332,7 @@ Supported commands:
   safer OFF.
 - `{"name":"power_on","target_c":45}` — creates a new device-issued remote
   lease and invalidates any previous lease.
+- `{"name":"power_on","target_c":45,"hours":12}`: a timed run with no lease. The run needs no heartbeat. It ends after `hours`, as a run from the On button ends: the mode goes to OFF. A run that replaced AUTO goes back to AUTO. The end is not a fault. `hours` must be a whole number from 1 to 24. Another value, or a value that is not a number, gives HTTP 400 `invalid_command`. A bad `hours` never starts a lease run. The device advertises the capability `timed_power_on` in `/api/v2/info`. If a client does not find it, the client must use the lease run.
 - `{"name":"auto","target_c":45,"bed_threshold_c":60}` — arms device AUTO.
   Filament-aware sources use the active filament-zone target; bed-follow sources
   use `target_c` once the observed bed setpoint reaches `bed_threshold_c`.
@@ -345,7 +349,7 @@ Supported commands:
 
 `actor.kind` is `web` or `klipper`; `actor.id` is at most 31 characters.
 Successful responses contain `ok`, the `request_id`, and the complete new
-`state`. A successful `power_on` response also contains a top-level `lease_id`.
+`state`. A successful `power_on` response without `hours` also contains a top-level `lease_id`.
 Clients must take a POWER_ON lease only from that authenticated response, never
 from public state/events and never invent or reuse one.
 

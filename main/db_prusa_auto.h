@@ -12,7 +12,7 @@
 // The filament zone lookup (dc_bambu_zone_resolve() in the firmware).
 typedef bool (*db_zone_resolve_fn)(const char *material, uint8_t *target_c);
 
-// The arguments of pb_policy_set_env() and pb_policy_set_source_target().
+// The arguments of pb_policy_set_env_target().
 typedef struct {
     bool  connected;
     float bed_c;
@@ -23,8 +23,9 @@ typedef struct {
 } db_auto_input_t;
 
 // - Offline or stale: not connected, no target, NAN chamber value.
-// - The printer reports chamber_target (finite): AUTO follows it (0 = idle) and
-//   regulates from chamber_temp if it is finite. The zone table is not read.
+// - The printer reports chamber_target (finite): during a print (PRINTING or
+//   PAUSED), AUTO follows it (0 = idle) and regulates from chamber_temp if it is
+//   finite. In other states the target is 0. The zone table is not read.
 // - No chamber_target (NAN, stock printer firmware): the zone of ps->material,
 //   with regulation from the local NTC, as before.
 void db_prusa_auto_input(const dc_prusa_status_t *ps, db_zone_resolve_fn resolve,

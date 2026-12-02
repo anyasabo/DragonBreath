@@ -7,6 +7,21 @@
 #include <stdlib.h>
 #include <string.h>
 
+// The fields that db_prusa_auto.c reads, with their types. The run script also
+// compiles this test against the real dc_prusa.h of dragon-core if it finds it,
+// so these checks catch a stub that differs from the real header.
+#define FIELD_IS(field, type) \
+    _Static_assert(_Generic(((dc_prusa_status_t *)0)->field, type: 1, default: 0), \
+                   "dc_prusa_status_t." #field " is not " #type)
+FIELD_IS(online, bool);
+FIELD_IS(bed_temp, float);
+FIELD_IS(bed_target, float);
+FIELD_IS(chamber_temp, float);
+FIELD_IS(chamber_target, float);
+_Static_assert(sizeof(((dc_prusa_status_t *)0)->printer_state) >= sizeof "ATTENTION",
+               "printer_state too short");
+_Static_assert(sizeof(((dc_prusa_status_t *)0)->material) > 1, "material is not a buffer");
+
 #define CHECK(expr) do { \
     if (!(expr)) { \
         fprintf(stderr, "%s:%d: CHECK failed: %s\n", __FILE__, __LINE__, #expr); \
@@ -145,6 +160,39 @@ static void test_bed_nan(void)
     CHECK(in.bed_target_c == 100.0f);
 }
 
+// The printer keeps a chamber target also with no print: a menu preheat
+// (M1700) or a filament load with preheat sets it, and only the end of a print,
+// Cooldown or M141 S0 clears it. Thus AUTO follows the target only while the
+// printer prints (PRINTING or PAUSED). In other states, the input holds the
+// heat at 0, and the zone table and the bed preheat still do not apply.
+static void test_target_only_during_a_print(void)
+{
+    static const char *const idle_states[] = {
+        "IDLE", "READY", "BUSY", "FINISHED", "STOPPED", "ATTENTION", "ERROR",
+    };
+    for (size_t i = 0; i < sizeof idle_states / sizeof idle_states[0]; i++) {
+        dc_prusa_status_t ps = online_status(45.0f, 60.0f);
+        strcpy(ps.printer_state, idle_states[i]);
+        db_auto_input_t in = map(&ps);
+        CHECK(in.connected);
+        CHECK(in.src_target == PB_SRC_TARGET_PRINTER_CHAMBER);
+        CHECK(in.src_target_c == 0.0f);
+        CHECK(isnan(in.chamber_src_c));
+        CHECK(resolve_calls == 0);
+    }
+
+    dc_prusa_status_t ps = online_status(45.0f, 60.0f);
+    strcpy(ps.printer_state, "PAUSED");
+    db_auto_input_t in = map(&ps);
+    CHECK(in.src_target == PB_SRC_TARGET_PRINTER_CHAMBER);
+    CHECK(in.src_target_c == 60.0f);
+    CHECK(in.chamber_src_c == 45.0f);
+
+    strcpy(ps.printer_state, "PRINTING");
+    in = map(&ps);
+    CHECK(in.src_target_c == 60.0f);
+}
+
 int main(void)
 {
     test_target_and_temp();
@@ -153,6 +201,7 @@ int main(void)
     test_target_without_temp();
     test_offline();
     test_bed_nan();
+    test_target_only_during_a_print();
     puts("db_prusa_auto host tests: PASS");
     return 0;
 }

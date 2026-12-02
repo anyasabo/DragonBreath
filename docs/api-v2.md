@@ -53,7 +53,8 @@ The complete snapshot, not locally remembered intent, is the source of truth:
     "requested_c": 45.0,
     "effective_c": 45.0,
     "maximum_c": 70.0,
-    "source": "manual"
+    "source": "manual",
+    "follow": null
   },
   "config": {
     "max": 70.0,
@@ -98,7 +99,10 @@ The complete snapshot, not locally remembered intent, is the source of truth:
     "dry_target_c": 60.0,
     "dry_hours": 12,
     "filter_temp_c": 30.0,
-    "filter_auto_enable": true
+    "filter_auto_enable": true,
+    "follow_min_c": 40,
+    "follow_max_c": 70,
+    "follow_above_max": "clamp"
   },
   "control": {
     "lease": {
@@ -184,6 +188,28 @@ Some printer firmware sends `printer.target_chamber` and `printer.temp_chamber` 
 | `bed_preheat` | AUTO: the preheat target (`params.auto_target_c`). "Follow the bed" is on and no zone applies. |
 
 In AUTO, `target.source` also names an input that holds the heat at 0. `environment.auto_engaged` tells whether AUTO heats.
+
+### Follow range of a printer chamber target
+
+The printer's filament presets also have low "cooling" chamber targets, for example PLA 20 °C and PETG 30 °C. A follow range limits which printer targets AUTO uses. It applies only to `printer_chamber` and only during a print. The range is in `params`:
+
+- `follow_min_c` (default 40): AUTO does not heat for a printer target below it.
+- `follow_max_c` (default 70): the upper limit. It is never above the `max` setting.
+- `follow_above_max`: `clamp` (default) heats to `follow_max_c` for a higher printer target. `ignore` does not heat.
+
+A printer target of 0 means "no target". It is not out of range.
+
+`target.follow` is `null` unless `target.source` is `printer_chamber`. Else it is `{"requested_c":30.0,"applied_c":0.0,"status":"below_min"}`. `requested_c` is the printer target, and `applied_c` is the target after the range (0 = no heat). `status` is one of:
+
+| Value | Meaning |
+|---|---|
+| `no_target` | The printer target is 0 (no target, or no print). |
+| `in_range` | `applied_c` equals `requested_c`. |
+| `below_min` | Warning. The target is below `follow_min_c`, so AUTO does not heat. |
+| `above_max_clamped` | Warning. The target is above the maximum, so AUTO heats to the maximum. |
+| `above_max_ignored` | Warning. The target is above the maximum, so AUTO does not heat. |
+
+The maximum is the lower value of `follow_max_c` and the `max` setting. The device logs one line at each change into or out of a warning status. Set the range with `POST /settings` (`follow_min`, `follow_max`, `follow_above`). The device advertises the capability `auto_follow_range` in `/api/v2/info`.
 
 `params` reports the *remembered* mode parameters — the values most recently
 accepted for each mode, used to pre-fill the UI and to re-arm a mode when the
@@ -286,7 +312,8 @@ These predate/sit beside the versioned control surface and are stable:
   `{"max","max_min","max_abs","comms_ms","comms_ms_min","comms_ms_max",`
   `"cool_release","cool_release_min","cool_release_max",`
   `"fb_cut","fb_cut_default","fb_cut_min","fb_cut_max",`
-  `"filter_temp","filter_temp_min","filter_temp_max","filter_auto","leds_enabled",`
+  `"filter_temp","filter_temp_min","filter_temp_max","filter_auto",`
+  `"follow_min","follow_max","follow_above","follow_lowest","leds_enabled",`
   `"swap_thermistors","swap_thermistors_active"}`.
   Open (read-only, no side effects). `cool_release` is the cooldown-fan "cool down
   to" temperature (30–65 °C, default 40). `fb_cut` is the element-foldback cut
@@ -295,6 +322,7 @@ These predate/sit beside the versioned control surface and are stable:
   filtration band (standing — runs whenever enabled + Moonraker connected + bed
   setpoint ≥ `filter_temp`, independent of mode).
   `leds_enabled` is the status-LED master enable (bool, default `true`).
+  `follow_min`, `follow_max` and `follow_above` are the follow range of a printer chamber target (see "Follow range of a printer chamber target"). `follow_lowest` is the lowest permitted `follow_min` (30).
 - `swap_thermistors` is the requested chamber/PTC input mapping for crossed JST
   connector assignments (bool, default
   `false`); `swap_thermistors_active` reports the mapping latched at boot. A
@@ -308,6 +336,7 @@ These predate/sit beside the versioned control surface and are stable:
   **not** settable.
   `swap_thermistors` exchanges the two logical sensor inputs and their cutoff
   roles; a changed mapping is applied after reboot.
+  `follow_min=<°C>&follow_max=<°C>&follow_above=<clamp|ignore>`: each field is optional. An absent field keeps its value. `follow_min` and `follow_max` must be whole numbers (digits only). The result must agree with 30 ≤ `follow_min` ≤ `follow_max` ≤ the current `max`. The device checks the three fields before it changes a setting. If a check fails, the answer is HTTP 400 and the follow range does not change. The range is persisted.
 - `GET /api/v2/calibration` — the per-channel temperature calibration offsets plus
   their bounds and the live readings:
   `{"api_version":2,"chamber_offset_c","ptc_offset_c","min":-5,"max":5,"chamber_c","ptc_c","chamber_raw_c","ptc_raw_c"}`.

@@ -44,6 +44,9 @@ static const char *TAG = "pb_policy";
 #define PB_NVS_KEY_FILT_TMP         "md_filt_tmp"
 #define PB_NVS_KEY_FILT_EN          "md_filt_en"
 #define PB_NVS_KEY_FOLLOW_BED       "md_foll_bed"
+#define PB_NVS_KEY_FOLLOW_MIN       "md_fol_min"
+#define PB_NVS_KEY_FOLLOW_MAX       "md_fol_max"
+#define PB_NVS_KEY_FOLLOW_IGNORE    "md_fol_ign"
 
 #define PB_AUTO_BED_MIN_C           40.0f
 #define PB_AUTO_BED_MAX_C          120.0f
@@ -90,6 +93,9 @@ typedef struct {
     pb_src_target_t src_target;  // what sets src_target_c. Not NONE: a matched filament
                                  // zone (also an explicit Off zone) or a printer chamber
                                  // target (also 0); either one replaces the bed preheat.
+    pb_follow_status_t follow_status;  // follow range result of the last printer
+                                       // target (NONE if not AUTO with a printer target)
+    float follow_requested_c;          // that printer target before the range
     float chamber_src_c;         // printer-reported chamber temperature;
                                  // NAN = unavailable; used for regulation when
                                  // the external source is live
@@ -284,6 +290,16 @@ static void params_clamp(pb_policy_params_t *p)
     p->filter_temp_c = clamp_or_default(
         p->filter_temp_c, PB_POLICY_FILTER_TEMP_MIN_C,
         PB_POLICY_FILTER_TEMP_MAX_C, PB_DEFAULT_FILTER_TEMP_C);
+    // Follow range: max in [30, ceiling], then min in [30, max]. 0 = not stored.
+    unsigned ceiling = (unsigned)max_target_c;
+    unsigned fmax = p->follow_max_c ? p->follow_max_c : PB_POLICY_FOLLOW_MAX_DEFAULT_C;
+    if (fmax > ceiling) fmax = ceiling;
+    if (fmax < PB_POLICY_FOLLOW_LOWEST_C) fmax = PB_POLICY_FOLLOW_LOWEST_C;
+    unsigned fmin = p->follow_min_c ? p->follow_min_c : PB_POLICY_FOLLOW_MIN_DEFAULT_C;
+    if (fmin > fmax) fmin = fmax;
+    if (fmin < PB_POLICY_FOLLOW_LOWEST_C) fmin = PB_POLICY_FOLLOW_LOWEST_C;
+    p->follow_max_c = (uint8_t)fmax;
+    p->follow_min_c = (uint8_t)fmin;
 }
 
 static void params_defaults_locked(void)
@@ -296,6 +312,9 @@ static void params_defaults_locked(void)
     s.params.filter_temp_c        = PB_DEFAULT_FILTER_TEMP_C;
     s.params.filter_auto_enable   = PB_DEFAULT_FILTER_AUTO_EN;
     s.params.auto_follow_bed = false;
+    s.params.follow_min_c = PB_POLICY_FOLLOW_MIN_DEFAULT_C;
+    s.params.follow_max_c = PB_POLICY_FOLLOW_MAX_DEFAULT_C;
+    s.params.follow_ignore_above = false;
 }
 
 // Wake the persistence worker. Call AFTER releasing s_lock: NVS writes must
@@ -327,6 +346,10 @@ static esp_err_t persist_params(const pb_policy_params_t *p)
                                s_written.filter_auto_enable ? 1u : 0u },
         { PB_NVS_KEY_FOLLOW_BED, p->auto_follow_bed ? 1u : 0u,
                                  s_written.auto_follow_bed ? 1u : 0u },
+        { PB_NVS_KEY_FOLLOW_MIN, p->follow_min_c, s_written.follow_min_c },
+        { PB_NVS_KEY_FOLLOW_MAX, p->follow_max_c, s_written.follow_max_c },
+        { PB_NVS_KEY_FOLLOW_IGNORE, p->follow_ignore_above ? 1u : 0u,
+                                    s_written.follow_ignore_above ? 1u : 0u },
     };
     const size_t n = sizeof kv / sizeof kv[0];
 
@@ -415,6 +438,12 @@ void pb_policy_load_params(void)
             p.filter_auto_enable = (v != 0);
         if (nvs_get_u32(h, PB_NVS_KEY_FOLLOW_BED, &v) == ESP_OK)
             p.auto_follow_bed = (v != 0);
+        if (nvs_get_u32(h, PB_NVS_KEY_FOLLOW_MIN, &v) == ESP_OK)
+            p.follow_min_c = v > UINT8_MAX ? UINT8_MAX : (uint8_t)v;
+        if (nvs_get_u32(h, PB_NVS_KEY_FOLLOW_MAX, &v) == ESP_OK)
+            p.follow_max_c = v > UINT8_MAX ? UINT8_MAX : (uint8_t)v;
+        if (nvs_get_u32(h, PB_NVS_KEY_FOLLOW_IGNORE, &v) == ESP_OK)
+            p.follow_ignore_above = (v != 0);
         nvs_close(h);
     }
     params_clamp(&p);
@@ -720,6 +749,63 @@ pb_policy_result_t pb_policy_set_filter_config(float filter_temp_c, bool enable)
     return PB_POLICY_OK;
 }
 
+pb_policy_result_t pb_policy_set_follow_range(uint8_t min_c, uint8_t max_c,
+                                              bool ignore_above)
+{
+    if (!s_lock || !pb_policy_follow_range_valid(min_c, max_c, pb_heater_get_max_target_c()))
+        return PB_POLICY_INVALID;
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    s.params.follow_min_c = min_c;
+    s.params.follow_max_c = max_c;
+    s.params.follow_ignore_above = ignore_above;
+    s.params_dirty = true;
+    xSemaphoreGive(s_lock);
+    params_notify();
+    wake_control_task();
+    return PB_POLICY_OK;
+}
+
+float pb_follow_apply(float printer_c, float min_c, float max_c, bool ignore_above,
+                      pb_follow_status_t *status)
+{
+    pb_follow_status_t st;
+    float out;
+    if (!isfinite(printer_c) || printer_c <= 0.0f) {
+        st = PB_FOLLOW_NO_TARGET;   // 0 = no target: not out of range
+        out = 0.0f;
+    } else if (printer_c < min_c) {
+        st = PB_FOLLOW_BELOW_MIN;
+        out = 0.0f;
+    } else if (printer_c > max_c) {
+        st = ignore_above ? PB_FOLLOW_ABOVE_MAX_IGNORED : PB_FOLLOW_ABOVE_MAX_CLAMPED;
+        out = ignore_above ? 0.0f : max_c;
+    } else {
+        st = PB_FOLLOW_IN_RANGE;
+        out = printer_c;
+    }
+    if (status) *status = st;
+    return out;
+}
+
+const char *pb_follow_status_str(pb_follow_status_t status)
+{
+    switch (status) {
+        case PB_FOLLOW_NO_TARGET:         return "no_target";
+        case PB_FOLLOW_IN_RANGE:          return "in_range";
+        case PB_FOLLOW_BELOW_MIN:         return "below_min";
+        case PB_FOLLOW_ABOVE_MAX_CLAMPED: return "above_max_clamped";
+        case PB_FOLLOW_ABOVE_MAX_IGNORED: return "above_max_ignored";
+        case PB_FOLLOW_NONE:
+        default:                          return "none";
+    }
+}
+
+static bool follow_is_warning(pb_follow_status_t st)
+{
+    return st == PB_FOLLOW_BELOW_MIN || st == PB_FOLLOW_ABOVE_MAX_CLAMPED
+        || st == PB_FOLLOW_ABOVE_MAX_IGNORED;
+}
+
 float pb_policy_get_filter_temp_c(void)
 {
     if (!s_lock) return PB_DEFAULT_FILTER_TEMP_C;
@@ -769,15 +855,26 @@ void pb_policy_set_env_target(
     if (src_kind != PB_SRC_TARGET_FILAMENT_ZONE && src_kind != PB_SRC_TARGET_PRINTER_CHAMBER)
         src_kind = PB_SRC_TARGET_NONE;
 
-    // Clamp the source-requested target to the settable ceiling; the fixed heater
-    // cutoffs (chamber/element over-temp) still protect regardless.
     if (!isfinite(src_target_c) || src_target_c < 0.0f)
         src_target_c = 0.0f;
-
-    if (src_target_c > PB_HEATER_ABS_MAX_TARGET_C)
-        src_target_c = PB_HEATER_ABS_MAX_TARGET_C;
+    const float requested_c = src_target_c;
+    const float heater_max_c = pb_heater_get_max_target_c();
 
     xSemaphoreTake(s_lock, portMAX_DELAY);
+
+    // A printer chamber target goes through the follow range first, so a value
+    // above the ceiling is reported as above_max, not hidden by the clamp below.
+    pb_follow_status_t follow = PB_FOLLOW_NONE;
+    if (src_kind == PB_SRC_TARGET_PRINTER_CHAMBER) {
+        float max_c = (float)s.params.follow_max_c;
+        if (max_c > heater_max_c) max_c = heater_max_c;
+        src_target_c = pb_follow_apply(src_target_c, (float)s.params.follow_min_c, max_c,
+                                       s.params.follow_ignore_above, &follow);
+    }
+    // Clamp the source-requested target to the settable ceiling; the fixed heater
+    // cutoffs (chamber/element over-temp) still protect regardless.
+    if (src_target_c > PB_HEATER_ABS_MAX_TARGET_C)
+        src_target_c = PB_HEATER_ABS_MAX_TARGET_C;
 
     s.bed_c = isfinite(bed_c) ? bed_c : 0.0f;
     s.bed_target_c = isfinite(bed_target_c) ? bed_target_c : 0.0f;
@@ -786,7 +883,21 @@ void pb_policy_set_env_target(
     s.src_target = src_kind;
     s.chamber_src_c = isfinite(chamber_src_c) ? chamber_src_c : NAN;
 
+    // Report (and log) the follow result only while AUTO follows the printer.
+    if (s.mode != PB_MODE_AUTO || !source_connected) follow = PB_FOLLOW_NONE;
+    const pb_follow_status_t old = s.follow_status;
+    s.follow_status = follow;
+    s.follow_requested_c = follow == PB_FOLLOW_NONE ? 0.0f : requested_c;
+    const bool log_change = follow != old
+        && (follow_is_warning(follow) || follow_is_warning(old));
+
     xSemaphoreGive(s_lock);
+
+    // One line on each change of the out-of-range condition, never each tick.
+    // Integer degrees: no float formatting in the control task.
+    if (log_change)
+        ESP_LOGW(TAG, "printer chamber target %ld C: %s, AUTO target %ld C",
+                 lroundf(requested_c), pb_follow_status_str(follow), lroundf(src_target_c));
 }
 
 void pb_policy_set_source_zone_available(bool available)
@@ -1312,6 +1423,11 @@ void pb_policy_get_snapshot(pb_policy_snapshot_t *out)
     out->source = s.source;
     out->requested_target_c = s.requested_target_c;
     out->target_source = target_source_locked();
+    if (out->target_source == PB_TARGET_SOURCE_PRINTER_CHAMBER) {
+        out->follow_status = s.follow_status;
+        out->follow_requested_c = s.follow_requested_c;
+        out->follow_applied_c = s.src_target_c;
+    }
     out->requested_fan_percent = s.requested_fan_percent;
     out->moonraker_connected = s.mk_connected;
     out->bed_c = s.bed_c;

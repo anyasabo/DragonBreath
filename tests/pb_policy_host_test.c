@@ -1468,6 +1468,164 @@ static void test_set_env_target_carries_the_kind(void)
     CHECK(snapshot().target_source == PB_TARGET_SOURCE_FILAMENT_ZONE);
 }
 
+// The follow range for a printer chamber target (pure part). Target 0 means
+// "no target" and is not out of range.
+static void test_follow_apply_range(void)
+{
+    pb_follow_status_t st;
+    CHECK(pb_follow_apply(0.0f, 40, 70, false, &st) == 0.0f && st == PB_FOLLOW_NO_TARGET);
+    CHECK(pb_follow_apply(-5.0f, 40, 70, false, &st) == 0.0f && st == PB_FOLLOW_NO_TARGET);
+    CHECK(pb_follow_apply(30.0f, 40, 70, false, &st) == 0.0f && st == PB_FOLLOW_BELOW_MIN);
+    CHECK(pb_follow_apply(39.5f, 40, 70, false, &st) == 0.0f && st == PB_FOLLOW_BELOW_MIN);
+    CHECK(pb_follow_apply(40.0f, 40, 70, false, &st) == 40.0f && st == PB_FOLLOW_IN_RANGE);
+    CHECK(pb_follow_apply(55.0f, 40, 70, false, &st) == 55.0f && st == PB_FOLLOW_IN_RANGE);
+    CHECK(pb_follow_apply(70.0f, 40, 70, false, &st) == 70.0f && st == PB_FOLLOW_IN_RANGE);
+    CHECK(pb_follow_apply(75.0f, 40, 70, false, &st) == 70.0f && st == PB_FOLLOW_ABOVE_MAX_CLAMPED);
+    CHECK(pb_follow_apply(70.5f, 40, 70, false, &st) == 70.0f && st == PB_FOLLOW_ABOVE_MAX_CLAMPED);
+    CHECK(pb_follow_apply(75.0f, 40, 70, true, &st) == 0.0f && st == PB_FOLLOW_ABOVE_MAX_IGNORED);
+    CHECK(pb_follow_apply(NAN, 40, 70, false, &st) == 0.0f && st == PB_FOLLOW_NO_TARGET);
+
+    CHECK(strcmp(pb_follow_status_str(PB_FOLLOW_BELOW_MIN), "below_min") == 0);
+    CHECK(strcmp(pb_follow_status_str(PB_FOLLOW_ABOVE_MAX_CLAMPED), "above_max_clamped") == 0);
+    CHECK(strcmp(pb_follow_status_str(PB_FOLLOW_ABOVE_MAX_IGNORED), "above_max_ignored") == 0);
+    CHECK(strcmp(pb_follow_status_str(PB_FOLLOW_IN_RANGE), "in_range") == 0);
+    CHECK(strcmp(pb_follow_status_str(PB_FOLLOW_NO_TARGET), "no_target") == 0);
+}
+
+// AUTO with a printer chamber target applies the follow range. A filament
+// zone does not use it.
+static void test_auto_printer_target_uses_follow_range(void)
+{
+    reset_fixture();
+    pb_policy_load_params();
+    CHECK(pb_policy_set_auto(60.0f, 100.0f, true, DB_SOURCE_WEB, 1) == PB_POLICY_OK);
+
+    // PETG preset: 30 °C, below the 40 °C minimum. No heat, no bed preheat.
+    pb_policy_set_env_target(20.0f, 100.0f, true, 30.0f, PB_SRC_TARGET_PRINTER_CHAMBER, 25.0f);
+    pb_policy_tick();
+    pb_policy_snapshot_t snap = snapshot();
+    CHECK(!snap.auto_engaged);
+    CHECK(snap.effective_target_c == 0.0f);
+    CHECK(snap.target_source == PB_TARGET_SOURCE_PRINTER_CHAMBER);
+    CHECK(snap.follow_status == PB_FOLLOW_BELOW_MIN);
+    CHECK(snap.follow_requested_c == 30.0f);
+    CHECK(snap.follow_applied_c == 0.0f);
+
+    // ASA preset 70: in range (at the bound).
+    pb_policy_set_env_target(20.0f, 100.0f, true, 70.0f, PB_SRC_TARGET_PRINTER_CHAMBER, 25.0f);
+    pb_policy_tick();
+    snap = snapshot();
+    CHECK(snap.auto_engaged);
+    CHECK(snap.effective_target_c == 70.0f);
+    CHECK(snap.follow_status == PB_FOLLOW_IN_RANGE);
+
+    // PC preset 75: clamp to 70.
+    pb_policy_set_env_target(20.0f, 100.0f, true, 75.0f, PB_SRC_TARGET_PRINTER_CHAMBER, 25.0f);
+    pb_policy_tick();
+    snap = snapshot();
+    CHECK(snap.effective_target_c == 70.0f);
+    CHECK(snap.follow_status == PB_FOLLOW_ABOVE_MAX_CLAMPED);
+    CHECK(snap.follow_requested_c == 75.0f);
+    CHECK(snap.follow_applied_c == 70.0f);
+
+    // Narrow the range and ignore targets above it.
+    CHECK(pb_policy_set_follow_range(45, 60, true) == PB_POLICY_OK);
+    pb_policy_set_env_target(20.0f, 100.0f, true, 65.0f, PB_SRC_TARGET_PRINTER_CHAMBER, 25.0f);
+    pb_policy_tick();
+    snap = snapshot();
+    CHECK(!snap.auto_engaged);
+    CHECK(snap.effective_target_c == 0.0f);
+    CHECK(snap.follow_status == PB_FOLLOW_ABOVE_MAX_IGNORED);
+    pb_policy_set_env_target(20.0f, 100.0f, true, 45.0f, PB_SRC_TARGET_PRINTER_CHAMBER, 25.0f);
+    pb_policy_tick();
+    CHECK(snapshot().effective_target_c == 45.0f);
+
+    // A lower runtime ceiling also limits the follow maximum.
+    CHECK(pb_policy_set_follow_range(40, 70, false) == PB_POLICY_OK);
+    heater_max_target_c = 55.0f;
+    pb_policy_set_env_target(20.0f, 100.0f, true, 60.0f, PB_SRC_TARGET_PRINTER_CHAMBER, 25.0f);
+    pb_policy_tick();
+    snap = snapshot();
+    CHECK(snap.effective_target_c == 55.0f);
+    CHECK(snap.follow_status == PB_FOLLOW_ABOVE_MAX_CLAMPED);
+    CHECK(snap.follow_applied_c == 55.0f);
+    heater_max_target_c = 70.0f;
+
+    // Target 0 (no target, or an idle printer): no heat and no warning.
+    pb_policy_set_env_target(20.0f, 100.0f, true, 0.0f, PB_SRC_TARGET_PRINTER_CHAMBER, 25.0f);
+    pb_policy_tick();
+    snap = snapshot();
+    CHECK(!snap.auto_engaged);
+    CHECK(snap.follow_status == PB_FOLLOW_NO_TARGET);
+
+    // A filament zone of 30 °C is not a printer target: no range.
+    pb_policy_set_env_target(20.0f, 100.0f, true, 30.0f, PB_SRC_TARGET_FILAMENT_ZONE, NAN);
+    pb_policy_tick();
+    snap = snapshot();
+    CHECK(snap.effective_target_c == 30.0f);
+    CHECK(snap.follow_status == PB_FOLLOW_NONE);
+}
+
+// The follow range: validation, persistence and a reboot round trip.
+static void test_follow_range_params(void)
+{
+    reset_fixture();
+    pb_policy_load_params();
+    pb_policy_params_t p;
+    pb_policy_get_params(&p);
+    CHECK(p.follow_min_c == 40 && p.follow_max_c == 70 && !p.follow_ignore_above);
+    CHECK(!pb_policy_persist_pending());   // defaults: nothing to write
+
+    uint32_t rev = snapshot().state_revision;
+    CHECK(pb_policy_set_follow_range(50, 45, false) == PB_POLICY_INVALID);   // min > max
+    CHECK(pb_policy_set_follow_range(29, 60, false) == PB_POLICY_INVALID);   // below 30
+    CHECK(pb_policy_set_follow_range(40, 71, false) == PB_POLICY_INVALID);   // above max
+    heater_max_target_c = 60.0f;
+    CHECK(pb_policy_set_follow_range(40, 65, false) == PB_POLICY_INVALID);   // above runtime max
+    heater_max_target_c = 70.0f;
+    pb_policy_get_params(&p);
+    CHECK(p.follow_min_c == 40 && p.follow_max_c == 70);
+    CHECK(snapshot().mode == PB_MODE_OFF);
+    CHECK(snapshot().state_revision == rev);
+
+    CHECK(pb_policy_set_follow_range(45, 45, true) == PB_POLICY_OK);         // min == max is valid
+    CHECK(pb_policy_persist_pending());
+    CHECK(nvs_read("md_fol_min") == 45);
+    CHECK(nvs_read("md_fol_max") == 45);
+    CHECK(nvs_read("md_fol_ign") == 1);
+
+    // Reboot: the range survives, the mode does not.
+    CHECK(pb_policy_init() == ESP_OK);
+    pb_policy_load_params();
+    pb_policy_get_params(&p);
+    CHECK(p.follow_min_c == 45 && p.follow_max_c == 45 && p.follow_ignore_above);
+    CHECK(snapshot().params.follow_max_c == 45);
+    CHECK(snapshot().mode == PB_MODE_OFF);
+
+    // Corrupt values clamp: max to the runtime ceiling, min into 30..max.
+    reset_fixture();
+    heater_max_target_c = 60.0f;
+    CHECK(nvs_set_u32(1, "md_fol_min", 5) == ESP_OK);
+    CHECK(nvs_set_u32(1, "md_fol_max", 900) == ESP_OK);
+    pb_policy_load_params();
+    pb_policy_get_params(&p);
+    CHECK(p.follow_max_c == 60);
+    CHECK(p.follow_min_c == 30);
+    reset_fixture();
+    CHECK(nvs_set_u32(1, "md_fol_min", 69) == ESP_OK);
+    CHECK(nvs_set_u32(1, "md_fol_max", 50) == ESP_OK);
+    pb_policy_load_params();
+    pb_policy_get_params(&p);
+    CHECK(p.follow_max_c == 50 && p.follow_min_c == 50);
+
+    // The string check for the API: whole numbers in range only.
+    CHECK(pb_policy_follow_range_valid(30, 70, 70.0f));
+    CHECK(pb_policy_follow_range_valid(40, 40, 70.0f));
+    CHECK(!pb_policy_follow_range_valid(41, 40, 70.0f));
+    CHECK(!pb_policy_follow_range_valid(20, 40, 70.0f));
+    CHECK(!pb_policy_follow_range_valid(40, 71, 70.0f));
+}
+
 // #72: a one-off manual run started while AUTO returns to AUTO "waiting" when it
 // ends as a run (local timer completion OR the on-device On-button toggle-off),
 // instead of dropping to idle.
@@ -1588,6 +1746,9 @@ int main(void)
     test_auto_follows_printer_chamber_target();
     test_target_source_for_each_mode();
     test_set_env_target_carries_the_kind();
+    test_follow_apply_range();
+    test_auto_printer_target_uses_follow_range();
+    test_follow_range_params();
     test_external_chamber_control_forwarding();
     test_auto_filtration_band_fan_only_not_cooldown();
     test_filtration_band_runs_outside_auto();

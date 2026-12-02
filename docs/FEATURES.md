@@ -96,6 +96,8 @@ Defense-in-depth — see [`SAFETY.md`](SAFETY.md) for the full model.
   only at boot; reboot after changing it. Use only after confirming the channels
   are crossed.
 
+- **Follow range of a printer chamber target:** `follow_min` (default 40 °C), `follow_max` (default 70 °C) and `follow_above` (`clamp` or `ignore`). `follow_max` is never above `max`. The range applies only to the chamber target of a PrusaLink printer. A printer target below the minimum gives no heat. A target above the maximum heats to the maximum (`clamp`) or gives no heat (`ignore`). The AUTO tab shows a warning for a target out of range, and has the settings.
+
 Exposed via `GET`/`POST /settings` and the web UI's Settings cards. The fixed
 over-temp cutoffs are not settable.
 

@@ -36,7 +36,7 @@ done
 
 # These product-surface capabilities drive dc_ui's runtime page gating. Keep the
 # producer side explicit so the shared SPA path is exercised by DragonBreath.
-for capability in power_on auto drying timed_power_on; do
+for capability in power_on auto drying timed_power_on auto_follow_range; do
     grep -q "cJSON_CreateString(\"$capability\")" "$httpd" || {
         echo "api v2 info is missing shared-SPA capability: $capability" >&2
         exit 1
@@ -68,6 +68,8 @@ grep -q "if(polling)" "$portal"                      # serialized poll fallback 
 grep -q "lease_id:id" "$portal"                      # heartbeat sends the exact device-issued lease
 grep -q "takeLease(r.lease_id, r)" "$portal"         # lease (and its time) taken only from the command response
 grep -q "indexOf('timed_power_on')" "$portal"        # timed Manual run only if the device advertises it
+grep -q "indexOf('auto_follow_range')" "$portal"     # AUTO settings only if the device advertises them
+grep -q "/settings?follow_min=" "$portal"             # the AUTO settings post the follow range
 grep -q "l.owner!==actor" "$portal"                  # a stale/foreign lease is dropped
 grep -q "s.target.maximum_c" "$portal"               # UI honors the runtime max-target ceiling
 grep -q 'id="a-range"' "$portal"                     # Automatic: chamber-target control present

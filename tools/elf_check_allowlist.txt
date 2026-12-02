@@ -54,6 +54,7 @@ publish_telemetry __extendsfdf2 4  # double
 adc_cali_raw_to_voltage (indirect) 1  # indirect
 esp_event_loop_run (indirect) 3  # indirect
 esp_timer_get_time (indirect) 1  # indirect
+db_prusa_auto_input (indirect) 1  # the zone lookup callback (dc_bambu_zone_resolve), a direct call from app_main before
 esp_transport_close (indirect) 1  # indirect
 wake_control_task (indirect) 1  # indirect
 _lock_try_acquire lock_acquire_generic 1  # lock
@@ -92,12 +93,11 @@ pb_policy_get_snapshot xQueueGenericSend 1  # lock
 pb_policy_get_snapshot xQueueSemaphoreTake 1  # lock
 pb_policy_heartbeat xQueueGenericSend 2  # lock
 pb_policy_heartbeat xQueueSemaphoreTake 1  # lock
-pb_policy_set_env xQueueGenericSend 1  # lock
-pb_policy_set_env xQueueSemaphoreTake 1  # lock
+pb_policy_set_env_target xQueueGenericSend 1  # lock
+pb_policy_set_env_target xQueueSemaphoreTake 1  # lock
+pb_policy_set_env_target esp_log 1  # one log line when the follow range status changes (pb_follow_log_change)
 pb_policy_set_klipper_helper xQueueGenericSend 1  # lock
 pb_policy_set_klipper_helper xQueueSemaphoreTake 1  # lock
-pb_policy_set_source_zone_available xQueueGenericSend 1  # lock
-pb_policy_set_source_zone_available xQueueSemaphoreTake 1  # lock
 pb_policy_set_mode_off xQueueGenericSend 1  # lock
 pb_policy_set_mode_off xQueueSemaphoreTake 1  # lock
 pb_policy_tick xQueueGenericSend 1  # lock

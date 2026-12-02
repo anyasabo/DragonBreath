@@ -52,6 +52,12 @@ jobs:
       - name: Test authoritative policy state machine
         run: sh tests/run_policy_host_test.sh
 
+      - name: Test the PrusaLink map to the AUTO inputs
+        run: sh tests/run_prusa_auto_host_test.sh
+
+      - name: Test the strict check of the follow range settings
+        run: sh tests/run_httpd_follow_host_test.sh
+
       - name: Test front-panel button state machine
         run: sh tests/run_buttons_host_test.sh
 

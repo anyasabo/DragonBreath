@@ -43,6 +43,13 @@ guarantee** — no firmware can promise the absence of every fault.
 - **Boot state** → SSR forced OFF in `pb_heater_init()` before anything else runs;
   a hung control loop trips the task watchdog (`CONFIG_ESP_TASK_WDT_PANIC`).
 
+## Limits of a Manual run
+Each Manual (POWER_ON) run has a limit that stops it with no person present:
+- **A remote lease** (`power_on` without `hours`, for example from Klipper or Home Assistant): the controller must send a heartbeat. If the lease expires, the policy latches the heater off with a fault, and the comms-loss watchdog stays active.
+- **A deadline** (the On button, or `power_on` with `hours` from 1 to 24): the run needs no heartbeat. The policy keeps the heater link alive while the run heats. At the deadline, the run stops and the mode goes to OFF. A run that replaced AUTO goes back to AUTO. The end is not a fault. The run can never be longer than 24 h.
+
+A web page that starts a timed run can close: the heater continues to the deadline. An `off` command, any button, a safety trip and a reboot stop the run before the deadline. All cutoffs in "Layer 3" apply to both kinds of run.
+
 ## Sensor calibration is bounded (cannot defeat a cutoff)
 Each temperature channel (chamber, PTC) has a user-settable calibration
 **offset** so a mis-reading sensor can be corrected. The offset is **hard-clamped

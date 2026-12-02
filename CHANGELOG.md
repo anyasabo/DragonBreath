@@ -7,6 +7,9 @@ below into the GitHub Release notes.
 
 ## [Unreleased]
 
+### Added
+- **Timed Manual run from the API.** `power_on` takes an optional `hours` (a whole number from 1 to 24). Such a run has no lease and needs no heartbeat. It stops at the deadline, as a run from the On button does: the mode goes to OFF. A run that replaced AUTO goes back to AUTO. Without `hours`, `power_on` keeps the lease, so Klipper, Home Assistant and old clients do not change. `/api/v2/info` advertises `timed_power_on`. `/api/v2/state` gives `power_on.remaining_seconds`.
+
 ## [1.1.19] - 2026-09-23
 
 ### Added

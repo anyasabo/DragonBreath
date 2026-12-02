@@ -7,6 +7,7 @@
 // the canonical snapshot consumed by API v2.
 #pragma once
 
+#include <math.h>
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -24,6 +25,16 @@
 #define PB_POLICY_LOCAL_POWER_MAX_MS      (24U * 60U * 60U * 1000U)
 #define PB_POLICY_LOCAL_POWER_DEFAULT_MS  (12U * 60U * 60U * 1000U)
 #define PB_POLICY_ON_BUTTON_CLICK_MS     700U
+// A remote timed POWER_ON (power_on with "hours") runs 1 to 24 whole hours.
+#define PB_POLICY_POWER_ON_MAX_HOURS     24U
+
+// True if v is a whole number of hours from 1 to PB_POLICY_POWER_ON_MAX_HOURS.
+// The API uses it for the "hours" field of power_on.
+static inline bool pb_policy_power_on_hours_valid(double v)
+{
+    return isfinite(v) && v >= 1.0 && v <= (double)PB_POLICY_POWER_ON_MAX_HOURS
+        && floor(v) == v;
+}
 
 typedef enum {
     PB_MODE_OFF = 0,
@@ -106,6 +117,8 @@ typedef struct {
 
     bool drying;
     uint32_t drying_remaining_s;
+    uint32_t power_on_remaining_s;   // time to the POWER_ON deadline; 0 = no deadline
+                                     // (not POWER_ON, or a lease run)
 
     bool lease_active;
     char lease_id[PB_POLICY_LEASE_ID_LEN + 1];
@@ -146,6 +159,16 @@ pb_policy_result_t pb_policy_set_power_on(
     const char *owner,
     uint32_t expected_revision,
     pb_policy_lease_t *lease_out);
+
+// Remote POWER_ON with a device deadline instead of a lease: the run needs no
+// heartbeat and ends after `hours` (1..PB_POLICY_POWER_ON_MAX_HOURS) exactly as a
+// front-panel run ends (OFF, or back to AUTO if it replaced AUTO). Any other
+// command, OFF, a safety trip or a reboot also ends it.
+pb_policy_result_t pb_policy_set_power_on_timed(
+    float target_c,
+    uint8_t hours,
+    db_source_t source,
+    uint32_t expected_revision);
 
 // Front-panel On selection for an unbound device. Duration is restricted to
 // the supported 6-hour steps (6, 12, 18, or 24 hours).

@@ -233,6 +233,11 @@ static cJSON *state_json(const pb_policy_snapshot_t *s)
     cJSON_AddBoolToObject(drying, "active", s->drying);
     cJSON_AddNumberToObject(drying, "remaining_seconds", s->drying_remaining_s);
 
+    // Time to the end of a POWER_ON run with a deadline (a timed web run or a
+    // front-panel run). 0: no deadline (not POWER_ON, or a lease run).
+    cJSON *power_on = cJSON_AddObjectToObject(o, "power_on");
+    cJSON_AddNumberToObject(power_on, "remaining_seconds", s->power_on_remaining_s);
+
     cJSON *control = cJSON_AddObjectToObject(o, "control");
     cJSON *lease = cJSON_AddObjectToObject(control, "lease");
     cJSON_AddBoolToObject(lease, "active", s->lease_active);
@@ -364,6 +369,7 @@ static esp_err_t info_get(httpd_req_t *req)
     cJSON_AddItemToArray(cap, cJSON_CreateString("auto"));
     cJSON_AddItemToArray(cap, cJSON_CreateString("drying"));
     cJSON_AddItemToArray(cap, cJSON_CreateString("lease_heartbeat"));
+    cJSON_AddItemToArray(cap, cJSON_CreateString("timed_power_on"));
     cJSON_AddItemToArray(cap, cJSON_CreateString("sse"));
     return send_json(req, o);
 }
@@ -555,8 +561,17 @@ static esp_err_t command_post(httpd_req_t *req)
         result = PB_POLICY_INVALID;
     } else if (strcmp(cmd, "power_on") == 0
             && json_number(command, "target_c", &target)) {
-        result = pb_policy_set_power_on(
-            (float)target, source, actor_id_buf, revision, &issued_lease);
+        // Without "hours": a remote lease that the caller must heartbeat. With
+        // "hours": a run that ends at a device deadline, with no lease. A present
+        // but bad "hours" is rejected; it never falls back to the lease run.
+        if (!cJSON_GetObjectItemCaseSensitive(command, "hours")) {
+            result = pb_policy_set_power_on(
+                (float)target, source, actor_id_buf, revision, &issued_lease);
+        } else if (json_number(command, "hours", &hours)
+                && pb_policy_power_on_hours_valid(hours)) {
+            result = pb_policy_set_power_on_timed(
+                (float)target, (uint8_t)hours, source, revision);
+        }
     } else if (strcmp(cmd, "auto") == 0
             && json_number(command, "target_c", &target)
             && json_number(command, "bed_threshold_c", &threshold)) {

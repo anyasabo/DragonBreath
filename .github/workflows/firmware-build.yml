@@ -130,7 +130,7 @@ jobs:
       - name: Coverage report
         run: |
           mkdir -p coverage-html
-          pipx run gcovr==8.8 --gcov-executable gcov-16 \
+          pipx run gcovr==8.9 --gcov-executable gcov-16 \
             --root . --filter 'components/' coverage-obj \
             --txt coverage.txt --html-details coverage-html/index.html
           cat coverage.txt

@@ -340,14 +340,14 @@ static void control_task(void *arg)
                 break;
             }
         }
-        pb_policy_set_env(
+        pb_policy_set_env_target(
             bed_c,
             bed_target_c,
             src_connected,
             src_target_c,
+            src_target,
             chamber_src_c
         );
-        pb_policy_set_source_target(src_target);
         pb_policy_set_klipper_helper(klipper_helper_present);
         // Home Assistant: pump the client whenever it's up — full-control when HA is
         // the selected source, or read-only when it runs alongside another source

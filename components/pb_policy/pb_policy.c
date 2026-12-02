@@ -750,7 +750,24 @@ void pb_policy_set_env(
     float src_target_c,
     float chamber_src_c)
 {
+    pb_policy_set_env_target(
+        bed_c, bed_target_c, source_connected, src_target_c,
+        isfinite(src_target_c) && src_target_c > 0.0f
+            ? PB_SRC_TARGET_FILAMENT_ZONE : PB_SRC_TARGET_NONE,
+        chamber_src_c);
+}
+
+void pb_policy_set_env_target(
+    float bed_c,
+    float bed_target_c,
+    bool source_connected,
+    float src_target_c,
+    pb_src_target_t src_kind,
+    float chamber_src_c)
+{
     if (!s_lock) return;
+    if (src_kind != PB_SRC_TARGET_FILAMENT_ZONE && src_kind != PB_SRC_TARGET_PRINTER_CHAMBER)
+        src_kind = PB_SRC_TARGET_NONE;
 
     // Clamp the source-requested target to the settable ceiling; the fixed heater
     // cutoffs (chamber/element over-temp) still protect regardless.
@@ -766,26 +783,18 @@ void pb_policy_set_env(
     s.bed_target_c = isfinite(bed_target_c) ? bed_target_c : 0.0f;
     s.mk_connected = source_connected;
     s.src_target_c = src_target_c;
-    s.src_target = src_target_c > 0.0f ? PB_SRC_TARGET_FILAMENT_ZONE : PB_SRC_TARGET_NONE;
+    s.src_target = src_kind;
     s.chamber_src_c = isfinite(chamber_src_c) ? chamber_src_c : NAN;
 
     xSemaphoreGive(s_lock);
 }
 
-void pb_policy_set_source_target(pb_src_target_t kind)
-{
-    if (!s_lock) return;
-    if (kind != PB_SRC_TARGET_FILAMENT_ZONE && kind != PB_SRC_TARGET_PRINTER_CHAMBER)
-        kind = PB_SRC_TARGET_NONE;
-    xSemaphoreTake(s_lock, portMAX_DELAY);
-    s.src_target = kind;
-    xSemaphoreGive(s_lock);
-}
-
 void pb_policy_set_source_zone_available(bool available)
 {
-    pb_policy_set_source_target(available ? PB_SRC_TARGET_FILAMENT_ZONE
-                                          : PB_SRC_TARGET_NONE);
+    if (!s_lock) return;
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    s.src_target = available ? PB_SRC_TARGET_FILAMENT_ZONE : PB_SRC_TARGET_NONE;
+    xSemaphoreGive(s_lock);
 }
 
 void pb_policy_set_klipper_helper(bool present)

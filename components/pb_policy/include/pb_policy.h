@@ -236,15 +236,22 @@ void pb_policy_set_env(
 
 // Set true when the active filament resolves to a configured zone. This separate
 // flag preserves an explicit Off (0 °C) zone, which must override bed preheat.
-// Same as pb_policy_set_source_target(available ? FILAMENT_ZONE : NONE).
 void pb_policy_set_source_zone_available(bool available);
 
-// Tell what sets src_target_c of the last pb_policy_set_env() call. Call it after
-// pb_policy_set_env(), which resets it to FILAMENT_ZONE if src_target_c > 0, else
-// to NONE. Each value other than NONE replaces the bed preheat, also with a target
-// of 0. PRINTER_CHAMBER: the printer reports its own chamber target (for example
+// pb_policy_set_env() with the kind of src_target_c, in one locked update, so a
+// snapshot never shows a target with the kind of the previous call.
+// pb_policy_set_env() itself uses FILAMENT_ZONE if src_target_c > 0, else NONE.
+// Each kind other than NONE replaces the bed preheat, also with a target of 0.
+// PRINTER_CHAMBER: the printer reports its own chamber target (for example
 // PrusaLink target_chamber), so AUTO follows the printer, not the zone table.
-void pb_policy_set_source_target(pb_src_target_t kind);
+void pb_policy_set_env_target(
+    float bed_c,
+    float bed_target_c,
+    bool source_connected,
+    float src_target_c,
+    pb_src_target_t src_kind,
+    float chamber_src_c
+);
 
 // Report whether the Klipper `[dragonbreath]` helper is present on the printer's
 // Moonraker (dc_moonraker's db_present). The helper is itself a manual chamber

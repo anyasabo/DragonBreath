@@ -1352,8 +1352,7 @@ static void test_auto_follows_printer_chamber_target(void)
         60.0f, 100.0f, true, DB_SOURCE_WEB, 1) == PB_POLICY_OK);
 
     // Target 0 with a hot bed setpoint: no bed preheat, no heat.
-    pb_policy_set_env(20.0f, 100.0f, true, 0.0f, 31.0f);
-    pb_policy_set_source_target(PB_SRC_TARGET_PRINTER_CHAMBER);
+    pb_policy_set_env_target(20.0f, 100.0f, true, 0.0f, PB_SRC_TARGET_PRINTER_CHAMBER, 31.0f);
     pb_policy_tick();
     pb_policy_snapshot_t snap = snapshot();
     CHECK(!snap.auto_engaged);
@@ -1362,8 +1361,7 @@ static void test_auto_follows_printer_chamber_target(void)
 
     // Target 50 (not the 60 °C preheat target): heat to 50 and regulate from
     // the printer's chamber value.
-    pb_policy_set_env(20.0f, 100.0f, true, 50.0f, 42.0f);
-    pb_policy_set_source_target(PB_SRC_TARGET_PRINTER_CHAMBER);
+    pb_policy_set_env_target(20.0f, 100.0f, true, 50.0f, PB_SRC_TARGET_PRINTER_CHAMBER, 42.0f);
     pb_policy_tick();
     snap = snapshot();
     CHECK(snap.auto_engaged);
@@ -1372,21 +1370,18 @@ static void test_auto_follows_printer_chamber_target(void)
     CHECK(fabsf(heater_control_chamber_c - 42.0f) < 0.001f);
 
     // No printer chamber value: the local NTC regulates.
-    pb_policy_set_env(20.0f, 100.0f, true, 50.0f, NAN);
-    pb_policy_set_source_target(PB_SRC_TARGET_PRINTER_CHAMBER);
+    pb_policy_set_env_target(20.0f, 100.0f, true, 50.0f, PB_SRC_TARGET_PRINTER_CHAMBER, NAN);
     pb_policy_tick();
     CHECK(snapshot().auto_engaged);
     CHECK(isnan(heater_control_chamber_c));
 
     // A target above the absolute maximum is clamped.
-    pb_policy_set_env(20.0f, 100.0f, true, 95.0f, 42.0f);
-    pb_policy_set_source_target(PB_SRC_TARGET_PRINTER_CHAMBER);
+    pb_policy_set_env_target(20.0f, 100.0f, true, 95.0f, PB_SRC_TARGET_PRINTER_CHAMBER, 42.0f);
     pb_policy_tick();
     CHECK(snapshot().effective_target_c == 70.0f);
 
     // The source goes offline: the heat stops.
-    pb_policy_set_env(0.0f, 0.0f, false, 0.0f, NAN);
-    pb_policy_set_source_target(PB_SRC_TARGET_NONE);
+    pb_policy_set_env_target(0.0f, 0.0f, false, 0.0f, PB_SRC_TARGET_NONE, NAN);
     pb_policy_tick();
     snap = snapshot();
     CHECK(!snap.auto_engaged);
@@ -1404,19 +1399,16 @@ static void test_target_source_for_each_mode(void)
     CHECK(pb_policy_set_auto(
         60.0f, 100.0f, true, DB_SOURCE_WEB, 1) == PB_POLICY_OK);
     // Armed, no source input: none.
-    pb_policy_set_env(20.0f, 0.0f, true, 0.0f, NAN);
-    pb_policy_set_source_target(PB_SRC_TARGET_NONE);
+    pb_policy_set_env_target(20.0f, 0.0f, true, 0.0f, PB_SRC_TARGET_NONE, NAN);
     pb_policy_tick();
     CHECK(snapshot().target_source == PB_TARGET_SOURCE_NONE);
     // Bed preheat.
-    pb_policy_set_env(20.0f, 100.0f, true, 0.0f, NAN);
-    pb_policy_set_source_target(PB_SRC_TARGET_NONE);
+    pb_policy_set_env_target(20.0f, 100.0f, true, 0.0f, PB_SRC_TARGET_NONE, NAN);
     pb_policy_tick();
     CHECK(snapshot().effective_target_c == 60.0f);
     CHECK(snapshot().target_source == PB_TARGET_SOURCE_BED_PREHEAT);
     // A filament zone wins over the preheat.
-    pb_policy_set_env(20.0f, 100.0f, true, 55.0f, NAN);
-    pb_policy_set_source_target(PB_SRC_TARGET_FILAMENT_ZONE);
+    pb_policy_set_env_target(20.0f, 100.0f, true, 55.0f, PB_SRC_TARGET_FILAMENT_ZONE, NAN);
     pb_policy_tick();
     CHECK(snapshot().effective_target_c == 55.0f);
     CHECK(snapshot().target_source == PB_TARGET_SOURCE_FILAMENT_ZONE);
@@ -1448,6 +1440,32 @@ static void test_target_source_for_each_mode(void)
     CHECK(strcmp(pb_policy_target_source_str(PB_TARGET_SOURCE_MANUAL), "manual") == 0);
     CHECK(strcmp(pb_policy_target_source_str(PB_TARGET_SOURCE_DRYING), "drying") == 0);
     CHECK(strcmp(pb_policy_target_source_str(PB_TARGET_SOURCE_NONE), "none") == 0);
+}
+
+// set_env_target() sets the source kind in the same locked update as the
+// target. pb_policy_set_env() keeps its old rule: a zone if the target > 0.
+static void test_set_env_target_carries_the_kind(void)
+{
+    reset_fixture();
+    CHECK(pb_policy_set_auto(
+        60.0f, 100.0f, true, DB_SOURCE_WEB, 1) == PB_POLICY_OK);
+    pb_policy_set_env_target(20.0f, 100.0f, true, 0.0f,
+                             PB_SRC_TARGET_PRINTER_CHAMBER, NAN);
+    CHECK(snapshot().target_source == PB_TARGET_SOURCE_PRINTER_CHAMBER);
+    pb_policy_tick();
+    CHECK(!snapshot().auto_engaged);
+
+    pb_policy_set_env_target(20.0f, 100.0f, true, 0.0f,
+                             PB_SRC_TARGET_FILAMENT_ZONE, NAN);
+    CHECK(snapshot().target_source == PB_TARGET_SOURCE_FILAMENT_ZONE);
+
+    // An unknown kind is NONE.
+    pb_policy_set_env_target(20.0f, 100.0f, true, 0.0f, (pb_src_target_t)99, NAN);
+    pb_policy_tick();
+    CHECK(snapshot().target_source == PB_TARGET_SOURCE_BED_PREHEAT);
+
+    pb_policy_set_env(20.0f, 100.0f, true, 55.0f, NAN);
+    CHECK(snapshot().target_source == PB_TARGET_SOURCE_FILAMENT_ZONE);
 }
 
 // #72: a one-off manual run started while AUTO returns to AUTO "waiting" when it
@@ -1569,6 +1587,7 @@ int main(void)
     test_auto_source_zone_overrides_bed_threshold();
     test_auto_follows_printer_chamber_target();
     test_target_source_for_each_mode();
+    test_set_env_target_carries_the_kind();
     test_external_chamber_control_forwarding();
     test_auto_filtration_band_fan_only_not_cooldown();
     test_filtration_band_runs_outside_auto();

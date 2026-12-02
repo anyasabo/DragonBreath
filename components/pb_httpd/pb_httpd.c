@@ -271,6 +271,8 @@ static cJSON *state_json(const pb_policy_snapshot_t *s)
     add_num1(target, "requested_c", s->requested_target_c);
     add_num1(target, "effective_c", s->effective_target_c);
     add_num1(target, "maximum_c", pb_heater_get_max_target_c());
+    cJSON_AddStringToObject(target, "source",
+                            pb_policy_target_source_str(s->target_source));
 
     cJSON *config = cJSON_AddObjectToObject(o, "config");
     add_num1(config, "max", pb_heater_get_max_target_c());

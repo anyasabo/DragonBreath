@@ -42,6 +42,7 @@
 #include "pb_netlog.h"
 #include "dc_bambu.h"
 #include "dc_prusa.h"
+#include "db_prusa_auto.h"
 #include "pb_ha.h"
 #include "db_klipper_mqtt.h"
 #include <math.h>
@@ -272,12 +273,13 @@ static void control_task(void *arg)
         // Feed the AUTO seam from whichever ONE source is bound.
         // All paths converge on pb_policy_set_env(); the policy remains
         // source-agnostic. Printer-reported chamber temperature is passed through
-        // only when the Bambu direct-control opt-in is enabled. DragonBreath's
-        // local sensors remain authoritative for heater safety in either mode.
+        // only when the Bambu direct-control opt-in is enabled, or when a PrusaLink
+        // printer reports its own chamber target. DragonBreath's local sensors
+        // remain authoritative for heater safety in either mode.
         float bed_c = 0.0f;
         float bed_target_c = 0.0f;
         float src_target_c = 0.0f;
-        bool  src_zone_available = false;
+        pb_src_target_t src_target = PB_SRC_TARGET_NONE;
         float chamber_src_c = NAN;
         bool  src_connected = false;
         bool  klipper_helper_present = false;   // Klipper [dragonbreath] helper seen
@@ -307,7 +309,8 @@ static void control_task(void *arg)
                         // (0 = no zone -> normal bed-AUTO).
                         if (bs.printing) {
                             uint8_t zone_target = 0;
-                            src_zone_available = dc_bambu_zone_resolve(bs.filament, &zone_target);
+                            if (dc_bambu_zone_resolve(bs.filament, &zone_target))
+                                src_target = PB_SRC_TARGET_FILAMENT_ZONE;
                             src_target_c = (float)zone_target;
                         }
                     }
@@ -330,19 +333,21 @@ static void control_task(void *arg)
                 // /api/v1/job when a future/RPi PrusaLink populates it, else the
                 // legacy /api/printer telemetry.material — and AUTO follows that
                 // filament's zone target (0 = no zone -> AUTO stays idle).
+                // A printer firmware that reports its own chamber target
+                // (printer.target_chamber) replaces the zone: AUTO then follows that
+                // target and regulates from printer.temp_chamber. db_prusa_auto.h
+                // has the rules.
                 if (s_prusa_up) {
                     dc_prusa_status_t ps;
                     dc_prusa_get_status(&ps);
-                    src_connected = ps.online;
-                    if (src_connected) {
-                        if (isfinite(ps.bed_temp)) bed_c = ps.bed_temp;
-                        bed_target_c = ps.bed_target;
-                        if (ps.material[0]) {
-                            uint8_t zone_target = 0;
-                            src_zone_available = dc_bambu_zone_resolve(ps.material, &zone_target);
-                            src_target_c = (float)zone_target;
-                        }
-                    }
+                    db_auto_input_t in;
+                    db_prusa_auto_input(&ps, dc_bambu_zone_resolve, &in);
+                    src_connected = in.connected;
+                    bed_c = in.bed_c;
+                    bed_target_c = in.bed_target_c;
+                    src_target_c = in.src_target_c;
+                    src_target = in.src_target;
+                    chamber_src_c = in.chamber_src_c;
                 }
                 break;
             case DC_SRC_NONE:
@@ -364,7 +369,8 @@ static void control_task(void *arg)
                                                 || st.printer == DC_PRINTER_PAUSED;
                     if (src_connected && printing && st.material[0]) {
                         uint8_t zone_target = 0;
-                        src_zone_available = dc_bambu_zone_resolve(st.material, &zone_target);
+                        if (dc_bambu_zone_resolve(st.material, &zone_target))
+                            src_target = PB_SRC_TARGET_FILAMENT_ZONE;
                         src_target_c = (float)zone_target;
                     }
                 }
@@ -378,7 +384,7 @@ static void control_task(void *arg)
             src_target_c,
             chamber_src_c
         );
-        pb_policy_set_source_zone_available(src_zone_available);
+        pb_policy_set_source_target(src_target);
         pb_policy_set_klipper_helper(klipper_helper_present);
         // Home Assistant: pump the client whenever it's up — full-control when HA is
         // the selected source, or read-only when it runs alongside another source

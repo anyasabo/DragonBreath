@@ -291,15 +291,7 @@ static void params_clamp(pb_policy_params_t *p)
         p->filter_temp_c, PB_POLICY_FILTER_TEMP_MIN_C,
         PB_POLICY_FILTER_TEMP_MAX_C, PB_DEFAULT_FILTER_TEMP_C);
     // Follow range: max in [30, ceiling], then min in [30, max]. 0 = not stored.
-    unsigned ceiling = (unsigned)max_target_c;
-    unsigned fmax = p->follow_max_c ? p->follow_max_c : PB_POLICY_FOLLOW_MAX_DEFAULT_C;
-    if (fmax > ceiling) fmax = ceiling;
-    if (fmax < PB_POLICY_FOLLOW_LOWEST_C) fmax = PB_POLICY_FOLLOW_LOWEST_C;
-    unsigned fmin = p->follow_min_c ? p->follow_min_c : PB_POLICY_FOLLOW_MIN_DEFAULT_C;
-    if (fmin > fmax) fmin = fmax;
-    if (fmin < PB_POLICY_FOLLOW_LOWEST_C) fmin = PB_POLICY_FOLLOW_LOWEST_C;
-    p->follow_max_c = (uint8_t)fmax;
-    p->follow_min_c = (uint8_t)fmin;
+    pb_policy_follow_fit(&p->follow_min_c, &p->follow_max_c, max_target_c);
 }
 
 static void params_defaults_locked(void)
@@ -420,6 +412,7 @@ void pb_policy_load_params(void)
     xSemaphoreGive(s_lock);
 
     nvs_handle_t h;
+    uint8_t stored_follow_min = 0, stored_follow_max = 0;   // 0 = not in NVS
     if (nvs_open(PB_NVS_NAMESPACE, NVS_READONLY, &h) == ESP_OK) {
         uint32_t v;
         if (nvs_get_u32(h, PB_NVS_KEY_MANUAL, &v) == ESP_OK)
@@ -439,23 +432,33 @@ void pb_policy_load_params(void)
         if (nvs_get_u32(h, PB_NVS_KEY_FOLLOW_BED, &v) == ESP_OK)
             p.auto_follow_bed = (v != 0);
         if (nvs_get_u32(h, PB_NVS_KEY_FOLLOW_MIN, &v) == ESP_OK)
-            p.follow_min_c = v > UINT8_MAX ? UINT8_MAX : (uint8_t)v;
+            p.follow_min_c = stored_follow_min = v > UINT8_MAX ? UINT8_MAX : (uint8_t)v;
         if (nvs_get_u32(h, PB_NVS_KEY_FOLLOW_MAX, &v) == ESP_OK)
-            p.follow_max_c = v > UINT8_MAX ? UINT8_MAX : (uint8_t)v;
+            p.follow_max_c = stored_follow_max = v > UINT8_MAX ? UINT8_MAX : (uint8_t)v;
         if (nvs_get_u32(h, PB_NVS_KEY_FOLLOW_IGNORE, &v) == ESP_OK)
             p.follow_ignore_above = (v != 0);
         nvs_close(h);
     }
     params_clamp(&p);
 
+    // A stored follow range that the clamp changed (a heater maximum lowered
+    // before this code existed, or a corrupt value) is written back, so NVS agrees
+    // with the reported range. The other params keep their stored values: a higher
+    // maximum later gives them back.
+    bool follow_rewrite =
+        (stored_follow_min && stored_follow_min != p.follow_min_c) ||
+        (stored_follow_max && stored_follow_max != p.follow_max_c);
+
     // Parameters only. Mode, target, deadlines, and leases are untouched, so
     // this cannot arm heat -- the device stays OFF exactly as init left it.
     xSemaphoreTake(s_lock, portMAX_DELAY);
     s.params = p;
-    s.params_dirty = false;
+    s.params_dirty = follow_rewrite;
     xSemaphoreGive(s_lock);
 
     s_written = p;
+    if (stored_follow_min) s_written.follow_min_c = stored_follow_min;
+    if (stored_follow_max) s_written.follow_max_c = stored_follow_max;
     s_written_valid = true;
 
     if (!s_persist_task &&
@@ -464,6 +467,7 @@ void pb_policy_load_params(void)
         s_persist_task = NULL;
         ESP_LOGE(TAG, "persistence worker did not start; params stay RAM-only");
     }
+    if (follow_rewrite) params_notify();
     ESP_LOGI(TAG,
         "params loaded: manual=%.1fC auto=%.1fC/bed%.1fC dry=%.1fC/%uh",
         p.manual_target_c, p.auto_target_c, p.auto_bed_threshold_c,
@@ -806,6 +810,27 @@ static bool follow_is_warning(pb_follow_status_t st)
         || st == PB_FOLLOW_ABOVE_MAX_IGNORED;
 }
 
+bool pb_follow_log_change(pb_follow_status_t old, pb_follow_status_t now)
+{
+    return now != old && (follow_is_warning(now) || follow_is_warning(old));
+}
+
+void pb_policy_follow_fit_to_max(float heater_max_c)
+{
+    if (!s_lock) return;
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    uint8_t mn = s.params.follow_min_c, mx = s.params.follow_max_c;
+    pb_policy_follow_fit(&mn, &mx, heater_max_c);
+    bool changed = mn != s.params.follow_min_c || mx != s.params.follow_max_c;
+    if (changed) {
+        s.params.follow_min_c = mn;
+        s.params.follow_max_c = mx;
+        s.params_dirty = true;
+    }
+    xSemaphoreGive(s_lock);
+    if (changed) params_notify();
+}
+
 float pb_policy_get_filter_temp_c(void)
 {
     if (!s_lock) return PB_DEFAULT_FILTER_TEMP_C;
@@ -888,8 +913,7 @@ void pb_policy_set_env_target(
     const pb_follow_status_t old = s.follow_status;
     s.follow_status = follow;
     s.follow_requested_c = follow == PB_FOLLOW_NONE ? 0.0f : requested_c;
-    const bool log_change = follow != old
-        && (follow_is_warning(follow) || follow_is_warning(old));
+    const bool log_change = pb_follow_log_change(old, follow);
 
     xSemaphoreGive(s_lock);
 

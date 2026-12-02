@@ -1626,6 +1626,108 @@ static void test_follow_range_params(void)
     CHECK(!pb_policy_follow_range_valid(40, 71, 70.0f));
 }
 
+// The follow range fits under the heater maximum (pure part).
+static void test_follow_fit(void)
+{
+    uint8_t mn = 40, mx = 70;
+    pb_policy_follow_fit(&mn, &mx, 50.0f);
+    CHECK(mn == 40 && mx == 50);
+    mn = 40; mx = 70;
+    pb_policy_follow_fit(&mn, &mx, 35.0f);
+    CHECK(mn == 35 && mx == 35);
+    mn = 45; mx = 60;
+    pb_policy_follow_fit(&mn, &mx, 70.0f);
+    CHECK(mn == 45 && mx == 60);
+    mn = 40; mx = 70;
+    pb_policy_follow_fit(&mn, &mx, 65.5f);
+    CHECK(mn == 40 && mx == 65);
+    mn = 20; mx = 25;                       // below the lowest: up to 30
+    pb_policy_follow_fit(&mn, &mx, 70.0f);
+    CHECK(mn == 30 && mx == 30);
+}
+
+// A lower heater maximum pulls the stored follow range down and persists it.
+// The stored, reported and applied values then agree. A higher maximum later
+// does not raise the range.
+static void test_follow_range_follows_a_lower_max(void)
+{
+    reset_fixture();
+    pb_policy_load_params();
+    heater_max_target_c = 50.0f;
+    pb_policy_follow_fit_to_max(50.0f);
+    pb_policy_params_t p;
+    pb_policy_get_params(&p);
+    CHECK(p.follow_min_c == 40 && p.follow_max_c == 50);
+    CHECK(snapshot().params.follow_max_c == 50);
+    CHECK(pb_policy_persist_pending());
+    CHECK(nvs_read("md_fol_max") == 50);
+    // The range is valid again, so a change with the new maximum works.
+    CHECK(pb_policy_set_follow_range(45, 50, true) == PB_POLICY_OK);
+
+    heater_max_target_c = 35.0f;
+    pb_policy_follow_fit_to_max(35.0f);
+    pb_policy_get_params(&p);
+    CHECK(p.follow_min_c == 35 && p.follow_max_c == 35 && p.follow_ignore_above);
+    CHECK(pb_policy_persist_pending());
+    CHECK(nvs_read("md_fol_min") == 35 && nvs_read("md_fol_max") == 35);
+
+    // No change: nothing to write.
+    pb_policy_follow_fit_to_max(35.0f);
+    CHECK(!pb_policy_persist_pending());
+
+    // Reboot round trip, then a higher maximum does not raise the range.
+    CHECK(pb_policy_init() == ESP_OK);
+    pb_policy_load_params();
+    heater_max_target_c = 70.0f;
+    pb_policy_follow_fit_to_max(70.0f);
+    pb_policy_get_params(&p);
+    CHECK(p.follow_min_c == 35 && p.follow_max_c == 35);
+}
+
+// If the stored range is above the heater maximum at boot, the clamped range
+// is written back, so NVS agrees with the reported range. Other clamped params
+// keep their stored values (a higher maximum later can give them back).
+static void test_follow_range_boot_clamp_is_persisted(void)
+{
+    reset_fixture();
+    heater_max_target_c = 55.0f;
+    CHECK(nvs_set_u32(1, "md_fol_max", 70) == ESP_OK);
+    CHECK(nvs_set_u32(1, "md_last", 7000) == ESP_OK);
+    pb_policy_load_params();
+    pb_policy_params_t p;
+    pb_policy_get_params(&p);
+    CHECK(p.follow_max_c == 55);
+    CHECK(pb_policy_persist_pending());
+    CHECK(nvs_read("md_fol_max") == 55);
+    CHECK(nvs_read("md_last") == 7000);
+}
+
+// One log line per change into or out of a warning status, and the follow
+// status only while AUTO follows a connected printer.
+static void test_follow_log_and_mode_gate(void)
+{
+    CHECK(pb_follow_log_change(PB_FOLLOW_NONE, PB_FOLLOW_BELOW_MIN));
+    CHECK(pb_follow_log_change(PB_FOLLOW_BELOW_MIN, PB_FOLLOW_IN_RANGE));
+    CHECK(pb_follow_log_change(PB_FOLLOW_BELOW_MIN, PB_FOLLOW_ABOVE_MAX_CLAMPED));
+    CHECK(pb_follow_log_change(PB_FOLLOW_ABOVE_MAX_IGNORED, PB_FOLLOW_NONE));
+    CHECK(!pb_follow_log_change(PB_FOLLOW_BELOW_MIN, PB_FOLLOW_BELOW_MIN));
+    CHECK(!pb_follow_log_change(PB_FOLLOW_IN_RANGE, PB_FOLLOW_NO_TARGET));
+    CHECK(!pb_follow_log_change(PB_FOLLOW_NONE, PB_FOLLOW_IN_RANGE));
+
+    reset_fixture();
+    pb_policy_load_params();
+    // OFF: a printer target of 30 gives no follow status.
+    pb_policy_set_env_target(20.0f, 100.0f, true, 30.0f, PB_SRC_TARGET_PRINTER_CHAMBER, 25.0f);
+    CHECK(snapshot().follow_status == PB_FOLLOW_NONE);
+    // AUTO: the next update reports it.
+    CHECK(pb_policy_set_auto(60.0f, 100.0f, false, DB_SOURCE_WEB, 1) == PB_POLICY_OK);
+    pb_policy_set_env_target(20.0f, 100.0f, true, 30.0f, PB_SRC_TARGET_PRINTER_CHAMBER, 25.0f);
+    CHECK(snapshot().follow_status == PB_FOLLOW_BELOW_MIN);
+    // AUTO, printer disconnected: no follow status.
+    pb_policy_set_env_target(0.0f, 0.0f, false, 30.0f, PB_SRC_TARGET_PRINTER_CHAMBER, NAN);
+    CHECK(snapshot().follow_status == PB_FOLLOW_NONE);
+}
+
 // #72: a one-off manual run started while AUTO returns to AUTO "waiting" when it
 // ends as a run (local timer completion OR the on-device On-button toggle-off),
 // instead of dropping to idle.
@@ -1749,6 +1851,10 @@ int main(void)
     test_follow_apply_range();
     test_auto_printer_target_uses_follow_range();
     test_follow_range_params();
+    test_follow_fit();
+    test_follow_range_follows_a_lower_max();
+    test_follow_range_boot_clamp_is_persisted();
+    test_follow_log_and_mode_gate();
     test_external_chamber_control_forwarding();
     test_auto_filtration_band_fan_only_not_cooldown();
     test_filtration_band_runs_outside_auto();

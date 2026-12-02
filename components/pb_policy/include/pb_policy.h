@@ -85,6 +85,26 @@ static inline bool pb_policy_follow_range_valid(uint32_t min_c, uint32_t max_c,
         && (float)max_c <= heater_max_c;
 }
 
+// Fit a follow range under a heater maximum: max_c to at most the whole degrees
+// of heater_max_c, min_c to at most max_c, both to at least
+// PB_POLICY_FOLLOW_LOWEST_C. A 0 (not stored) becomes the default first.
+static inline void pb_policy_follow_fit(uint8_t *min_c, uint8_t *max_c, float heater_max_c)
+{
+    unsigned ceiling = heater_max_c > 0.0f ? (unsigned)heater_max_c : 0U;
+    unsigned mx = *max_c ? *max_c : PB_POLICY_FOLLOW_MAX_DEFAULT_C;
+    if (mx > ceiling) mx = ceiling;
+    if (mx < PB_POLICY_FOLLOW_LOWEST_C) mx = PB_POLICY_FOLLOW_LOWEST_C;
+    unsigned mn = *min_c ? *min_c : PB_POLICY_FOLLOW_MIN_DEFAULT_C;
+    if (mn > mx) mn = mx;
+    if (mn < PB_POLICY_FOLLOW_LOWEST_C) mn = PB_POLICY_FOLLOW_LOWEST_C;
+    *max_c = (uint8_t)mx;
+    *min_c = (uint8_t)mn;
+}
+
+// True if a change from `old` to `now` must give one log line: a change into,
+// out of, or between the warning statuses (below_min, above_max_*).
+bool pb_follow_log_change(pb_follow_status_t old, pb_follow_status_t now);
+
 // Apply the follow range to a printer chamber target (pure, host-tested).
 // Returns the target to heat to (0 = no heat) and sets *status.
 float pb_follow_apply(float printer_c, float min_c, float max_c, bool ignore_above,
@@ -281,6 +301,11 @@ void pb_policy_set_source_zone_available(bool available);
 // PB_POLICY_INVALID and changes nothing. Persists; never changes the mode.
 pb_policy_result_t pb_policy_set_follow_range(uint8_t min_c, uint8_t max_c,
                                               bool ignore_above);
+
+// Call after the heater maximum changes. Pulls the stored follow range down to
+// the new maximum (pb_policy_follow_fit) and persists it, so the stored, reported
+// and applied ranges agree. A higher maximum never raises the range.
+void pb_policy_follow_fit_to_max(float heater_max_c);
 
 // pb_policy_set_env() with the kind of src_target_c, in one locked update, so a
 // snapshot never shows a target with the kind of the previous call.

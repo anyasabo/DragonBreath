@@ -2,9 +2,9 @@
 // fields of POST /settings (follow_min, follow_max, follow_above).
 #include "pb_httpd_follow.h"
 
-// From esp_http_server.h (ESP_ERR_HTTPD_BASE + 7). The parser treats each
+// From esp_http_server.h (ESP_ERR_HTTPD_BASE + 3). The parser treats each
 // result other than ESP_OK and ESP_ERR_NOT_FOUND as a bad field.
-#define ESP_ERR_HTTPD_RESULT_TRUNC 0xb007
+#define ESP_ERR_HTTPD_RESULT_TRUNC 0xb003
 
 #include <stdio.h>
 #include <string.h>

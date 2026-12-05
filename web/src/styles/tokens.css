@@ -1,0 +1,38 @@
+/* The design tokens of both themes (roadmap S1). src/styles/tokens.test.ts checks the
+   contrast of each pair that the page uses: 4.5:1 for text, 3:1 for borders and focus rings.
+   Each color is #rrggbb, so that the test can read it. The theme follows the system. */
+:root {
+	color-scheme: light;
+	--bg: #f2f3f5;
+	--surface: #ffffff;
+	--text: #1b1d21;
+	--muted: #545a63;
+	--border: #6f7580;
+	--accent: #0a58a8;
+	--on-accent: #ffffff;
+	--focus: #0a58a8;
+	--danger: #b3261e;
+	--danger-bg: #fdeceb;
+	--notice-bg: #fff4dc;
+	--chart-chamber: #0a58a8;
+	--chart-target: #b3261e;
+}
+
+@media (prefers-color-scheme: dark) {
+	:root {
+		color-scheme: dark;
+		--bg: #121418;
+		--surface: #1d2026;
+		--text: #eceef2;
+		--muted: #aeb4bd;
+		--border: #79808c;
+		--accent: #8cc2ff;
+		--on-accent: #0b1b2e;
+		--focus: #8cc2ff;
+		--danger: #ff958c;
+		--danger-bg: #3a1714;
+		--notice-bg: #33280f;
+		--chart-chamber: #8cc2ff;
+		--chart-target: #ff958c;
+	}
+}

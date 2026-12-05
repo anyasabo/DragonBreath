@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { formatClock, formatDuration, formatTemperature } from './format';
+import { formatClock, formatDuration, formatSeconds, formatTemperature } from './format';
 
 describe('format', () => {
 	test('temperatures in °C and °F', () => {
@@ -9,6 +9,11 @@ describe('format', () => {
 
 	test('clock times', () => {
 		expect(formatClock(new Date(2026, 11, 5, 21, 30))).toBe('9:30 PM');
+	});
+
+	test('ages in seconds', () => {
+		expect(formatSeconds(25.9)).toBe('25 sec');
+		expect(formatSeconds(-1)).toBe('0 sec');
 	});
 
 	test('durations', () => {

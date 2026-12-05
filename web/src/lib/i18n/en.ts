@@ -3,6 +3,17 @@
 // A key that no code uses fails src/lib/i18n/catalog.test.ts.
 export const en = {
 	'app.title': 'DragonBreath',
+	'nav.label': 'Places',
+	'place.dashboard': 'Dashboard',
+	'place.settings': 'Settings',
+	'connection.status': 'Connection: {state}',
+	'connection.connecting': 'Connecting',
+	'connection.online': 'Online',
+	'connection.stale': 'No data for {age}',
+	'connection.offline': 'Offline',
+	'settings.classic': 'The settings are on the classic page for now.',
+	'settings.classic_link': 'Open the classic page',
+	'status.title': 'Status',
 	'state.loading': 'Loading the state of the heater…',
 	'state.load_failed':
 		'The heater did not send its state. Make sure that it is on the network, then load the page again.',

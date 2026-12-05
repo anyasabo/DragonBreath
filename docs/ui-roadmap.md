@@ -498,6 +498,10 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
   - The connection state as text: "Online", "No data for 25 s", "Offline".
   - Design tokens for both themes in one CSS file. The system font, no image.
   - A unit test calculates the contrast of the tokens: 4.5:1 for text, 3:1 for borders and focus rings.
+  - Done: `src/styles/tokens.css` has the tokens, and `src/styles/tokens.test.ts` checks each pair of tokens that the page uses. The theme follows the system (`prefers-color-scheme`). F5 adds the theme setting.
+  - Done: the place is in the hash of the URL (`#/`, `#/settings`), because the firmware serves one file at `/next`. After a change of the place, the focus goes to the heading of the place.
+  - Done: until phase F, the Settings place has a link to the classic page (`/`). The connection text is "Connection: Online".
+  - Done: `expectAccessible()` of `e2e/fixtures.ts` scans a page with axe in the light and the dark theme. Each Playwright test of a screen state uses it.
 - **Acceptance:** Zero axe violations at 320, 390 and 1280 px in both themes.
 - **Test first:** The token test with a muted color of 3.17:1 (the old page). It must fail.
 - **Depends on:** B3, B4. **Size:** M.

@@ -47,3 +47,13 @@ export function formatDuration(seconds: number): string {
 		hours > 0 ? [unit(hours, 'hour'), unit(minutes, 'minute')] : [unit(minutes, 'minute')];
 	return new Intl.ListFormat(LOCALE, { style: 'short', type: 'unit' }).format(list);
 }
+
+/** A short age in whole seconds, for example "25 sec". */
+export function formatSeconds(seconds: number): string {
+	return new Intl.NumberFormat(LOCALE, {
+		style: 'unit',
+		unit: 'second',
+		unitDisplay: 'short',
+		maximumFractionDigits: 0
+	}).format(Math.max(0, Math.floor(seconds)));
+}

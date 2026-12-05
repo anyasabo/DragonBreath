@@ -2,6 +2,7 @@
 // @msw/playwright (D17). A request to a host other than the preview server fails the test,
 // and the request does not leave the machine. A Content Security Policy violation fails the
 // test (roadmap B5).
+import AxeBuilder from '@axe-core/playwright';
 import { defineNetworkFixture, type NetworkFixture } from '@msw/playwright';
 import { test as base, expect, type Page } from '@playwright/test';
 import { createHandlers, type FixtureName } from '../src/mocks/handlers';
@@ -76,4 +77,20 @@ export async function openFixture(
 ): Promise<void> {
 	network.resetHandlers(...createHandlers(fixture, 'batch', test.info().project.use.baseURL));
 	await page.goto(`/?fixture=${fixture}`);
+}
+
+// The WCAG 2.2 AA rules of axe (CLAUDE.md, priority 2). The gate is zero violations.
+const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
+
+/** Scan the page with axe in the light and the dark theme. The page keeps the light theme. */
+export async function expectAccessible(page: Page): Promise<void> {
+	for (const colorScheme of ['dark', 'light'] as const) {
+		await page.emulateMedia({ colorScheme });
+		const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
+		expect(
+			results.violations.map(
+				(v) => `${colorScheme}: ${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`
+			)
+		).toEqual([]);
+	}
 }

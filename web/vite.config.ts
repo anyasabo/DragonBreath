@@ -5,6 +5,7 @@ import { defineConfig } from 'vitest/config';
 import { viteSingleFile } from 'vite-plugin-singlefile';
 import { securityHeadersPlugin } from './scripts/csp.ts';
 import { gzipPagePlugin } from './scripts/gzip.ts';
+import { bundlePackagesPlugin } from './scripts/bundle-packages.ts';
 
 // The dev server starts src/mocks/dev.ts (the MSW worker, then the app) in place of
 // src/main.ts. A build never sees the mocks.
@@ -21,6 +22,7 @@ export default defineConfig(({ command }) => ({
 	plugins: [
 		svelte(),
 		...(command === 'serve' ? [msw(), devMocks()] : []),
+		bundlePackagesPlugin(),
 		viteSingleFile(),
 		securityHeadersPlugin(),
 		gzipPagePlugin()

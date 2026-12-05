@@ -441,6 +441,7 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
 ### B8. The list of packages in the bundle
 
 - **Change:** A Rollup plugin reads the module IDs of the output chunk and maps each `node_modules` ID to its package in `package-lock.json`. It writes `dist/bundle-packages.json` with the name, the version, the license, the purl and the URL. `npm sbom --omit dev` cannot give this list, because `svelte` is a dev dependency.
+  - Done: `web/scripts/bundle-packages.ts` reads the modules with output code (`renderedLength > 0`) before `vite-plugin-singlefile` removes the chunks. The URL is the `homepage`, else the repository of the `package.json` of the package. A package with no license in the lock fails the build. Today the list has only `svelte`.
 - **Acceptance:** The list has `svelte` and no compiler package such as `acorn`.
 - **Test first:** A unit test with a fixture module graph expects `svelte` and not `acorn`.
 - **Depends on:** B1. **Size:** S.

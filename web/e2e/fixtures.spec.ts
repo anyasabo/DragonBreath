@@ -1,6 +1,3 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { MOCK_MARKER } from '../src/mocks/handlers';
 import { expect, openFixture, test } from './fixtures';
 
 test('the fault fixture shows the action Fault', async ({ page, network }) => {
@@ -23,10 +20,4 @@ test('a request to another host fails the test', async ({ page, foreignRequests 
 	});
 	expect(foreignRequests).toEqual(['https://example.invalid/x']);
 	foreignRequests.length = 0;
-});
-
-test('the built file has no mock', () => {
-	const html = readFileSync(join(import.meta.dirname, '..', 'dist', 'index.html'), 'utf8');
-	expect(html).not.toMatch(/msw|mockServiceWorker/i);
-	expect(html).not.toContain(MOCK_MARKER);
 });

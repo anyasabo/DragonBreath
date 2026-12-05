@@ -11,7 +11,7 @@ cd "$root/web"
 for n in 1 2; do
     npx vite build --logLevel error --outDir "$tmp/$n" --emptyOutDir
 done
-for f in index.html index.html.gz headers.json; do
+for f in index.html index.html.gz headers.json bundle-packages.json; do
     if ! cmp -s "$tmp/1/$f" "$tmp/2/$f"; then
         echo "check_ui_reproducible: two builds gave a different $f" >&2
         exit 1

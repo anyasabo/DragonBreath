@@ -46,6 +46,7 @@ typedef struct {
     unsigned sends;            // complete responses (send, sendstr, send_err)
     unsigned chunks;           // chunked sends
     bool json;                 // Content-Type was application/json
+    bool nosniff;              // X-Content-Type-Options: nosniff
     char *body;                // the response body, NUL-terminated
     size_t body_len;
 } fuzz_response_t;

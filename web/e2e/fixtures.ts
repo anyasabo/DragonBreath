@@ -1,6 +1,7 @@
 // The Playwright test of this project: the API mocks of src/mocks/ run in Node through
 // @msw/playwright (D17). A request to a host other than the preview server fails the test,
-// and the request does not leave the machine.
+// and the request does not leave the machine. A Content Security Policy violation fails the
+// test (roadmap B5).
 import { defineNetworkFixture, type NetworkFixture } from '@msw/playwright';
 import { test as base, expect, type Page } from '@playwright/test';
 import { createHandlers, type FixtureName } from '../src/mocks/handlers';
@@ -10,6 +11,13 @@ const LOCAL_HOST = '127.0.0.1';
 interface Fixtures {
 	network: NetworkFixture;
 	foreignRequests: string[];
+	cspViolations: string[];
+}
+
+declare global {
+	interface Window {
+		reportCspViolation?: (text: string) => void;
+	}
 }
 
 export const test = base.extend<Fixtures>({
@@ -28,9 +36,28 @@ export const test = base.extend<Fixtures>({
 		},
 		{ auto: true }
 	],
-	network: [
+	cspViolations: [
 		async ({ context }, use) => {
-			const network = defineNetworkFixture({ context, handlers: createHandlers('off', 'batch') });
+			const violations: string[] = [];
+			await context.exposeFunction('reportCspViolation', (text: string) => {
+				violations.push(text);
+			});
+			await context.addInitScript(() => {
+				document.addEventListener('securitypolicyviolation', (e) => {
+					window.reportCspViolation?.(`${e.effectiveDirective} ${e.blockedURI}`);
+				});
+			});
+			await use(violations);
+			expect(violations, 'Content Security Policy violations').toEqual([]);
+		},
+		{ auto: true }
+	],
+	network: [
+		async ({ context, baseURL }, use) => {
+			const network = defineNetworkFixture({
+				context,
+				handlers: createHandlers('off', 'batch', baseURL)
+			});
 			await network.enable();
 			await use(network);
 			await network.disable();
@@ -47,6 +74,6 @@ export async function openFixture(
 	network: NetworkFixture,
 	fixture: FixtureName
 ): Promise<void> {
-	network.resetHandlers(...createHandlers(fixture, 'batch'));
+	network.resetHandlers(...createHandlers(fixture, 'batch', test.info().project.use.baseURL));
 	await page.goto(`/?fixture=${fixture}`);
 }

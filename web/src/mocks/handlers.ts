@@ -80,23 +80,27 @@ function applyCommand(state: State, command: CommandRequest['command']): State {
 	return next;
 }
 
-/** The handlers of one fixture. Each call has its own state. */
-export function createHandlers(fixture: FixtureName, stream: StreamMode) {
+/**
+ * The handlers of one fixture. Each call has its own state. `origin` makes the paths absolute:
+ * @msw/playwright resolves a relative path against the Referer header, and the page sends
+ * none (Referrer-Policy: no-referrer, B5).
+ */
+export function createHandlers(fixture: FixtureName, stream: StreamMode, origin = '') {
 	if (fixture === 'offline') {
-		return [http.all('/api/*', () => error(500, 'internal'))];
+		return [http.all(`${origin}/api/*`, () => error(500, 'internal'))];
 	}
 	let state = structuredClone(STATES[fixture === 'stream_stopped' ? 'off' : fixture]);
 	const info = INFOS[fixture === 'setup_ap' ? 'setup_ap' : 'station'];
 	let streams = 0;
 
 	return [
-		http.get('/api/v3/info', () => HttpResponse.json(info)),
-		http.get('/api/v3/state', () => HttpResponse.json(state)),
-		http.get('/api/v3/settings', () => HttpResponse.json(SETTINGS)),
-		http.get('/api/v3/zones', () => HttpResponse.json(ZONES)),
-		http.get('/api/v3/logs', () => HttpResponse.json(LOGS)),
+		http.get(`${origin}/api/v3/info`, () => HttpResponse.json(info)),
+		http.get(`${origin}/api/v3/state`, () => HttpResponse.json(state)),
+		http.get(`${origin}/api/v3/settings`, () => HttpResponse.json(SETTINGS)),
+		http.get(`${origin}/api/v3/zones`, () => HttpResponse.json(ZONES)),
+		http.get(`${origin}/api/v3/logs`, () => HttpResponse.json(LOGS)),
 
-		http.post('/api/v3/command', async ({ request }) => {
+		http.post(`${origin}/api/v3/command`, async ({ request }) => {
 			const body = (await request.json()) as CommandRequest;
 			const { name } = body.command;
 			const needsRevision = name !== 'off' && name !== 'filter';
@@ -109,7 +113,7 @@ export function createHandlers(fixture: FixtureName, stream: StreamMode) {
 
 		// stream_stopped: the first connection gets one state event and ends. The next
 		// connection stays open with no event.
-		http.get('/api/v3/events', ({ request }) => {
+		http.get(`${origin}/api/v3/events`, ({ request }) => {
 			streams += 1;
 			const headers = { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' };
 			if (fixture === 'stream_stopped' && streams > 1) {
@@ -142,6 +146,6 @@ export function createHandlers(fixture: FixtureName, stream: StreamMode) {
 			return new HttpResponse(body, { headers });
 		}),
 
-		http.all('/api/*', () => error(404, 'not_found'))
+		http.all(`${origin}/api/*`, () => error(404, 'not_found'))
 	];
 }

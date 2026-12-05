@@ -606,8 +606,11 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
         // Each v3 response is JSON: a document or {"error": CODE}. The event
         // stream is JSON only in each event, and a 204 has no body.
         if (!strncmp(req.uri, "/api/v3", 7) && resp.status != 204
-                && (strcmp(req.uri, "/api/v3/events") || resp.status != 200))
+                && (strcmp(req.uri, "/api/v3/events") || resp.status != 200)) {
             FUZZ_CHECK(resp.json, "a /api/v3 response is not JSON");
+            // A browser never reads a v3 document as another type (roadmap B5).
+            FUZZ_CHECK(resp.nosniff, "a /api/v3 response has no X-Content-Type-Options: nosniff");
+        }
         FUZZ_CHECK(isfinite(after.effective_target_c) || after.effective_target_c == 0.0f,
                    "non-finite effective target in the snapshot");
         fuzz_response_free(&resp);

@@ -539,6 +539,8 @@ esp_err_t httpd_resp_set_hdr(httpd_req_t *r, const char *field, const char *valu
 {
     check_req(r);
     FUZZ_CHECK(field && value, "NULL response header");
+    if (!strcasecmp(field, "X-Content-Type-Options") && !strcmp(value, "nosniff"))
+        s_resp->nosniff = true;
     return ESP_OK;
 }
 

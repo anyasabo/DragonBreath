@@ -390,6 +390,12 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
   - `svelte/no-at-html-tags` keeps `{@html}` out of the source. The Svelte runtime can use `innerHTML` for templates. If the CSP test shows no violation with `require-trusted-types-for 'script'`, add it.
   - A style hash does not allow `style=` attributes. If the built file has them, the CSP test fails. Then remove them, or use `'unsafe-hashes'` with the reason.
   - The Playwright tests serve the built file with the same headers.
+  - Done: `web/scripts/csp.ts` writes `dist/headers.json` after the inline step of `vite-plugin-singlefile`. If the page has a `style=` attribute or an external script, the build fails. `vite preview` sends the file with the page.
+  - Done: the CSP also has `require-trusted-types-for 'script'; trusted-types svelte-trusted-html`. Svelte 5 sets its templates through this policy. The e2e tests show no violation, and a test shows that `innerHTML` with a string fails.
+  - Done: an auto fixture of `e2e/fixtures.ts` fails each Playwright test with a `securitypolicyviolation` event.
+  - Done: the v3 JSON routes send `nosniff` since phase C (`v3_headers()` in `pb_api_v3.c`). If a v3 response has no `nosniff`, the fuzz target `fuzz_httpd` fails.
+  - Done: the firmware sends the UI headers of `dist/headers.json` with the page at `/next` in B7, because B7 adds the page to the firmware.
+  - Done: the page sends no `Referer` header. Thus the mock handlers have absolute URLs in Playwright, because `@msw/playwright` resolves a relative path against the `Referer`.
 - **Acceptance:** Zero `securitypolicyviolation` events. A changed script with an old hash fails a test.
 - **Test first:** A Playwright test with a wrong hash expects a violation.
 - **Depends on:** B3. **Size:** M.

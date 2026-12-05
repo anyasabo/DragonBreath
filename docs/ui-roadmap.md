@@ -462,7 +462,10 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
 
 ### B10. The toolchain SBOM and the audit
 
-- **Change:** In the `ui` job, run `npm sbom --sbom-format cyclonedx` for the complete lock and scan it with Grype (`tools/ci/install-scanners.sh`, as [firmware-build.yml:271-301][db-ci-sbom] does). Run `npm audit`. Write both to the job summary. Neither fails CI. Publish the SBOM with each release as `dragonbreath-VERSION-ui-toolchain.cdx.json`.
+- **Change:** In the `ui` job, run `npm sbom --sbom-format cyclonedx` for the complete lock. Scan it with Grype, as the firmware SBOM scan of [firmware-build.yml:271-301][db-ci-sbom] does. Run `npm audit`. Write both to the job summary. Neither fails CI. Publish the SBOM with each release as `dragonbreath-VERSION-ui-toolchain.cdx.json`.
+  - Done: `tools/ui-toolchain-scan.sh` is the script of `mise run check:ui-toolchain`. The `ui` job and the release job run it. It writes `ui-toolchain/ui-toolchain.cdx.json` and the summary. A failed scan, for example with no network, is also a warning. Only a failed SBOM fails the task.
+  - Decision: `mise.toml` pins Grype (`aqua:anchore/grype`), and `mise.lock` has its checksum. `tools/ci/install-scanners.sh` is gone, so the Grype version is in one place.
+  - Done: today the lock has 280 packages, with 0 Grype findings and 0 npm audit advisories.
 - **Acceptance:** The job summary has a "UI toolchain" section. An advisory in a dev dependency gives a warning and a green job.
 - **Test first:** A fixture lock with an advisory. The scan step reports it and exits with 0.
 - **Depends on:** B1. **Size:** S.

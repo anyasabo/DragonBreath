@@ -9,7 +9,7 @@
 #
 # "create" must run where ESP-IDF built BUILD_DIR: project_description.json has absolute paths.
 # In CI that is the ESP-IDF container. "scan" can run anywhere and needs grype on PATH
-# (tools/ci/install-scanners.sh, or the devspace).
+# (mise.toml pins it: mise install).
 #
 # Exit status: create exits 1 if the license check fails. A vulnerability finding does not fail
 # scan or nvdpp: it is in OUT_DIR/summary.md. Decide each finding in tools/sbom/vex.json (OpenVEX).
@@ -84,7 +84,7 @@ create)
 scan)
     [ $# -eq 2 ] || { echo "usage: $0 scan OUT_DIR" >&2; exit 2; }
     out=$2
-    command -v grype >/dev/null || { echo "sbom.sh: grype not found (tools/ci/install-scanners.sh)" >&2; exit 2; }
+    command -v grype >/dev/null || { echo "sbom.sh: grype not found (mise install)" >&2; exit 2; }
     # esp-idf-sbom check sends live NVD requests (NVDAPIKEY in the environment makes them
     # faster). It runs here, not in create, so that an NVD outage cannot fail a build or a
     # release. It gets its own venv, because the venv of create can come from a container.

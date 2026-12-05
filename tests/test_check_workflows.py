@@ -67,7 +67,7 @@ class WorkflowCheckTest(unittest.TestCase):
         self.assert_ok("- run: BUILD_DIR=b sh tools/build-firmware.sh release\n")
 
     def test_ci_script(self):
-        self.assert_ok("- run: sudo sh tools/ci/install-scanners.sh\n")
+        self.assert_ok("- run: sudo sh tools/ci/apt-install.sh curl\n")
 
     def test_two_commands_on_one_line(self):
         self.assert_fails("- run: mise run test:host && echo done\n", "one command for each line")

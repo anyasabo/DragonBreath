@@ -37,3 +37,6 @@ build-extra-warnings.log
 
 # The esp-idf-sbom manifests of the npm packages in the UI (tools/sbom/ui_manifests.py, at each firmware build)
 components/db_ui/sbom*.yml
+
+# The SBOM and the audit of the UI toolchain (mise run check:ui-toolchain)
+/ui-toolchain/

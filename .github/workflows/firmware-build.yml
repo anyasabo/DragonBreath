@@ -174,13 +174,24 @@ jobs:
 
       - uses: ./.github/actions/setup-mise
         with:
-          install_args: node
+          install_args: node aqua:anchore/grype
 
       - name: Build the UI
         run: mise run build:ui
 
       - name: Test the UI
         run: mise run test:ui
+
+      # Report only (B10): the SBOM of the complete lock, Grype and npm audit go to the job
+      # summary. An advisory gives a warning, not a failed job.
+      - name: SBOM and audit of the UI toolchain
+        run: mise run check:ui-toolchain
+
+      - name: Upload the UI toolchain SBOM
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ui-toolchain-sbom
+          path: ui-toolchain/
 
       - name: Upload the Playwright report
         if: failure()
@@ -269,7 +280,7 @@ jobs:
 
       - uses: ./.github/actions/setup-mise
         with:
-          install_args: node
+          install_args: node aqua:anchore/grype
 
       # The UI build (D3): Node runs on the runner, and the ESP-IDF container reads
       # web/dist from the workspace. The firmware build fails with no web/dist.

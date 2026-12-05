@@ -3,10 +3,9 @@
 # tools/sbom/sbom.sh scan, and VulnCheck NVD++ if VULNCHECK_TOKEN is set. Then the summary goes
 # to the job summary.
 #   sh tools/ci/sbom-scan.sh SBOM_DIR
-# The SBOM_DIR comes from the ESP-IDF container, so it belongs to root.
+# The SBOM_DIR comes from the ESP-IDF container, so it belongs to root. Grype comes from mise.
 set -eu
 dir=$1
-sudo sh tools/ci/install-scanners.sh
 sudo chown -R "$(id -u)" "$dir"
 sh tools/sbom/sbom.sh scan "$dir"
 if [ -n "${VULNCHECK_TOKEN:-}" ]; then

@@ -23,6 +23,8 @@ uv = "0.13.13"
 "github:oasdiff/oasdiff" = "1.42.0"
 "npm:@redocly/cli" = "2.87.0"
 "pipx:gcovr" = "8.9"
+# The vulnerability scanner of the SBOMs (tools/sbom/sbom.sh scan, tools/ui-toolchain-scan.sh).
+"aqua:anchore/grype" = "0.122.1"
 
 [tasks.build]
 description = "Build the UI, then the firmware (dev profile)"
@@ -79,6 +81,10 @@ run = "uv run --quiet --script tests/check_workflows.py"
 [tasks."check:cppcheck"]
 description = "cppcheck over components/ and main/ (skipped if cppcheck is missing)"
 run = "sh tests/run_cppcheck.sh"
+
+[tasks."check:ui-toolchain"]
+description = "SBOM, Grype and npm audit of the UI toolchain: mise run check:ui-toolchain [UI_DIR] [OUT_DIR] (warnings only)"
+run = "sh tools/ui-toolchain-scan.sh"
 
 [tasks."check:firmware"]
 description = "ELF and stack checks of a release build: mise run check:firmware [BUILD_DIR]"

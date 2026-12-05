@@ -22,6 +22,7 @@ mise is the task runner and pins the tools (`mise.toml`, `mise.lock`). CI calls 
 - `mise run build:firmware [PROFILE ...]`: build firmware profiles (`dev`, `release`, `hil-devboard`, `hil-devboard-uart`, `debug-devboard-native`, `extra-warnings`). The script `tools/build-firmware.sh` lists the build directories.
 - `mise run check:firmware [BUILD_DIR]`: the ELF and stack checks of a release build.
 - `mise run test:fuzz [SECONDS]`, `mise run test:coverage`, `mise run sbom create BUILD_DIR OUT_DIR`.
+- `mise run check:ui-toolchain`: the SBOM of the UI toolchain, with Grype and npm audit. A finding is a warning.
 - In the devspace, run each heavy task with the lock: `flock /workspaces/prusa/.heavy.lock nice -n 10 mise run test`.
 - A CI step runs only `mise run TASK`, a task script or a script in `tools/ci/`. `mise run check:workflows` checks it.
 

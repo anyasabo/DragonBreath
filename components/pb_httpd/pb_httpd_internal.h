@@ -18,4 +18,7 @@ esp_err_t pb_api_v3_register(httpd_handle_t server);
 
 // The printer, from the source of the setup page (pb_api_v3.c). The v3 state
 // and the metrics read it.
+// The fault code of the heater latch. An out-of-range code gives emergency. The
+// v3 state and the metric dragonbreath_fault use it.
+pb_v3_fault_code_t pb_api_v3_fault_code(void);
 void pb_api_v3_printer(pb_v3_printer_t *out, bool klipper_helper_present);

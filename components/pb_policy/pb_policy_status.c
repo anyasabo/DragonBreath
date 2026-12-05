@@ -59,6 +59,10 @@ static pb_v3_heat_reason_t auto_reason(const pb_policy_snapshot_t *s, pb_v3_prin
     }
     if (printer == PB_V3_PRINTER_STATE_PRINTING || printer == PB_V3_PRINTER_STATE_PAUSED)
         return PB_V3_HEAT_REASON_NO_PRINTER_TARGET;
+    // HA and Klipper MQTT do not send the print state, and PrusaLink BUSY or
+    // ATTENTION is not a print state. "no_print" would be a guess.
+    if (printer == PB_V3_PRINTER_STATE_UNKNOWN)
+        return PB_V3_HEAT_REASON_NO_TARGET;
     return PB_V3_HEAT_REASON_NO_PRINT;
 }
 

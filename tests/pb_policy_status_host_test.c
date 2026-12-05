@@ -92,7 +92,9 @@ int main(void)
     expect("auto_no_print", &s, PB_V3_PRINTER_STATE_IDLE, PB_V3_ACTION_WAITING, "no_print");
     expect("auto_paused_no_target", &s, PB_V3_PRINTER_STATE_PAUSED, PB_V3_ACTION_WAITING, "no_printer_target");
     expect("auto_printing_no_target", &s, PB_V3_PRINTER_STATE_PRINTING, PB_V3_ACTION_WAITING, "no_printer_target");
-    expect("auto_unknown", &s, PB_V3_PRINTER_STATE_UNKNOWN, PB_V3_ACTION_WAITING, "no_print");
+    // The source does not tell if the printer prints (HA, Klipper MQTT, PrusaLink BUSY):
+    // never "no_print", a state that the firmware does not know.
+    expect("auto_unknown", &s, PB_V3_PRINTER_STATE_UNKNOWN, PB_V3_ACTION_WAITING, "no_target");
     expect("auto_offline", &s, PB_V3_PRINTER_STATE_OFFLINE, PB_V3_ACTION_WAITING, "printer_offline");
     expect("auto_not_configured", &s, PB_V3_PRINTER_STATE_NOT_CONFIGURED, PB_V3_ACTION_WAITING,
            "source_not_configured");

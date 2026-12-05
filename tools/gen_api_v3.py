@@ -21,7 +21,7 @@ api/openapi.yaml is the one source of API v3. This script writes two headers:
 Rules that the script enforces: each /api/v3 operation has an operationId, and each
 enum of a /api/v3 schema is a named schema of components.schemas (no inline enum).
 
-The firmware build (components/pb_httpd/CMakeLists.txt) runs it with the Python of
+The firmware build (components/pb_api/CMakeLists.txt) runs it with the Python of
 ESP-IDF, which has PyYAML (esptool needs it). The host tests run it with
 `uv run --script`. The output is not in git.
 """

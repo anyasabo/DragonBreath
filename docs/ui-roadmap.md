@@ -186,6 +186,7 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
   - Add `status.reason`. While the heater heats or holds, it is `null`. Else it is one code of this list:
     - `mode_off`, `no_print`, `no_printer_target`, `printer_offline`, `source_not_configured`
     - `target_below_follow_min`, `target_above_follow_max`, `klipper_helper_owns_heat`
+    - `no_target`: the source gives no print state. HA and Klipper MQTT do not send one.
     - `fault_latched`, `inhibited`, `run_ended`
   - `holding`: a target is set, and the chamber is at most 2 °C below the target, or above it (`PB_POLICY_STATUS_HOLD_BAND_C`). The bang-bang drive turns on 1 °C below the target, so a held target stays in the band.
   - The AUTO conditions are in [pb_policy.c:1437-1467][db-auto-tick].

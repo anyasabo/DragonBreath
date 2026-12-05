@@ -163,10 +163,15 @@ _Static_assert((int)PB_FH_STOCK_NONE == (int)PB_V3_STOCK_HINT_NONE &&
 
 // Safety and the first-heat check. A value out of range (a corrupt stored
 // code) gives the generic code: "emergency", "unknown", "invalid".
-static void heater_now(pb_v3_heater_t *out)
+pb_v3_fault_code_t pb_api_v3_fault_code(void)
 {
     pb_fault_reason_t code = pb_heater_fault_code();
-    if ((unsigned)code >= PB_FAULT__COUNT) code = PB_FAULT_EMERGENCY;
+    return (unsigned)code < PB_FAULT__COUNT ? (pb_v3_fault_code_t)code : PB_V3_FAULT_CODE_EMERGENCY;
+}
+
+static void heater_now(pb_v3_heater_t *out)
+{
+    pb_fault_reason_t code = (pb_fault_reason_t)pb_api_v3_fault_code();
     *out = (pb_v3_heater_t){ .code = (pb_v3_fault_code_t)code, .limit_c = NAN };
     switch (code) {
     case PB_FAULT_PTC_OVERTEMP:     out->limit_c = PB_HEATER_PTC_CUTOFF_C; break;

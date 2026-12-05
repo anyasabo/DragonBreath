@@ -317,6 +317,7 @@ components:
         - `mode_off`: the mode is Off.
         - `run_ended`: the time of a Manual or Dry run ended.
         - `no_print`: AUTO waits: the printer does not print.
+        - `no_target`: AUTO waits: the source gives no chamber target and does not tell if the printer prints.
         - `no_printer_target`: AUTO waits: the printer prints with no chamber target, no filament zone and no bed preheat.
         - `printer_offline`: AUTO waits: the source is not connected.
         - `source_not_configured`: AUTO waits: there is no printer source.
@@ -324,7 +325,7 @@ components:
         - `klipper_helper_owns_heat`: the Klipper helper controls the heat, so AUTO does not heat.
         - `fault_latched`, `inhibited`: safety (see `safety`).
       type: string
-      enum: [mode_off, run_ended, no_print, no_printer_target, printer_offline, source_not_configured, target_below_follow_min, target_above_follow_max, klipper_helper_owns_heat, fault_latched, inhibited]
+      enum: [mode_off, run_ended, no_print, no_printer_target, printer_offline, source_not_configured, target_below_follow_min, target_above_follow_max, klipper_helper_owns_heat, fault_latched, inhibited, no_target]
     FollowStatus:
       description: The follow range result of a printer chamber target. `none` if the target does not come from the printer chamber.
       type: string

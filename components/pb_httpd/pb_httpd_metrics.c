@@ -130,7 +130,7 @@ static void collect(pb_metrics_snapshot_t *m, httpd_req_t *req,
         ? pb_metrics_tenths(s.source_target_c) : PB_METRICS_TEMP_UNKNOWN;
     m->fault_latched = s.fault_latched;
     m->inhibited = s.inhibited;
-    m->fault_code = (uint8_t)pb_heater_fault_code();
+    m->fault_code = (uint8_t)pb_api_v3_fault_code();   // the same clamp as the v3 state
     m->source_connected = s.moonraker_connected;   // set for every control source
 
     pb_heater_counters_t hc;

@@ -202,6 +202,7 @@ static const char k_expected[] =
     "dragonbreath_heat_reason{reason=\"klipper_helper_owns_heat\"} 0\n"
     "dragonbreath_heat_reason{reason=\"fault_latched\"} 0\n"
     "dragonbreath_heat_reason{reason=\"inhibited\"} 0\n"
+    "dragonbreath_heat_reason{reason=\"no_target\"} 0\n"
     "# HELP dragonbreath_target_celsius Effective heater target. 0 when off.\n"
     "# TYPE dragonbreath_target_celsius gauge\n"
     "dragonbreath_target_celsius 45.0\n"

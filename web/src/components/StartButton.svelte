@@ -18,7 +18,8 @@
 		disabled,
 		build,
 		doneKey,
-		extra
+		extra,
+		show = true
 	}: {
 		label: string;
 		mode: Exclude<Schemas['Mode'], 'off'>;
@@ -29,6 +30,11 @@
 		doneKey: PlainKey;
 		/** More text for the dialog. */
 		extra?: Snippet;
+		/**
+		 * false: no button, only the outcome. A panel hides its button after a start (AUTO
+		 * armed), and the outcome of the start stays.
+		 */
+		show?: boolean;
 	} = $props();
 
 	const runner = new CommandRunner(getLive(), () => doneKey);
@@ -45,14 +51,16 @@
 </script>
 
 <div class="start">
-	<button
-		type="button"
-		class="primary"
-		disabled={disabled || runner.busy}
-		onclick={() => void start()}
-	>
-		{label}
-	</button>
+	{#if show}
+		<button
+			type="button"
+			class="primary"
+			disabled={disabled || runner.busy}
+			onclick={() => void start()}
+		>
+			{label}
+		</button>
+	{/if}
 	<CommandStatus {runner} />
 </div>
 

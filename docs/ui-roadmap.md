@@ -574,10 +574,13 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
 
 - **Change:**
   - If `printer.chamber_target_available` is true, the text is "AUTO heats to the chamber target of the printer during a print." Else, the filament zone text.
-  - If the source has no filament data, show the target and the bed threshold. If the printer sends no chamber target, show "Follow the bed for preheat". Pre-fill from `params`.
-  - "Arm AUTO" sends `auto` with the three values. "Turn AUTO off" sends `off`. Use these names everywhere.
-  - Show the follow status and the reason. If the Klipper helper is present, disable "Arm AUTO" and tell why.
-- **Acceptance:** The chamber-target fixture shows "Arm AUTO" and no text "Preheat from bed".
+  - If the printer sends no chamber target, show the bed preheat: "Use the bed preheat" and "Bed preheat target" (`bed_preheat` of C7). Pre-fill from `params`. v3 has no bed threshold (C2).
+  - "Arm AUTO" sends `auto`. If the printer sends no chamber target, the command also has `bed_preheat`. "Turn off" stops AUTO (D30).
+  - Show the follow status. The status card shows the reason. If the Klipper helper is present, disable "Arm AUTO" and tell why.
+  - Done: while AUTO is armed, the panel shows "AUTO is armed." and the bed preheat values, with no second "Arm AUTO". At each arm, the policy sets the heater target to 0, so a second arm can stop heat for one tick.
+  - Done: the C2 host program writes the fixtures `off_klipper` (no chamber target) and `off_klipper_helper`.
+  - Done: a panel can hide its start button, and the outcome of the start stays. Thus "AUTO armed." stays after the arm.
+- **Acceptance:** The chamber-target fixture shows "Arm AUTO" and no text "bed preheat".
 - **Test first:** That fixture test.
 - **Depends on:** S5, C3. **Size:** S.
 

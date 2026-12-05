@@ -52,3 +52,12 @@ export const SENSOR_KEYS = {
 	short: 'sensor.short',
 	uninit: 'sensor.uninit'
 } as const satisfies Record<Exclude<Schemas['SensorStatus'], 'ok'>, MessageKey>;
+
+/** The follow range result of a printer chamber target (C4). `none` has no text. */
+export const FOLLOW_KEYS = {
+	no_target: 'follow.no_target',
+	in_range: 'follow.in_range',
+	below_min: 'follow.below_min',
+	above_max_clamped: 'follow.above_max_clamped',
+	above_max_ignored: 'follow.above_max_ignored'
+} as const satisfies Record<Exclude<Schemas['FollowStatus'], 'none'>, MessageKey>;

@@ -87,6 +87,22 @@ static void make_states(state_case_t *c, size_t *n)
     }
     i++;
 
+    // Klipper (Moonraker) sends no chamber target: the AUTO panel shows the bed preheat (S7).
+    c[i] = (state_case_t){ "off_klipper", base_state() };
+    c[i].in.snap.params.auto_follow_bed = true;
+    {
+        dc_moonraker_status_t st = { .state = DC_MK_SUBSCRIBED, .printer = DC_PRINTER_IDLE,
+                                     .bed_target = 0.0f };
+        pb_v3_printer_from_moonraker(&st, &c[i].in.printer);
+    }
+    i++;
+
+    // The Klipper [dragonbreath] helper controls the heat: AUTO cannot heat (S7).
+    c[i] = (state_case_t){ "off_klipper_helper", c[i - 1].in };
+    c[i].in.snap.klipper_helper_present = true;
+    c[i].in.printer.klipper_helper_present = true;
+    i++;
+
     c[i] = (state_case_t){ "auto_armed", base_state() };
     c[i].in.snap.mode = PB_MODE_AUTO;
     c[i].in.snap.requested_target_c = 60.0f;

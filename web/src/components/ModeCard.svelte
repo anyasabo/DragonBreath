@@ -90,7 +90,7 @@
 		gap: 0.5rem;
 	}
 
-	@container (min-width: 26rem) {
+	@container (min-width: 30rem) {
 		.options {
 			grid-template-columns: repeat(4, 1fr);
 		}

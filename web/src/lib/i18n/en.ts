@@ -90,6 +90,26 @@ export const en = {
 	'confirm.replace': 'This ends {mode}.',
 	'auto.arm': 'Arm AUTO',
 	'manual.start': 'Start Manual heat',
+	'auto.chamber_target': 'AUTO heats to the chamber target of the printer during a print.',
+	'auto.filament_zone':
+		'The printer sends no chamber target. During a print, AUTO heats to the target of the filament zone. The zones are on the classic page.',
+	'auto.helper':
+		'The Klipper helper controls the heat, so AUTO cannot heat. To use AUTO, remove the [dragonbreath] section from the Klipper configuration.',
+	'auto.armed': 'AUTO is armed.',
+	'auto.preheat_use': 'Use the bed preheat',
+	'auto.preheat_hint':
+		'If no filament zone applies, AUTO heats to this target while the printer heats its bed.',
+	'auto.preheat_target': 'Bed preheat target',
+	'auto.preheat_on': 'Bed preheat: on, {target}.',
+	'auto.preheat_off': 'Bed preheat: off.',
+	'follow.no_target': 'The printer sends no chamber target now.',
+	'follow.in_range': 'The chamber target of the printer is in the follow range. AUTO follows it.',
+	'follow.below_min':
+		'The chamber target of the printer is below the follow range. AUTO does not heat.',
+	'follow.above_max_clamped':
+		'The chamber target of the printer is above the follow range. AUTO heats to the maximum of the range.',
+	'follow.above_max_ignored':
+		'The chamber target of the printer is above the follow range. AUTO does not heat.',
 	'dry.start': 'Start drying',
 	'result.auto': 'AUTO armed.',
 	'result.heat': 'Manual heat started.',

@@ -1,32 +1,21 @@
 <script lang="ts">
 	import { tick } from 'svelte';
-	import { get, type Schemas } from './api/client';
 	import ConnectionStatus from './components/ConnectionStatus.svelte';
-	import type { Connection } from './lib/connection';
 	import { t } from './lib/i18n';
+	import { LiveState, type LiveSnapshot } from './lib/live';
+	import { browserDeps } from './lib/live-browser';
 	import { PLACE_HREF, placeOf, type Place } from './lib/route';
 	import Dashboard from './places/Dashboard.svelte';
 	import Settings from './places/Settings.svelte';
 	import './styles/tokens.css';
 	import './styles/base.css';
 
-	// B3: one GET of the state. S2 replaces it with the event stream and the stale check.
-	let doc: Schemas['State'] | null = $state(null);
-	let failed = $state(false);
-	const connection: Connection = $derived(
-		doc !== null
-			? { kind: 'online' }
-			: failed
-				? { kind: 'offline', since: null }
-				: { kind: 'connecting' }
-	);
-
-	async function load(): Promise<void> {
-		const r = await get('/api/v3/state');
-		if (r.ok) doc = r.data;
-		else failed = true;
-	}
-	void load();
+	// The live state: the event stream, the stale check and the poll (S2).
+	const live = new LiveState(browserDeps(), (next) => {
+		snap = next;
+	});
+	let snap: LiveSnapshot = $state.raw(live.snapshot);
+	live.start();
 
 	let place: Place = $state(placeOf(location.hash));
 
@@ -52,7 +41,7 @@
 				{t('place.settings')}
 			</a>
 		</nav>
-		<ConnectionStatus {connection} />
+		<ConnectionStatus connection={snap.connection} />
 	</div>
 </header>
 
@@ -60,7 +49,7 @@
 	{#if place === 'settings'}
 		<Settings />
 	{:else}
-		<Dashboard {doc} {failed} />
+		<Dashboard {snap} />
 	{/if}
 </main>
 

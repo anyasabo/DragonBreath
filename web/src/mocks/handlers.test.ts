@@ -104,6 +104,11 @@ describe('the mock handlers', () => {
 		}
 	});
 
+	test('stream_stopped fails the poll of the state with a network error', async () => {
+		const r = await call(createHandlers('stream_stopped', 'batch'), 'GET', '/api/v3/state');
+		expect(r.type).toBe('error');
+	});
+
 	test('offline fails each request', async () => {
 		const r = await call(createHandlers('offline', 'batch'), 'GET', '/api/v3/state');
 		expect(r.status).toBe(500);

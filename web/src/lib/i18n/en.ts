@@ -14,6 +14,7 @@ export const en = {
 	'settings.classic': 'The settings are on the classic page for now.',
 	'settings.classic_link': 'Open the classic page',
 	'status.title': 'Status',
+	'status.last_known': 'Last known values. The page has no new data from the heater.',
 	'state.loading': 'Loading the state of the heater…',
 	'state.load_failed':
 		'The heater did not send its state. Make sure that it is on the network, then load the page again.',

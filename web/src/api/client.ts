@@ -52,10 +52,12 @@ const AUTH_HEADER_VALUE = 'web';
 async function request<P extends keyof paths, M extends Method>(
 	method: M,
 	path: P,
-	body?: unknown
+	body?: unknown,
+	signal?: AbortSignal
 ): Promise<ApiResult<P, M>> {
 	const headers: Record<string, string> = { Accept: 'application/json' };
 	const init: RequestInit = { method: method.toUpperCase(), headers, credentials: 'same-origin' };
+	if (signal !== undefined) init.signal = signal;
 	if (method !== 'get') {
 		headers[AUTH_HEADER] = AUTH_HEADER_VALUE;
 	}
@@ -89,9 +91,12 @@ async function request<P extends keyof paths, M extends Method>(
 	return { ok: false, status: response.status, error: json as ErrorBody<P, M> | null };
 }
 
-/** GET a path of the API. */
-export function get<P extends PathsWith<'get'>>(path: P): Promise<ApiResult<P, 'get'>> {
-	return request('get', path);
+/** GET a path of the API. An aborted request gives status 0, as a network failure. */
+export function get<P extends PathsWith<'get'>>(
+	path: P,
+	signal?: AbortSignal
+): Promise<ApiResult<P, 'get'>> {
+	return request('get', path, undefined, signal);
 }
 
 /** Send a request with a JSON body (POST, PUT or PATCH). */

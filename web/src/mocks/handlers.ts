@@ -98,7 +98,10 @@ export function createHandlers(fixture: FixtureName, stream: StreamMode, origin 
 
 	return [
 		http.get(`${origin}/api/v3/info`, () => HttpResponse.json(info)),
-		http.get(`${origin}/api/v3/state`, () => HttpResponse.json(state)),
+		// stream_stopped: the device does not answer. Only the first stream had an event.
+		http.get(`${origin}/api/v3/state`, () =>
+			fixture === 'stream_stopped' ? HttpResponse.error() : HttpResponse.json(state)
+		),
 		http.get(`${origin}/api/v3/settings`, () => HttpResponse.json(SETTINGS)),
 		http.get(`${origin}/api/v3/zones`, () => HttpResponse.json(ZONES)),
 		http.get(`${origin}/api/v3/logs`, () => HttpResponse.json(LOGS)),

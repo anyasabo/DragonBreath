@@ -512,6 +512,11 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
   - One store fed by the `state` and `telemetry` events. It drops a document with a lower `revision`. A new `boot_id` resets it.
   - After 10 s with no event, mark the data stale, close the stream and poll `GET /api/v3/state` with a back-off.
   - Stale values show the label "Last known". Only "Turn off" stays active.
+  - Done: `src/lib/live.ts` is the store, with no framework code. `src/lib/live-browser.ts` has the `EventSource` and the poll. A command response goes through the same revision check (S4).
+  - Done: after 10 s with no document, the connection is `stale` ("No data for 25 sec"). If the poll fails, it is `offline`. The poll delays after a failure are 2, 4, 8, 16, then 30 s. A poll has a timeout of 5 s. A poll that works opens the stream again.
+  - Done: a stream that fails with an HTTP error (403, 503) polls at once, so a 403 `auth_failed` comes to the page (S4).
+  - Done: the mock `stream_stopped` now also fails each poll with a network error: the device does not answer.
+  - Done: the status card shows "Last known values" for stale data. The controls of S4 to S9 use the same check: only "Turn off" stays active.
 - **Acceptance:** Unit tests with fake timers for the order, a new boot, stale and back-off.
 - **Test first:** A Playwright test with the stopped stream and `page.clock`. It expects "Last known" after 10 s.
 - **Depends on:** S1. **Size:** M.

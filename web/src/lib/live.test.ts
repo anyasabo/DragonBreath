@@ -1,0 +1,164 @@
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import type { Schemas } from '../api/client';
+import { STATES } from '../mocks/fixtures';
+import {
+	LiveState,
+	POLL_BACKOFF_MS,
+	STALE_MS,
+	type LiveSnapshot,
+	type PollResult,
+	type StreamHandlers
+} from './live';
+
+type State = Schemas['State'];
+
+function doc(revision: number, boot = 'boot-a', chamber = 24.3): State {
+	const d = structuredClone(STATES.off);
+	d.revision = revision;
+	d.boot_id = boot;
+	d.sensors.chamber.temperature_c = chamber;
+	return d;
+}
+
+/** A store with a fake stream and a fake poll. */
+function setup(pollResults: PollResult[] = []) {
+	const streams: { handlers: StreamHandlers; closed: boolean }[] = [];
+	const polls: number[] = [];
+	const snaps: LiveSnapshot[] = [];
+	const live = new LiveState(
+		{
+			openStream(handlers) {
+				const s = { handlers, closed: false };
+				streams.push(s);
+				return {
+					close() {
+						s.closed = true;
+					}
+				};
+			},
+			poll() {
+				polls.push(Date.now());
+				return Promise.resolve(pollResults.shift() ?? { ok: false, status: 0, error: null });
+			},
+			now: () => Date.now()
+		},
+		(s) => snaps.push(s)
+	);
+	const stream = () => {
+		const s = streams.at(-1);
+		if (s === undefined) throw new Error('no stream');
+		return s;
+	};
+	return { live, streams, polls, snaps, stream };
+}
+
+describe('the live state', () => {
+	beforeEach(() => {
+		vi.useFakeTimers({ now: 1_000_000 });
+	});
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
+	test('it drops a document with a lower revision of the same boot', () => {
+		const { live, stream } = setup();
+		live.start();
+		stream().handlers.onDoc(doc(7));
+		stream().handlers.onDoc(doc(6, 'boot-a', 99));
+		expect(live.snapshot.doc?.revision).toBe(7);
+		expect(live.apply(doc(7, 'boot-a', 30))).toBe(true);
+		expect(live.snapshot.doc?.sensors.chamber.temperature_c).toBe(30);
+	});
+
+	test('a new boot_id takes a lower revision', () => {
+		const { live, stream } = setup();
+		live.start();
+		stream().handlers.onDoc(doc(7));
+		stream().handlers.onDoc(doc(0, 'boot-b'));
+		expect(live.snapshot.doc?.boot_id).toBe('boot-b');
+		expect(live.snapshot.doc?.revision).toBe(0);
+	});
+
+	test('after 10 s with no event the values are stale, and it polls', async () => {
+		const { live, stream, polls } = setup();
+		live.start();
+		stream().handlers.onDoc(doc(7));
+		await vi.advanceTimersByTimeAsync(STALE_MS - 1);
+		expect(live.snapshot.connection.kind).toBe('online');
+		expect(polls).toHaveLength(0);
+		await vi.advanceTimersByTimeAsync(1);
+		expect(stream().closed).toBe(true);
+		expect(polls).toHaveLength(1);
+		// The poll failed: offline, with the time of the last data.
+		expect(live.snapshot.connection).toEqual({ kind: 'offline', since: 1_000_000 });
+		expect(live.snapshot.doc?.revision).toBe(7);
+	});
+
+	test('the stale state comes before the poll result', async () => {
+		const { live, stream, snaps } = setup();
+		live.start();
+		stream().handlers.onDoc(doc(7));
+		await vi.advanceTimersByTimeAsync(STALE_MS);
+		expect(snaps.map((s) => s.connection.kind)).toEqual(['online', 'stale', 'offline']);
+	});
+
+	test('failed polls back off', async () => {
+		const { live, polls } = setup();
+		live.start();
+		await vi.advanceTimersByTimeAsync(STALE_MS + 120_000);
+		const gaps = polls.slice(1).map((t, i) => t - (polls[i] ?? 0));
+		expect(polls[0]).toBe(1_000_000 + STALE_MS);
+		expect(gaps.slice(0, 7)).toEqual([...POLL_BACKOFF_MS, 30_000, 30_000]);
+		expect(live.snapshot.connection).toEqual({ kind: 'offline', since: null });
+	});
+
+	test('a poll that works applies the state and opens the stream again', async () => {
+		const { live, streams, polls } = setup([
+			{ ok: false, status: 500, error: 'internal' },
+			{ ok: true, doc: doc(8) }
+		]);
+		live.start();
+		streams[0]?.handlers.onDoc(doc(7));
+		await vi.advanceTimersByTimeAsync(STALE_MS);
+		expect(live.snapshot.pollError).toBe('internal');
+		await vi.advanceTimersByTimeAsync(POLL_BACKOFF_MS[0]);
+		expect(polls).toHaveLength(2);
+		expect(live.snapshot.doc?.revision).toBe(8);
+		expect(live.snapshot.connection.kind).toBe('online');
+		expect(live.snapshot.pollError).toBeNull();
+		expect(streams).toHaveLength(2);
+		expect(streams[1]?.closed).toBe(false);
+		// The back-off starts again after a poll that worked.
+		await vi.advanceTimersByTimeAsync(STALE_MS);
+		await vi.advanceTimersByTimeAsync(POLL_BACKOFF_MS[0]);
+		expect(polls).toHaveLength(4);
+	});
+
+	test('a stream that fails polls at once', async () => {
+		const { live, stream, polls } = setup([{ ok: false, status: 403, error: 'auth_failed' }]);
+		live.start();
+		stream().handlers.onClosed();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(polls).toEqual([1_000_000]);
+		expect(live.snapshot.pollError).toBe('auth_failed');
+		expect(live.snapshot.connection).toEqual({ kind: 'offline', since: null });
+	});
+
+	test('retryNow does not start a second poll while one runs', async () => {
+		const { live, polls } = setup();
+		live.start();
+		live.retryNow();
+		live.retryNow();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(polls).toHaveLength(1);
+	});
+
+	test('stop ends the timers and the stream', async () => {
+		const { live, stream, polls } = setup();
+		live.start();
+		live.stop();
+		expect(stream().closed).toBe(true);
+		await vi.advanceTimersByTimeAsync(STALE_MS * 10);
+		expect(polls).toHaveLength(0);
+	});
+});

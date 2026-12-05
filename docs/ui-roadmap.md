@@ -28,7 +28,7 @@ All by Anya, 2026-12-05.
 
 - D1. A new UI from scratch, for DragonBreath only, in `web/` of the DragonBreath fork.
 - D2. Svelte 5 with Vite (not SvelteKit), one HTML file through `vite-plugin-singlefile`. TypeScript `strict`, `svelte-check`, ESLint (`eslint.config.js`), Prettier, Vitest, Playwright with `@axe-core/playwright`. Follow the conventions of `anyasabo/calibrarytracker`.
-- D3. The build output is not in git. The firmware build runs the UI build. One Node pin (`web/.node-version`). A committed lock file.
+- D3. The task runner builds the UI, then the firmware. CMake embeds `web/dist` with `target_add_binary_data()`, as `db_portal` embeds the favicon. The firmware build does not run npm. The build output is not in git. Releases and CI artifacts have it. A committed lock file. (Changed 2026-12-05.)
 - D4. The UI and the integrations use `/api/v3`. `api/openapi.yaml` is its contract. CI checks it against the firmware. The UI generates its types from it.
 - D5. Versioning: a breaking change goes into a new version. In a version, changes only add.
 - D6. v3 uses machine codes, not sentences, and the Home Assistant climate vocabulary for mode and action.
@@ -38,21 +38,23 @@ All by Anya, 2026-12-05.
 - D10. The release check: a device setting, on by default, at most once a day. Fork releases are tags `vX.Y.Z` in `anyasabo/DragonBreath`. A build that is not tagged shows "Development build. No update check."
 - D11. No history on the device and no link to Grafana. The chart shows the data since the page opened.
 - D12. `frame-ancestors 'none'`. A host list for embedding comes later (L1).
-- D13. No one-tap presets that start heat. Manual has its own Start.
+- D13. A preset only fills the Manual target. Start begins the run. One tap never starts heat. (Changed 2026-12-05.)
 - D14. One message catalog, `Intl` for numbers, units and times, pseudo-localization as the proof. No second language now.
 - D15. The temperature unit (°C or °F) is a device setting.
 - D16. The UI needs a control for the boot mode (`off`, `auto`, `last`).
-- D17. No fake device server: Vite with MSW mocks typed from the OpenAPI types, and fixtures.
+- D17. MSW in the browser for the UI tests and the dev server: stateful, typed from the OpenAPI types, with the fixtures. This is the convention of Vite and Playwright. No fake device server now. A mock server from the spec (Prism) is a later item for integration work (L7). (Changed 2026-12-05.)
 - D18. The new UI is at `/next` until it has parity, then at `/`.
 - D19. The image SBOM includes the npm packages of the bundle, with the same license check and Grype scan. Renovate updates the npm dependencies. Audit findings are warnings.
 - D20. The v1 routes of dragon-core (provisioning, firmware update, logs, reset) stay in v1. The OpenAPI document lists them.
-- D21. v3 has no lease and no heartbeat. After R3, a controller that needs a lease has no API.
+- D21. v3 has no lease and no heartbeat now. A lease later is an addition: a heat command with an optional lease in place of `hours`, and optional state fields. The policy has the lease code (`pb_policy_lease_t`), so R3 keeps it. (Changed 2026-12-05.)
 - D22. The `dragonbreath_mode` labels change to the v3 names (`heat`, `dry`), with the dashboard (C4).
 - D23. The Bambu discovery routes stay in v2 until R3 moves them to v3.
 - D24. Until R3, the v2 and v3 event streams share one client limit.
 - D25. `api/openapi.yaml` is the one source of v3. The firmware build generates the v3 route table and the code tables from it (`tools/gen_api_v3.py`). The UI generates its types from it. Handler bodies are hand-written, and host tests check their output against the schemas.
 - D26. Logs use the field names of the Elastic Common Schema (ECS) by default: `@timestamp`, `log.level`, `message`, `event.code`, `event.action`.
 - D27. The v3 AUTO settings have names that tell what they do. AUTO follows the chamber target of the printer. If the printer sends no chamber target, the bed preheat is a fallback. The state tells which source gives the target (`target.source`).
+- D28. mise is the task runner and the tool pin. One `mise.toml` pins Node, uv and the CLI tools (oasdiff, Redocly) and defines the tasks. CI calls the same tasks (B0).
+- D29. Device TLS is a later item (L6). Over 7 days the heater had about 77 KB free heap (`dragonbreath_heap_*`). The largest free block was 20 KB, and the minimum was 18 KB. An mbedTLS server connection needs about 40 KB with contiguous record buffers, so TLS needs a heap project first. `esp_https_server` uses the same handler API, so the handlers do not change. Rules now: the UI uses only relative URLs. If the request came over HTTPS, the session cookie gets `Secure`. A build option sets it for a TLS proxy. The CSP and the headers work on HTTP and HTTPS. New v3 code does not increase the heap use. Post-quantum key exchange on the device waits for [mbedTLS ML-KEM][mbedtls-mlkem]. A TLS proxy (Caddy on the home server, with X25519MLKEM768) is outside this repo.
 
 ## Feature parity
 
@@ -65,7 +67,7 @@ The old page ([app.html][dc-app]) does these things for DragonBreath. The last c
 | Chamber, PTC and target | v2 `state` | S3 |
 | Progress bar from 0 °C ([2599-2603][dc-app-progress]) | v2 `state` | Removed |
 | Chart of 4 min, one axis for chamber and PTC ([1885-1925][dc-app-chart]) | v2 `state` | S11 |
-| One-tap temperature presets ([2771-2773][dc-app-quick]) | v2 `presets` | Removed (D13) |
+| One-tap temperature presets ([2771-2773][dc-app-quick]) | v2 `presets` | Presets fill the Manual target only (D13, S6) |
 | Stop, which also turns the filter off ([2655-2661][dc-app-setoff]) | `off`, `filter` | "Turn off" sends only `off` (S5) |
 | Filter, on only ([2532-2545][dc-app-filter]) | `filter` | A toggle (S9) |
 | Clear fault ([2827][dc-app-clear]) | `clear_fault` | Fault banner (S10) |
@@ -105,7 +107,10 @@ Checked on 2026-12-05. When an item starts, check each version again with `npm v
 
 | Tool | Version | Note |
 |------|---------|------|
-| Node | 26.14.0 LTS | `web/.node-version` |
+| mise | v2026.12.3 | The task runner and the tool pins (`mise.toml`, B0) |
+| jdx/mise-action | v5.5.0 | Pinned by SHA in the workflows |
+| Node | 26.14.0 LTS | `mise.toml` |
+| uv | 0.13.13 | `mise.toml` |
 | svelte, vite, @sveltejs/vite-plugin-svelte | 5.60.2, 8.4.1, 7.3.3 | |
 | vite-plugin-singlefile | 2.3.4 | |
 | typescript | 6.0.3 | Not 7.0.2. Track [svelte language-tools #3063][ts7-svelte] (TS 7 crashes `svelte2tsx` and `svelte-check`) and [typescript-eslint #10940][ts7-tseslint] (the parser needs `<6.1.0`). When both close, move to TS 7. |
@@ -120,7 +125,7 @@ Checked on 2026-12-05. When an item starts, check each version again with `npm v
 | openapi-typescript | 7.13.0 | Peer `typescript ^5.x`: add an npm `overrides` entry for 6.0.3, with this reason. |
 | ajv | 8.20.0 | |
 | @redocly/cli | 2.87.0 | |
-| oasdiff | v1.42.0 | Go binary from GitHub releases |
+| oasdiff | v1.42.0 | Go binary from GitHub releases, through `mise.toml` |
 | lighthouse | 13.7.0 | |
 | esp-idf-sbom | 1.5.0 | In `tools/sbom/sbom.sh` |
 
@@ -263,7 +268,8 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
 - **Change:**
   - Add the setting `read_auth` (default off). If it is on and a token is set, each read needs a session or the token, also `/metrics`. With no token, reads stay open. The gate is in the route wrapper of `pb_httpd.c` (`read_reject()`), so it covers each product route and the v2 handlers do not change. The check of `/metrics` ([check_api_v2_contract.sh:52-59][db-contract-metrics]) now asserts that the wrapper has the gate and that `/metrics` has no check of its own.
   - `POST /api/v3/session` with `{"token": ...}` sets the cookie `db_session` (`HttpOnly`, `SameSite=Strict`, `Path=/`). `DELETE` ends it. With no token set, `POST` gives 409 `token_required`.
-  - Keep at most 4 sessions in RAM, each with a random 128-bit ID (`esp_random()`). A fifth session ends the oldest. A reboot or a token change ends all sessions.
+  - Keep at most 4 sessions in RAM, each with a random 128-bit ID (`esp_random()`). A fifth session ends the oldest. A reboot or a token change ends all sessions. The table is 84 bytes of static memory. The header buffers are on the stack of the httpd task. Thus the heap use does not increase (D29).
+  - If a TLS proxy sends `X-Forwarded-Proto: https`, the cookie gets `Secure` (D29). The build option `DB_SESSION_COOKIE_SECURE` always sets it. With `esp_https_server` later, a request on the TLS server also gets it.
   - Accept `Authorization: Bearer TOKEN` and `X-DragonBreath-Auth`.
   - A write with a session also needs the header `X-DragonBreath-Auth` with any value: the CSRF gate. The UI sends `web`. A valid session never counts as a wrong token for the lockout, and it skips the lockout.
   - The portal routes and the pages `/console` and `/diag` ask `pb_httpd_auth_ok()` through `authorize()`, so they accept a session with the header. `/console` reads its token from local storage ([dc_portal.c:469-471][dc-console-tok]). The dragon-core portal routes are not product routes, so `read_auth` does not cover their reads. A change of dragon-core is a later item.
@@ -286,28 +292,41 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
 
 ## Phase B: the skeleton, the build, the tests and CI
 
+### B0. mise: the task runner and the tool pins
+
+- **Change:**
+  - Add `mise.toml` at the root. It pins Node, uv and the CLI tools (oasdiff, `@redocly/cli`). It defines the tasks `build`, `test` and `check`. Sub-tasks: `build:ui`, `build:firmware`, `test:host`, `test:fuzz`, `check:openapi` and `check:api-v2`.
+  - Move each inline CI step of `firmware-build.yml` and `release.yml` into a task. CI installs the tools with `jdx/mise-action` (pinned by SHA) and calls the same tasks.
+  - The ESP-IDF container step calls the same script as `mise run build:firmware`.
+  - Inside `web/`, the npm scripts stay, and mise calls them. `mise.toml` replaces `web/.node-version`.
+  - The devspace script (`~/dotfiles/devspaces/prusa.sh`) installs the tools with `mise install`. It replaces the separate oasdiff install.
+  - Write the commands in `CLAUDE.md`.
+- **Acceptance:** `mise run check` and `mise run test` pass locally and in CI. No CI step has a test or build command that is not a task.
+- **Test first:** A check script reads the `run:` lines of the workflows. It fails on a line that is not `mise run` or a task script. It fails before the change.
+- **Depends on:** nothing. **Size:** M.
+
 ### B1. The Node project and the tools
 
 - **Change:**
-  - Add `web/` with `package.json`, `package-lock.json`, `.npmrc` and `.node-version`. Add the tools of the version table.
+  - Add `web/` with `package.json`, `package-lock.json` and `.npmrc`. Add the tools of the version table. The Node version is in `mise.toml` (B0).
   - Prettier as in calibrarytracker: tabs, single quotes, no trailing commas, width 100, `prettier-plugin-svelte`.
   - `eslint.config.js`: `@eslint/js` recommended, `typescript-eslint` `strictTypeChecked`, `eslint-plugin-svelte` recommended. Add `no-explicit-any`, `no-floating-promises`, `no-empty-function`, and `no-restricted-globals` for `prompt`, `confirm` and `alert`.
   - `tsconfig.json` extends `@tsconfig/svelte` with `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes` and `noFallthroughCasesInSwitch`.
   - `svelte-check --fail-on-warnings`, so the accessibility warnings of the compiler fail.
   - npm scripts: `dev`, `build`, `check`, `lint`, `format`, `test:unit`, `test:e2e`, `all`.
-  - A CI job `ui` in `firmware-build.yml`: `actions/setup-node` with `node-version-file: web/.node-version`, `npm ci`, `npm run all`.
+  - A CI job `ui` in `firmware-build.yml`: `jdx/mise-action`, then `mise run build:ui` and `mise run test:ui`. These tasks run `npm ci` and `npm run all`.
   - The shell has one `<h1>` and one Playwright test with an axe scan. The gate is zero violations.
   - Playwright uses Chrome for Testing from `$DEVSPACE_DEPS` in the devspace and the Playwright Chromium in CI.
   - Write the commands in `CLAUDE.md`.
 - **Acceptance:** `npm run all` passes locally and in CI. Write the gzip size of the shell in the commit message.
 - **Test first:** The Playwright test expects the heading "DragonBreath".
-- **Depends on:** nothing. **Size:** M.
+- **Depends on:** B0. **Size:** M.
 
 ### B2. Types and a typed client
 
 - **Change:**
   - `npm run gen` runs `openapi-typescript ../api/openapi.yaml -o src/api/schema.d.ts`. The output is not in git. `build`, `check` and `test` run `gen` first.
-  - `src/api/client.ts`: a small `fetch` wrapper typed with `paths`. No runtime dependency.
+  - `src/api/client.ts`: a small `fetch` wrapper typed with `paths`. No runtime dependency. It uses only relative URLs, so the UI works on HTTP and HTTPS (D29).
   - Make request IDs with `crypto.getRandomValues()`. `crypto.randomUUID()` needs a secure context, and the heater serves plain HTTP.
   - A unit test checks each fixture against the schemas with `ajv`. The C2 host test also checks them, with `jsonschema`.
 - **Acceptance:** `npm run check` passes with no `any` and no `@ts-expect-error`.
@@ -351,18 +370,18 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
 - **Test first:** A Playwright test with a wrong hash expects a violation.
 - **Depends on:** B3. **Size:** M.
 
-### B6. Node in the firmware CI jobs
+### B6. The UI build in the firmware CI jobs
 
-- **Change:** Move each firmware build job of `firmware-build.yml` and `release.yml` from `espressif/esp-idf-ci-action` ([firmware-build.yml:255-270][db-ci-build]) into the container `espressif/idf`, pinned by digest. Add `actions/setup-node` with `node-version-file: web/.node-version`. Keep the ccache settings. The devspace script (`~/dotfiles/devspaces/prusa.sh`) installs Node from the same file.
-- **Acceptance:** All firmware jobs pass. The job log shows the Node version of `web/.node-version`.
-- **Test first:** A step `node --version` before the build. It fails in the old container.
-- **Depends on:** B1. **Size:** M.
+- **Change:** In each firmware job of `firmware-build.yml` and `release.yml`, run `mise run build:ui` on the runner before the ESP-IDF step. The ESP-IDF step reads `web/dist` from the workspace. The ESP-IDF container needs no Node, so the jobs keep `espressif/esp-idf-ci-action` ([firmware-build.yml:255-270][db-ci-build]) and the ccache settings. Upload `web/dist` with the firmware artifacts and attach it to each release.
+- **Acceptance:** All firmware jobs pass. The firmware artifact has the UI of the same commit.
+- **Test first:** A firmware build with no `web/dist`. It must fail with a message that tells to run `mise run build:ui` (B7).
+- **Depends on:** B0, B1. **Size:** S.
 
 ### B7. Embed the UI at `/next`
 
 - **Change:**
-  - Add `components/db_ui`. Its CMake runs `npm ci` (after a lock change), `npm run build`, `gzip -9 -n` and `target_add_binary_data()`. It depends on `web/src`, the lock and `web/*.config.ts`.
-  - If `node` is missing or has a different major version than `web/.node-version`, CMake fails with a fix in the message.
+  - Add `components/db_ui`. Its CMake embeds the gzip file of `web/dist` with `target_add_binary_data()`, as `db_portal` embeds the favicon. It does not run npm (D3). `mise run build:ui` writes `web/dist`, with `gzip -9 -n`.
+  - If `web/dist` is missing, CMake fails with the fix in the message: `mise run build:ui`. `mise run build` runs the UI build, then the firmware build.
   - Generate a C header from `dist/headers.json`.
   - Register `GET /next` in `register_product_routes()`, with the ETag and `Cache-Control` of the old page ([dc_portal.c:144-174][dc-spa-get]).
   - If the gzip file is more than 64 KiB, fail the build. Print the size.
@@ -376,7 +395,7 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
   - The CSP hashes the inline script and style, so the device serves no script file that an attacker can replace.
 - **Acceptance:** `idf.py build` gives an image with the UI at `/next`. On a dev board, `curl /next` gives the file with the B5 headers.
 - **Test first:** `tests/check_ui_budget.sh` with a fixture file of 70 KiB. It must fail.
-- **Depends on:** B5, B6. **Size:** L.
+- **Depends on:** B5, B6. **Size:** M.
 
 ### B8. The list of packages in the bundle
 
@@ -408,8 +427,8 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
   - `config:best-practices` ([preset][renovate-preset]) already turns on npm, pins dev dependencies, waits a minimum release age and maintains lock files. Do not repeat these.
   - Group the non-major updates of `web/` dev dependencies. Group `@playwright/test` with `@axe-core/playwright`. Group `svelte` with `svelte-check`, `prettier-plugin-svelte` and `eslint-plugin-svelte`.
   - `allowedVersions: "<7"` for `typescript`, with the two issues of the version table in `description`.
-  - If Renovate does not see the container digest of B6, add a regex manager for it.
-- **Acceptance:** `npx renovate-config-validator --strict` passes. A dry run (`renovate --platform=local`) lists `web/package.json` and `web/.node-version`.
+  - Renovate reads `mise.toml` with its `mise` manager. Check that the dry run lists each tool of `mise.toml`.
+- **Acceptance:** `npx renovate-config-validator --strict` passes. A dry run (`renovate --platform=local`) lists `web/package.json` and `mise.toml`.
 - **Test first:** The dry run before the change shows no TypeScript limit.
 - **Depends on:** B1. **Size:** S.
 
@@ -465,8 +484,8 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
 
 ### S6. Manual
 
-- **Change:** Target (30 °C to the maximum) and hours (1 to 24). "Start Manual heat" sends `heat`. If AUTO is armed, the dialog says "AUTO starts again when the Manual run ends" ([pb_policy.c:1426-1431][db-restore]).
-- **Acceptance:** The body has `target_c` and `hours`.
+- **Change:** Target (30 °C to the maximum) and hours (1 to 24). The presets PLA, PETG, ABS and Nylon fill the target only and send nothing (D13). "Start Manual heat" sends `heat`. If AUTO is armed, the dialog says "AUTO starts again when the Manual run ends" ([pb_policy.c:1426-1431][db-restore]).
+- **Acceptance:** The body has `target_c` and `hours`. A preset sends no request.
 - **Test first:** The fixture "AUTO armed" expects the dialog with the AUTO text.
 - **Depends on:** S5. **Size:** S.
 
@@ -685,6 +704,7 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
 - **Change:**
   - Make `dc_ui` optional in `dc_portal` (dragon-core fork). Drop `dc_ui` from [main/idf_component.yml][db-idf-comp].
   - Remove `/legacy`, the v2 routes ([pb_httpd.c:1562-1582][db-routes]), `/settings`, `/api/v2/presets`, and `tests/check_api_v2_contract.sh`. Move `bambu/scan` and `bambu/discovered` to v3.
+  - Keep the lease support of `pb_policy` (`pb_policy_lease_t`) and its host tests. A v3 lease later uses it (D21).
   - Rename `docs/api-v2.md` to `docs/api.md`. Keep the rules and the safety text, and link to `api/openapi.yaml` for the fields.
 - **Acceptance:** The ELF has no symbol `_binary_dc_ui_app_html_gz_start`. The C1 route check passes.
 - **Test first:** A check in `tools/elf_check.py` for that symbol. It fails before the change.
@@ -704,6 +724,8 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
 - L3. `/diag` and `/console` in the UI.
 - L4. A History place (events and a longer chart).
 - L5. The firmware in Rust. `api/openapi.yaml`, the fixtures and the Playwright tests are its contract.
+- L6. Device TLS with `esp_https_server` (D29). First a heap project: a TLS server connection needs about 40 KB of contiguous heap. Post-quantum key exchange waits for [mbedTLS ML-KEM][mbedtls-mlkem].
+- L7. A mock server from `api/openapi.yaml` (Prism) for integration work (D17).
 
 ## Skill items that do not apply
 
@@ -784,3 +806,4 @@ Do not do these items of the web-quality and frontend-design skills:
 [ts7-tseslint]: https://github.com/typescript-eslint/typescript-eslint/issues/10940
 [esp32-sveltekit]: https://github.com/theelims/ESP32-sveltekit/blob/81827a2af9410b91741ece1a23cf6ee95877b757/scripts/build_interface.py#L106-L155
 [db-metrics-modes]: https://github.com/anyasabo/DragonBreath/blob/f304f500d2365f768e5cb4c76624611154b611c2/components/pb_metrics/pb_metrics_fmt.c#L10-L12
+[mbedtls-mlkem]: https://github.com/Mbed-TLS/mbedtls/issues/9803

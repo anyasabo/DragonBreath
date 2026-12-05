@@ -422,12 +422,19 @@ jobs:
               }' | sort
           } >> "$GITHUB_STEP_SUMMARY"
 
+      # build/dragonbreath.bin is the dev profile (sdkconfig.defaults only: UART
+      # console, no Power LED, no stack protector, no token requirement).
+      # build-release-check/dragonbreath.bin is the release profile, the image
+      # for a device (sdkconfig.release, as release.yml builds it).
+      # -fstack-usage (DB_STACK_USAGE) only writes .su files: the image equals a
+      # build without it.
       - name: Upload firmware artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dragonbreath-firmware
           path: |
             build/dragonbreath.bin
+            build-release-check/dragonbreath.bin
             build/bootloader/bootloader.bin
             build/partition_table/partition-table.bin
             build-hil-devboard/dragonbreath.bin

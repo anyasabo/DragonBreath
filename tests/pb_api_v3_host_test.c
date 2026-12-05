@@ -75,6 +75,18 @@ static void make_states(state_case_t *c, size_t *n)
     c[i] = (state_case_t){ "off", base_state() };
     i++;
 
+    // Off while the printer prints ASA with a chamber target (the UI print banner, S3, S10).
+    c[i] = (state_case_t){ "off_printing", base_state() };
+    {
+        dc_prusa_status_t ps = {
+            .state = DC_PRUSA_ONLINE, .online = true, .bed_temp = 100.0f, .bed_target = 100.0f,
+            .chamber_temp = 30.0f, .chamber_target = 60.0f, .printer_state = "PRINTING",
+            .material = "ASA",
+        };
+        pb_v3_printer_from_prusa(&ps, &c[i].in.printer);
+    }
+    i++;
+
     c[i] = (state_case_t){ "auto_armed", base_state() };
     c[i].in.snap.mode = PB_MODE_AUTO;
     c[i].in.snap.requested_target_c = 60.0f;

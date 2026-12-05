@@ -14,3 +14,41 @@ export const ACTION_KEYS = {
 	filtering: 'action.filtering',
 	fault: 'action.fault'
 } as const satisfies Record<Schemas['Action'], MessageKey>;
+
+export const MODE_KEYS = {
+	off: 'mode.off',
+	auto: 'mode.auto',
+	heat: 'mode.heat',
+	dry: 'mode.dry'
+} as const satisfies Record<Schemas['Mode'], MessageKey>;
+
+export const REASON_KEYS = {
+	mode_off: 'reason.mode_off',
+	run_ended: 'reason.run_ended',
+	no_print: 'reason.no_print',
+	no_target: 'reason.no_target',
+	no_printer_target: 'reason.no_printer_target',
+	printer_offline: 'reason.printer_offline',
+	source_not_configured: 'reason.source_not_configured',
+	target_below_follow_min: 'reason.target_below_follow_min',
+	target_above_follow_max: 'reason.target_above_follow_max',
+	klipper_helper_owns_heat: 'reason.klipper_helper_owns_heat',
+	fault_latched: 'reason.fault_latched',
+	inhibited: 'reason.inhibited'
+} as const satisfies Record<Schemas['HeatReason'], MessageKey>;
+
+/** The text of a target with its source. `none` has no target. */
+export const TARGET_KEYS = {
+	manual: 'target.manual',
+	drying: 'target.drying',
+	filament_zone: 'target.filament_zone',
+	printer_chamber: 'target.printer_chamber',
+	bed_preheat: 'target.bed_preheat'
+} as const satisfies Record<Exclude<Schemas['TargetSource'], 'none'>, MessageKey>;
+
+/** Why a sensor has no reading. */
+export const SENSOR_KEYS = {
+	open: 'sensor.open',
+	short: 'sensor.short',
+	uninit: 'sensor.uninit'
+} as const satisfies Record<Exclude<Schemas['SensorStatus'], 'ok'>, MessageKey>;

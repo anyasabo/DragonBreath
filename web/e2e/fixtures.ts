@@ -4,7 +4,7 @@
 // test (roadmap B5).
 import AxeBuilder from '@axe-core/playwright';
 import { defineNetworkFixture, type NetworkFixture } from '@msw/playwright';
-import { test as base, expect, type Page } from '@playwright/test';
+import { test as base, expect, type Locator, type Page } from '@playwright/test';
 import { createHandlers, type FixtureName } from '../src/mocks/handlers';
 
 const LOCAL_HOST = '127.0.0.1';
@@ -93,4 +93,13 @@ export async function expectAccessible(page: Page): Promise<void> {
 			)
 		).toEqual([]);
 	}
+}
+
+/** The value of a row of the status card, by its label: "Mode", "Action", "Target", "Reason". */
+export function statusRow(page: Page, label: string): Locator {
+	return page
+		.getByRole('region', { name: 'Status' })
+		.locator('dl > div')
+		.filter({ has: page.getByRole('term').getByText(label, { exact: true }) })
+		.getByRole('definition');
 }

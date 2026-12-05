@@ -1,8 +1,8 @@
-import { expect, openFixture, test } from './fixtures';
+import { expect, openFixture, statusRow, test } from './fixtures';
 
 test('the fault fixture shows the action Fault', async ({ page, network }) => {
 	await openFixture(page, network, 'fault');
-	await expect(page.getByRole('definition')).toHaveText('Fault');
+	await expect(statusRow(page, 'Action')).toHaveText('Fault');
 });
 
 test('the offline fixture shows the error', async ({ page, network }) => {

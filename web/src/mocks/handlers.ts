@@ -53,7 +53,11 @@ function applyCommand(state: State, command: CommandRequest['command']): State {
 	switch (command.name) {
 		case 'off':
 			next.mode = 'off';
-			next.status = { action: 'off', reason: 'mode_off', follow: 'none' };
+			next.status = {
+				action: next.fan.filter ? 'filtering' : 'off',
+				reason: 'mode_off',
+				follow: 'none'
+			};
 			next.target = { ...next.target, source: 'none', requested_c: 0, effective_c: 0 };
 			next.heater = { demand: false, output: false };
 			next.run = { remaining_s: null, next_mode: null };
@@ -97,6 +101,15 @@ function applyCommand(state: State, command: CommandRequest['command']): State {
 			next.run = { remaining_s: command.hours * 3600, next_mode: 'off' };
 			break;
 		case 'filter':
+			// The blower alone. It is apart from the mode: `off` does not change it.
+			next.fan = {
+				on: command.on || next.heater.demand,
+				filter: command.on,
+				reason: command.on ? 'filter' : next.heater.demand ? 'heater' : 'off'
+			};
+			if (next.mode === 'off' && next.status.action !== 'fault') {
+				next.status = { ...next.status, action: command.on ? 'filtering' : 'off' };
+			}
 			break;
 		case 'clear_fault':
 			next.safety = { ...next.safety, fault_latched: false, code: 'none' };
@@ -165,6 +178,11 @@ export function createHandlers(
 			const needsRevision = name !== 'off' && name !== 'filter';
 			if (needsRevision && body.expected_revision !== state.revision) {
 				return error(409, 'revision_conflict', { request_id: body.request_id, state });
+			}
+			// The device starts the filter only while the heater is idle (pb_policy_set_fan).
+			const heats = state.heater.demand || state.status.action === 'cooling_down';
+			if (body.command.name === 'filter' && body.command.on && heats) {
+				return error(409, 'busy', { request_id: body.request_id, state });
 			}
 			state = applyCommand(state, body.command);
 			return HttpResponse.json({ request_id: body.request_id, state });

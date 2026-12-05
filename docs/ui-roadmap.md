@@ -594,7 +594,8 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
 
 ### S9. The filter toggle
 
-- **Change:** A button with `aria-pressed` sends `filter` on or off. On 409 `heater_busy`, show "The filter can run only while the heater is idle."
+- **Change:** A button with `aria-pressed` sends `filter` on or off. On 409 `busy`, show "The filter can run only while the heater is idle."
+  - Done: the card "Filter" has the toggle "Run the filter" and the text "Filter: on" or "Filter: off". Thus the state is not only in the border. The filter is apart from the mode ([pb_policy.c:920-950][db-set-fan]). With stale data, the toggle is disabled. v3 has the code `busy`, not `heater_busy` (the v2 name).
 - **Acceptance:** "Turn off" does not change the filter.
 - **Test first:** A second tap sends `on: false`.
 - **Depends on:** S4. **Size:** S.
@@ -834,6 +835,7 @@ Do not do these items of the web-quality and frontend-design skills:
 [db-auto-tick]: https://github.com/anyasabo/DragonBreath/blob/f304f500d2365f768e5cb4c76624611154b611c2/components/pb_policy/pb_policy.c#L1437-L1467
 [db-app-env]: https://github.com/anyasabo/DragonBreath/blob/f304f500d2365f768e5cb4c76624611154b611c2/main/app_main.c#L264-L380
 [db-oem-parity]: https://github.com/anyasabo/DragonBreath/blob/f304f500d2365f768e5cb4c76624611154b611c2/docs/OEM_PARITY.md?plain=1#L16
+[db-set-fan]: https://github.com/anyasabo/DragonBreath/blob/7aefc3b805fa0ce694398604e3d295b25f05311d/components/pb_policy/pb_policy.c#L920-L950
 [db-restore]: https://github.com/anyasabo/DragonBreath/blob/f304f500d2365f768e5cb4c76624611154b611c2/components/pb_policy/pb_policy.c#L1426-L1431
 [db-bootmode]: https://github.com/anyasabo/DragonBreath/blob/f304f500d2365f768e5cb4c76624611154b611c2/components/pb_policy/pb_policy.c#L566-L580
 [db-fault-codes]: https://github.com/anyasabo/DragonBreath/blob/f304f500d2365f768e5cb4c76624611154b611c2/components/pb_heater/include/pb_heater.h#L24-L36

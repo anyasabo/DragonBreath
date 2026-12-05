@@ -115,6 +115,13 @@ export const en = {
 	'follow.above_max_ignored':
 		'The chamber target of the printer is above the follow range. AUTO does not heat.',
 	'dry.start': 'Start drying',
+	'filter.title': 'Filter',
+	'filter.explain': 'The blower runs with no heat and cleans the air of the chamber.',
+	'filter.on': 'Filter: on',
+	'filter.off': 'Filter: off',
+	'filter.run': 'Run the filter',
+	'result.filter_on': 'Filter started.',
+	'result.filter_off': 'Filter stopped.',
 	'dry.presets': 'Fill in the values for a filament',
 	'dry.preset_values': '{target}, {hours} hours',
 	'result.auto': 'AUTO armed.',

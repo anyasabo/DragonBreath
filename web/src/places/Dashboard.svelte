@@ -1,5 +1,6 @@
 <script lang="ts">
 	import Banners from '../components/Banners.svelte';
+	import FilterCard from '../components/FilterCard.svelte';
 	import SignInForm from '../components/SignInForm.svelte';
 	import ModeCard from '../components/ModeCard.svelte';
 	import StatusCard from '../components/StatusCard.svelte';
@@ -62,6 +63,7 @@
 	<div class="columns">
 		<StatusCard doc={snap.doc} receivedAt={snap.receivedAt} {stale} />
 		<ModeCard doc={snap.doc} {stale} />
+		<FilterCard doc={snap.doc} {stale} />
 	</div>
 {:else if snap.connection.kind === 'offline'}
 	<p role="alert" class="card">{t('state.load_failed')}</p>

@@ -2,6 +2,14 @@
 
 This fork runs on the chamber heater of Anya's Prusa CORE One L. Commit to `fork`. If two agents work at the same time, each uses a branch `anya/NAME` and merges it into `fork`. Upstream PRs are not a priority. `README.md` describes the components.
 
+## How to work
+
+- Simple and maintainable wins. If more work now gives less maintenance later, do the work now.
+- Observability is first class. Each new feature comes with its metrics and its structured logs.
+- Logs use the field names of the Elastic Common Schema (ECS) by default: `@timestamp`, `log.level`, `message`, `event.code`.
+- Use static analysis and tests where possible. If a check can find a problem earlier, add the check.
+- Define each fact in one place: a version, a command, a schema, a code. Generate the other uses from it. CI calls the same scripts as a local run.
+
 ## Web UI
 
 The web UI (`web/`) is the control page of the heater. A person opens it on a phone next to the printer or on a desktop, on the home LAN. The plan is `docs/ui-roadmap.md`.

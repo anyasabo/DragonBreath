@@ -203,7 +203,7 @@ jobs:
 
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
-          install_args: uv pipx:gcovr
+          install_args: uv python pipx:gcovr
 
       - name: Run host tests with coverage
         run: mise run test:coverage
@@ -225,7 +225,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install cppcheck
-        run: sh tools/ci/apt-install.sh ca-certificates cppcheck
+        run: sh tools/ci/apt-install.sh ca-certificates curl cppcheck
 
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:

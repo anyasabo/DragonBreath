@@ -20,6 +20,8 @@
 	);
 	let targetError: string | null = $state(null);
 	let hoursError: string | null = $state(null);
+	let targetInput: HTMLInputElement | undefined = $state();
+	let hoursInput: HTMLInputElement | undefined = $state();
 
 	const targetRule = $derived({ min: DRY_MIN_C, max: doc.target.maximum_c, integer: false });
 
@@ -28,7 +30,10 @@
 		const h = checkNumber(hours, HOURS, String);
 		targetError = tc.ok ? null : tc.error;
 		hoursError = h.ok ? null : h.error;
-		if (!tc.ok || !h.ok) return null;
+		if (!tc.ok || !h.ok) {
+			(tc.ok ? hoursInput : targetInput)?.focus();
+			return null;
+		}
 		return { name: 'dry' as const, target_c: tc.value, hours: h.value };
 	}
 </script>
@@ -46,6 +51,7 @@
 			step={0.5}
 			error={targetError}
 			bind:value={target}
+			bind:input={targetInput}
 		/>
 		<NumberField
 			label={t('field.hours')}
@@ -55,6 +61,7 @@
 			step={1}
 			error={hoursError}
 			bind:value={hours}
+			bind:input={hoursInput}
 		/>
 	</div>
 	<StartButton

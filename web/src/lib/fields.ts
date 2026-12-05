@@ -16,9 +16,9 @@ export function checkNumber(
 ): { ok: true; value: number } | { ok: false; error: string } {
 	const range = { min: format(rule.min), max: format(rule.max) };
 	if (raw === null || raw === undefined || !Number.isFinite(raw)) {
-		return { ok: false, error: t('field.required', range) };
+		return { ok: false, error: t('field.enter', range) };
 	}
-	if (raw < rule.min || raw > rule.max) return { ok: false, error: t('field.range', range) };
+	if (raw < rule.min || raw > rule.max) return { ok: false, error: t('field.enter', range) };
 	if (rule.integer && !Number.isInteger(raw)) {
 		return { ok: false, error: t('field.integer', range) };
 	}

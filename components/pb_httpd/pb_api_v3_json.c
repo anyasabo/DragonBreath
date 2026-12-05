@@ -131,10 +131,17 @@ cJSON *pb_v3_state_json(const pb_v3_state_in_t *in)
                        : s->mode == PB_MODE_POWER_ON ? s->power_on_remaining_s
                        : 0;
     cJSON *run = obj(&ok, o, "run");
-    if (remaining)
+    if (remaining) {
         num(&ok, run, "remaining_s", remaining);
-    else
+        // params.auto_armed: AUTO is armed, or it is the resume mode of a Manual run
+        // (auto_memory_sync_locked() of pb_policy.c). At its deadline, such a run goes back
+        // to AUTO (restore_or_off_locked()). A Dry run never goes back to AUTO.
+        bool resume_auto = s->mode == PB_MODE_POWER_ON && s->params.auto_armed;
+        str(&ok, run, "next_mode", pb_v3_mode_str(pb_v3_mode_of(resume_auto ? PB_MODE_AUTO : PB_MODE_OFF)));
+    } else {
         null(&ok, run, "remaining_s");
+        null(&ok, run, "next_mode");
+    }
 
     cJSON *heater = obj(&ok, o, "heater");
     boolean(&ok, heater, "demand", s->heater_demand);

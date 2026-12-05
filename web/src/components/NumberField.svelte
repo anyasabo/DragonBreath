@@ -7,7 +7,8 @@
 		max,
 		step,
 		error,
-		value = $bindable()
+		value = $bindable(),
+		input = $bindable()
 	}: {
 		label: string;
 		hint: string;
@@ -16,6 +17,8 @@
 		step: number;
 		error: string | null;
 		value: number | null;
+		/** The input element, so that the panel can focus a field with an error. */
+		input?: HTMLInputElement | undefined;
 	} = $props();
 
 	const id = $props.id();
@@ -31,6 +34,7 @@
 		{max}
 		{step}
 		bind:value
+		bind:this={input}
 		aria-describedby="{id}-hint{error === null ? '' : ` ${id}-error`}"
 		aria-invalid={error !== null}
 	/>

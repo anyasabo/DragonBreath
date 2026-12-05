@@ -8,6 +8,7 @@ import dry from '../../../api/fixtures/state/dry.json' with { type: 'json' };
 import fault from '../../../api/fixtures/state/fault.json' with { type: 'json' };
 import inhibited from '../../../api/fixtures/state/inhibited.json' with { type: 'json' };
 import manual from '../../../api/fixtures/state/manual.json' with { type: 'json' };
+import manualOverAuto from '../../../api/fixtures/state/manual_over_auto.json' with { type: 'json' };
 import off from '../../../api/fixtures/state/off.json' with { type: 'json' };
 import offPrinting from '../../../api/fixtures/state/off_printing.json' with { type: 'json' };
 import setupAp from '../../../api/fixtures/state/setup_ap.json' with { type: 'json' };
@@ -24,6 +25,7 @@ const states = {
 	fault,
 	inhibited,
 	manual,
+	manual_over_auto: manualOverAuto,
 	off,
 	off_printing: offPrinting,
 	setup_ap: setupAp

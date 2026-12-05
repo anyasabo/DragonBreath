@@ -10,15 +10,20 @@
 	// Manual (S6): a target and a run time. Start begins the run (D13).
 	let { doc, stale }: { doc: Schemas['State']; stale: boolean } = $props();
 
-	export const MANUAL_MIN_C = 30;
+	const MANUAL_MIN_C = 30;
 	const HOURS = { min: 1, max: 24, integer: true };
 	const DEFAULT_HOURS = 2;
+	const id = $props.id();
+	/** The presets of the classic page (D31). A preset only fills the target (D13). */
+	const PRESETS_C = [50, 55, 60, 65];
 
 	// The fields start with the remembered values. Telemetry does not change them.
 	let target: number | null = $state(untrack(() => doc.params.heat.target_c));
 	let hours: number | null = $state(DEFAULT_HOURS);
 	let targetError: string | null = $state(null);
 	let hoursError: string | null = $state(null);
+	let targetInput: HTMLInputElement | undefined = $state();
+	let hoursInput: HTMLInputElement | undefined = $state();
 
 	const targetRule = $derived({ min: MANUAL_MIN_C, max: doc.target.maximum_c, integer: false });
 
@@ -27,12 +32,29 @@
 		const h = checkNumber(hours, HOURS, String);
 		targetError = tc.ok ? null : tc.error;
 		hoursError = h.ok ? null : h.error;
-		if (!tc.ok || !h.ok) return null;
+		if (!tc.ok || !h.ok) {
+			(tc.ok ? hoursInput : targetInput)?.focus();
+			return null;
+		}
 		return { name: 'heat' as const, target_c: tc.value, hours: h.value };
 	}
 </script>
 
 <div class="panel">
+	<div class="presets" role="group" aria-labelledby="{id}-presets">
+		<p id="{id}-presets" class="muted">{t('manual.presets')}</p>
+		{#each PRESETS_C.filter((c) => c <= doc.target.maximum_c) as c (c)}
+			<button
+				type="button"
+				onclick={() => {
+					target = c;
+					targetError = null;
+				}}
+			>
+				{formatTemperature(c)}
+			</button>
+		{/each}
+	</div>
 	<div class="fields">
 		<NumberField
 			label={t('field.target')}
@@ -45,6 +67,7 @@
 			step={0.5}
 			error={targetError}
 			bind:value={target}
+			bind:input={targetInput}
 		/>
 		<NumberField
 			label={t('field.hours')}
@@ -54,6 +77,7 @@
 			step={1}
 			error={hoursError}
 			bind:value={hours}
+			bind:input={hoursInput}
 		/>
 	</div>
 	<StartButton
@@ -63,12 +87,19 @@
 		disabled={stale}
 		{build}
 		doneKey="result.heat"
-	/>
+	>
+		{#snippet extra()}
+			{#if doc.mode === 'auto'}
+				<p>{t('manual.auto_resumes')}</p>
+			{/if}
+		{/snippet}
+	</StartButton>
 </div>
 
 <style>
 	.panel,
-	.fields {
+	.fields,
+	.presets {
 		display: flex;
 		flex-wrap: wrap;
 		gap: 1rem;
@@ -76,5 +107,14 @@
 
 	.panel {
 		flex-direction: column;
+	}
+
+	.presets {
+		gap: 0.5rem;
+		align-items: center;
+	}
+
+	.presets p {
+		flex-basis: 100%;
 	}
 </style>

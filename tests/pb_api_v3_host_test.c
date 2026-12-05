@@ -130,6 +130,12 @@ static void make_states(state_case_t *c, size_t *n)
     c[i].in.snap.target_source = PB_TARGET_SOURCE_MANUAL;
     i++;
 
+    // A Manual run that replaced AUTO: AUTO starts again at the deadline.
+    c[i] = (state_case_t){ "manual_over_auto", c[i - 1].in };
+    c[i].in.snap.params.auto_armed = true;
+    c[i].in.snap.power_on_remaining_s = 3600;
+    i++;
+
     c[i] = (state_case_t){ "dry", base_state() };
     c[i].in.snap.mode = PB_MODE_DRYING;
     c[i].in.snap.requested_target_c = 55.0f;
@@ -348,7 +354,14 @@ static void check_safety(const state_case_t *c, size_t n)
             CHECK(cJSON_IsTrue(get(o, "safety.fault_latched")));
             CHECK(num_is(o, "safety.values.limit_c", 105.0));
             CHECK(cJSON_IsNull(get(o, "safety.values.timeout_s")));
+        } else if (!strcmp(c[i].name, "manual")) {
+            CHECK(str_is(o, "run.next_mode", "off"));
+        } else if (!strcmp(c[i].name, "manual_over_auto")) {
+            CHECK(str_is(o, "run.next_mode", "auto"));
+        } else if (!strcmp(c[i].name, "dry")) {
+            CHECK(str_is(o, "run.next_mode", "off"));
         } else if (!strcmp(c[i].name, "off")) {
+            CHECK(cJSON_IsNull(get(o, "run.next_mode")));
             CHECK(str_is(o, "safety.code", "none"));
             CHECK(cJSON_IsNull(get(o, "safety.values.limit_c")));
             CHECK(str_is(o, "first_heat.state", "pass"));

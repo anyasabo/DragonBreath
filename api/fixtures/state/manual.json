@@ -17,7 +17,8 @@
 		"maximum_c":	70.0
 	},
 	"run":	{
-		"remaining_s":	7200
+		"remaining_s":	7200,
+		"next_mode":	"off"
 	},
 	"heater":	{
 		"demand":	true,

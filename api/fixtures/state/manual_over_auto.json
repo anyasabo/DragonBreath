@@ -1,0 +1,87 @@
+{
+	"api_version":	3,
+	"device_id":	"dragonbreath-a060ac",
+	"boot_id":	"0123456789abcdef0123456789abcdef",
+	"firmware":	"v1.2.3",
+	"revision":	7,
+	"mode":	"heat",
+	"status":	{
+		"action":	"heating",
+		"reason":	null,
+		"follow":	"none"
+	},
+	"target":	{
+		"source":	"manual",
+		"requested_c":	50.0,
+		"effective_c":	50.0,
+		"maximum_c":	70.0
+	},
+	"run":	{
+		"remaining_s":	3600,
+		"next_mode":	"auto"
+	},
+	"heater":	{
+		"demand":	true,
+		"output":	false
+	},
+	"sensors":	{
+		"chamber":	{
+			"temperature_c":	24.3,
+			"status":	"ok"
+		},
+		"ptc":	{
+			"temperature_c":	25.0,
+			"status":	"ok"
+		}
+	},
+	"fan":	{
+		"on":	true,
+		"filter":	false,
+		"reason":	"heater"
+	},
+	"params":	{
+		"heat":	{
+			"target_c":	45.0
+		},
+		"auto":	{
+			"bed_preheat":	{
+				"enabled":	false,
+				"target_c":	60.0
+			}
+		},
+		"dry":	{
+			"target_c":	50.0,
+			"hours":	4
+		}
+	},
+	"printer":	{
+		"state":	"idle",
+		"source":	"prusalink",
+		"source_connected":	true,
+		"chamber_target_available":	true,
+		"chamber_target_c":	0.0,
+		"bed_target_c":	0.0,
+		"material":	null,
+		"klipper_helper_present":	false
+	},
+	"safety":	{
+		"fault_latched":	false,
+		"inhibited":	false,
+		"code":	"none",
+		"values":	{
+			"limit_c":	null,
+			"timeout_s":	null
+		}
+	},
+	"first_heat":	{
+		"state":	"pass",
+		"stored":	"pass",
+		"stock_hint":	"none",
+		"advice_code":	null
+	},
+	"boot":	{
+		"reset_reason":	"poweron",
+		"uptime_s":	3600,
+		"boot_mode_result":	"off"
+	}
+}

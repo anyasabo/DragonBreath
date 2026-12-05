@@ -1294,12 +1294,17 @@ components:
         run:
           type: object
           additionalProperties: false
-          required: [remaining_s]
+          required: [remaining_s, next_mode]
           properties:
             remaining_s:
               type: [integer, 'null']
               minimum: 1
               description: Seconds to the end of a Manual or Dry run. null if the mode has no end time.
+            next_mode:
+              description: The mode after the end of the run. `auto` if a Manual run replaced AUTO, because AUTO starts again. Else `off`. null if `remaining_s` is null.
+              oneOf:
+                - type: 'null'
+                - $ref: '#/components/schemas/Mode'
         heater:
           type: object
           additionalProperties: false

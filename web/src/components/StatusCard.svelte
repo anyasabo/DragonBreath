@@ -79,6 +79,16 @@
 				<dd>{runText}</dd>
 			</div>
 		{/if}
+		{#if doc.run.next_mode !== null}
+			<div>
+				<dt>{t('status.after_run')}</dt>
+				<dd>
+					{doc.run.next_mode === 'auto'
+						? t('status.after_run_auto')
+						: t(MODE_KEYS[doc.run.next_mode])}
+				</dd>
+			</div>
+		{/if}
 	</dl>
 	<div class="off">
 		<button type="button" disabled={turnOff.busy} onclick={() => void turnOff.run({ name: 'off' })}>

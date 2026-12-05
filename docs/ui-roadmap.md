@@ -56,6 +56,7 @@ All by Anya, 2026-12-05.
 - D28. mise is the task runner and the tool pin. One `mise.toml` pins Node, uv and the CLI tools (oasdiff, Redocly) and defines the tasks. CI calls the same tasks (B0).
 - D29. Device TLS is a later item (L6). Over 7 days the heater had about 77 KB free heap (`dragonbreath_heap_*`). The largest free block was 20 KB, and the minimum was 18 KB. An mbedTLS server connection needs about 40 KB with contiguous record buffers, so TLS needs a heap project first. `esp_https_server` uses the same handler API, so the handlers do not change. Rules now: the UI uses only relative URLs. If the request came over HTTPS, the session cookie gets `Secure`. A build option sets it for a TLS proxy. The CSP and the headers work on HTTP and HTTPS. New v3 code does not increase the heap use. Post-quantum key exchange on the device waits for [mbedTLS ML-KEM][mbedtls-mlkem]. A TLS proxy (Caddy on the home server, with X25519MLKEM768) is outside this repo.
 - D30. A radio of the mode control never sends a command. The arrow keys move the selection of a radio group, so a keyboard person can go past Off by accident (WCAG 3.2.2, On Input). "Turn off" is the one control that stops a mode, with one name. The panels have no stop button: "Turn AUTO off" and "Stop drying" are not used. (Agent decision 2026-12-05, phase S. Changed S5, S7 and S8.)
+- D31. The Manual presets are the temperatures of the classic page: 50, 55, 60 and 65 °C. Names of filaments do not fit Manual: the zone table gives PLA and PETG no chamber heat, and the Manual target starts at 30 °C. A preset above the maximum target is not shown. v3 has no route for the custom presets of `/api/v2/presets`. (Agent decision 2026-12-05, phase S.)
 
 ## Feature parity
 
@@ -562,7 +563,9 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
 
 ### S6. Manual
 
-- **Change:** Target (30 °C to the maximum) and hours (1 to 24). The presets PLA, PETG, ABS and Nylon fill the target only and send nothing (D13). "Start Manual heat" sends `heat`. If AUTO is armed, the dialog says "AUTO starts again when the Manual run ends" ([pb_policy.c:1426-1431][db-restore]).
+- **Change:** Target (30 °C to the maximum) and hours (1 to 24). The presets 50, 55, 60 and 65 °C fill the target only and send nothing (D13, D31). "Start Manual heat" sends `heat`. If AUTO is armed, the dialog says "AUTO starts again when the Manual run ends" ([pb_policy.c:1426-1431][db-restore]).
+  - Done: v3 has the new field `run.next_mode` (an addition). After a Manual run that replaced AUTO, it is `auto`. After a different run, it is `off`. With no run, it is null. The status card shows it in the row "After the run". Thus the page does not guess what comes after a run. The builder reads `params.auto_armed` of the snapshot. The C2 host program writes the fixture `manual_over_auto`.
+  - Done: a field with an error gets `aria-invalid`, its error text under it, and the focus.
 - **Acceptance:** The body has `target_c` and `hours`. A preset sends no request.
 - **Test first:** The fixture "AUTO armed" expects the dialog with the AUTO text.
 - **Depends on:** S5. **Size:** S.

@@ -19,7 +19,8 @@
 			"maximum_c":	70.0
 		},
 		"run":	{
-			"remaining_s":	null
+			"remaining_s":	null,
+			"next_mode":	null
 		},
 		"heater":	{
 			"demand":	false,

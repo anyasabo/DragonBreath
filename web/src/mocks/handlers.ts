@@ -56,14 +56,14 @@ function applyCommand(state: State, command: CommandRequest['command']): State {
 			next.status = { action: 'off', reason: 'mode_off', follow: 'none' };
 			next.target = { ...next.target, source: 'none', requested_c: 0, effective_c: 0 };
 			next.heater = { demand: false, output: false };
-			next.run = { remaining_s: null };
+			next.run = { remaining_s: null, next_mode: null };
 			break;
 		case 'auto':
 			next.mode = 'auto';
 			next.status = { action: 'waiting', reason: 'no_print', follow: 'no_target' };
 			next.target = { ...next.target, source: 'none', requested_c: 0, effective_c: 0 };
 			next.heater = { demand: false, output: false };
-			next.run = { remaining_s: null };
+			next.run = { remaining_s: null, next_mode: null };
 			if (command.bed_preheat !== undefined) next.params.auto.bed_preheat = command.bed_preheat;
 			break;
 		case 'heat':
@@ -77,7 +77,11 @@ function applyCommand(state: State, command: CommandRequest['command']): State {
 			};
 			next.heater = { demand: true, output: true };
 			next.params.heat.target_c = command.target_c;
-			next.run = { remaining_s: command.hours * 3600 };
+			// A Manual run that replaces AUTO goes back to AUTO at its end.
+			next.run = {
+				remaining_s: command.hours * 3600,
+				next_mode: state.mode === 'auto' || state.run.next_mode === 'auto' ? 'auto' : 'off'
+			};
 			break;
 		case 'dry':
 			next.mode = 'dry';
@@ -90,7 +94,7 @@ function applyCommand(state: State, command: CommandRequest['command']): State {
 			};
 			next.heater = { demand: true, output: true };
 			next.params.dry = { target_c: command.target_c, hours: command.hours };
-			next.run = { remaining_s: command.hours * 3600 };
+			next.run = { remaining_s: command.hours * 3600, next_mode: 'off' };
 			break;
 		case 'filter':
 			break;

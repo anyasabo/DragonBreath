@@ -367,6 +367,10 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
   - `src/lib/i18n/en.ts`: a typed object of keys and English texts with named values. `t(key, values)` uses `Intl.PluralRules`.
   - `src/lib/format.ts`. Temperatures use `Intl.NumberFormat` with `style: "unit"`. Clock times use `Intl.DateTimeFormat`. If the browser has `Intl.DurationFormat`, durations use it. Else they use hours and minutes.
   - A unit test parses each `.svelte` file with `svelte/compiler` and fails on a text node with a letter. ESLint has no rule for this.
+  - Done: the order is B4 before B3: the B3 test needs the catalog text "Fault".
+  - Done: the types of `t()` take the `{names}` of the message, so a missing value also fails `svelte-check`. A plural message has the forms of `Intl.PluralRules` and selects one with `{count}`.
+  - Done: the raw-text test also fails on a static `aria-label`, `title`, `alt`, `placeholder` or `label` with a letter.
+  - Done: the unused-key test looks for each key as a literal in the code. Thus a map from an API code to a key has each key as a literal, typed against the generated enum.
 - **Acceptance:** An unknown key fails `svelte-check`. A key that no code uses fails a unit test.
 - **Test first:** A component with the text "Heating" in its markup. The raw-text test must fail.
 - **Depends on:** B1. **Size:** S.

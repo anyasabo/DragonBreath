@@ -22,6 +22,7 @@ sh "$root/tests/gen_api_v3.sh" "$out.gen"
   -I"$root/components/pb_policy/include" \
   -I"$root/components/pb_buttons/include" \
   "$root/components/pb_httpd/pb_api_v3_json.c" \
+  "$root/components/pb_httpd/pb_api_v3_printer.c" \
   "$root/tests/vendor/cjson/cJSON.c" \
   "$root/tests/pb_api_v3_host_test.c" \
   -lm -o "$out"

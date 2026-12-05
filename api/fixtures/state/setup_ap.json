@@ -47,5 +47,15 @@
 			"target_c":	50.0,
 			"hours":	4
 		}
+	},
+	"printer":	{
+		"state":	"not_configured",
+		"source":	"none",
+		"source_connected":	false,
+		"chamber_target_available":	false,
+		"chamber_target_c":	null,
+		"bed_target_c":	null,
+		"material":	null,
+		"klipper_helper_present":	false
 	}
 }

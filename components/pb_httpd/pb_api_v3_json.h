@@ -21,6 +21,17 @@
 
 #define PB_API_V3_VERSION 3
 
+// The printer, from the source (pb_api_v3_printer.h).
+typedef struct {
+    pb_v3_printer_state_t state;
+    pb_v3_printer_source_t source;
+    bool source_connected;
+    float chamber_target_c;       // NAN: the printer sends no chamber target
+    float bed_target_c;           // NAN: not connected, or no bed
+    char material[24];            // "": none
+    bool klipper_helper_present;
+} pb_v3_printer_t;
+
 // Inputs of GET /api/v3/state.
 typedef struct {
     const char *device_id;
@@ -28,6 +39,7 @@ typedef struct {
     const char *firmware;
     float max_target_c;           // pb_heater_get_max_target_c()
     pb_policy_snapshot_t snap;
+    pb_v3_printer_t printer;
 } pb_v3_state_in_t;
 
 // Inputs of GET /api/v3/info.

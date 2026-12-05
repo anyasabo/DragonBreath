@@ -47,5 +47,15 @@
 			"target_c":	50.0,
 			"hours":	4
 		}
+	},
+	"printer":	{
+		"state":	"idle",
+		"source":	"prusalink",
+		"source_connected":	true,
+		"chamber_target_available":	true,
+		"chamber_target_c":	0.0,
+		"bed_target_c":	0.0,
+		"material":	null,
+		"klipper_helper_present":	false
 	}
 }

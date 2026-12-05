@@ -19,6 +19,8 @@
 #include "fuzz_host.h"
 #include "pb_fan.h"
 #include "dc_wifi.h"
+#include "db_klipper_mqtt.h"
+#include "pb_ha.h"
 
 #include <assert.h>
 #include <strings.h>
@@ -260,6 +262,9 @@ uint8_t pb_fan_get_level(void) { return s_fan; }
 // ---- dragon-core fakes ----------------------------------------------------------------
 
 static dc_ctl_source_t s_source;
+// A knob bit selects a printer that prints with a chamber target. Else the
+// source is not configured or not connected.
+static bool s_printing;
 
 dc_ctl_source_t dc_source_get(void) { return s_source; }
 esp_err_t dc_source_set(dc_ctl_source_t src) { s_source = src; return ESP_OK; }
@@ -272,6 +277,7 @@ esp_err_t dc_bambu_get_status(dc_bambu_status_t *out)
     out->chamber_temp = NAN;
     out->chamber_temp_age_ms = UINT32_MAX;
     out->printing = true;
+    out->state = s_printing ? DC_BAMBU_SUBSCRIBED : DC_BAMBU_CONNECTING;
     snprintf(out->filament, sizeof out->filament, "PETG");
     return ESP_OK;
 }
@@ -279,6 +285,11 @@ esp_err_t dc_bambu_get_status(dc_bambu_status_t *out)
 esp_err_t dc_moonraker_get_status(dc_moonraker_status_t *out)
 {
     memset(out, 0, sizeof *out);
+    if (s_printing) {
+        out->state = DC_MK_SUBSCRIBED;
+        out->printer = DC_PRINTER_PRINTING;
+        out->printing = true;
+    }
     snprintf(out->material, sizeof out->material, "ABS");
     return ESP_OK;
 }
@@ -286,7 +297,29 @@ esp_err_t dc_moonraker_get_status(dc_moonraker_status_t *out)
 esp_err_t dc_prusa_get_status(dc_prusa_status_t *out)
 {
     memset(out, 0, sizeof *out);
+    out->bed_temp = out->chamber_temp = out->chamber_target = NAN;
+    if (s_printing) {
+        out->state = DC_PRUSA_ONLINE;
+        out->online = true;
+        out->bed_target = 100.0f;
+        out->chamber_target = 55.0f;
+        snprintf(out->printer_state, sizeof out->printer_state, "PRINTING");
+    }
     snprintf(out->material, sizeof out->material, "ASA");
+    return ESP_OK;
+}
+
+esp_err_t pb_ha_get_status(pb_ha_status_t *out)
+{
+    *out = (pb_ha_status_t){ .state = s_printing ? PB_HA_CONNECTED : PB_HA_DISABLED,
+                             .connected = s_printing };
+    return ESP_OK;
+}
+
+esp_err_t db_klipper_mqtt_get_status(db_km_status_t *out)
+{
+    *out = (db_km_status_t){ .conn = s_printing ? DB_KM_CONNECTED : DB_KM_DISCONNECTED,
+                             .connected = s_printing };
     return ESP_OK;
 }
 
@@ -449,6 +482,7 @@ static void device_reset(const fuzz_knobs_t *k)
     s_source = (dc_ctl_source_t)((k->device[0] >> 4) % DC_SRC_MAX);
     s_random = 0;
     s_ap_portal = k->device[1] & 0x80;
+    s_printing = k->device[1] & 0x40;
     zones_reset();
     memset(&s_fh, 0, sizeof s_fh);
     s_fh.stored = (pb_fh_stored_t)(k->device[1] & 0x03);

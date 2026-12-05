@@ -169,8 +169,10 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
 
 - **Change:** Add `printer` to the v3 state:
   - `state`: `printing`, `paused`, `idle`, `offline`, `not_configured` or `unknown`. Map it for each source of `dc_source.h`: PrusaLink, Klipper, Klipper MQTT, Bambu, Home Assistant and none. A source with no print state gives `unknown`.
-  - `chamber_target_available` (a boolean), `chamber_target_c`, `bed_target_c`, `material`, `source` and `source_connected`, in all modes.
+  - `printing` and `paused` use the rules of the AUTO inputs of the source ([app_main.c][db-app-env], `db_prusa_auto.c`). Thus the page and AUTO see the same print state. PrusaLink `BUSY` and `ATTENTION` can come during a print, so they give `unknown`.
+  - `chamber_target_available` (a boolean), `chamber_target_c`, `bed_target_c`, `material`, `source` and `source_connected`, in all modes. A source that is not connected gives `null` for each value.
   - `klipper_helper_present`.
+  - Done: the pure functions are in `pb_api_v3_printer.c`. The host stubs of `dc_moonraker.h` and `dc_bambu.h` have the status types of the pinned dragon-core.
 - **Acceptance:** A host test for each source maps each source state to one value.
 - **Test first:** PrusaLink `PRINTING` with mode Off. It expects `printing` and `chamber_target_available: true`.
 - **Depends on:** C2. **Size:** M.
@@ -705,6 +707,7 @@ Do not do these items of the web-quality and frontend-design skills:
 [db-portal-routes]: https://github.com/anyasabo/DragonBreath/blob/f304f500d2365f768e5cb4c76624611154b611c2/components/db_portal/db_portal.c#L957-L981
 [db-uri-max]: https://github.com/anyasabo/DragonBreath/blob/f304f500d2365f768e5cb4c76624611154b611c2/components/db_portal/db_portal.c#L993
 [db-auto-tick]: https://github.com/anyasabo/DragonBreath/blob/f304f500d2365f768e5cb4c76624611154b611c2/components/pb_policy/pb_policy.c#L1437-L1467
+[db-app-env]: https://github.com/anyasabo/DragonBreath/blob/f304f500d2365f768e5cb4c76624611154b611c2/main/app_main.c#L264-L380
 [db-restore]: https://github.com/anyasabo/DragonBreath/blob/f304f500d2365f768e5cb4c76624611154b611c2/components/pb_policy/pb_policy.c#L1426-L1431
 [db-bootmode]: https://github.com/anyasabo/DragonBreath/blob/f304f500d2365f768e5cb4c76624611154b611c2/components/pb_policy/pb_policy.c#L566-L580
 [db-fault-codes]: https://github.com/anyasabo/DragonBreath/blob/f304f500d2365f768e5cb4c76624611154b611c2/components/pb_heater/include/pb_heater.h#L24-L36

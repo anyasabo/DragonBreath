@@ -13,9 +13,27 @@ typedef struct {
 esp_err_t dc_moonraker_set_config(const dc_moonraker_config_t *cfg);
 esp_err_t dc_moonraker_get_config(dc_moonraker_config_t *out);
 
+typedef enum {
+    DC_MK_DISABLED,       // no config saved
+    DC_MK_DISCONNECTED,   // config present, not currently connected
+    DC_MK_CONNECTING,
+    DC_MK_CONNECTED,      // websocket up, subscribe in flight
+    DC_MK_SUBSCRIBED,     // receiving status updates
+} dc_moonraker_state_t;
+
+typedef enum {
+    DC_PRINTER_UNKNOWN = 0,
+    DC_PRINTER_IDLE,
+    DC_PRINTER_PREPARING,
+    DC_PRINTER_PRINTING,
+    DC_PRINTER_PAUSED,
+    DC_PRINTER_COMPLETE,
+    DC_PRINTER_ERROR,
+} dc_printer_state_t;
+
 typedef struct {
-    int state;
-    int printer;
+    dc_moonraker_state_t state;
+    dc_printer_state_t printer;
     bool printing;
     float bed_temp;
     float bed_target;

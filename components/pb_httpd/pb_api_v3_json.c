@@ -175,6 +175,20 @@ cJSON *pb_v3_state_json(const pb_v3_state_in_t *in)
     cJSON *dry = obj(&ok, params, "dry");
     temp(&ok, dry, "target_c", s->params.dry_target_c);
     num(&ok, dry, "hours", s->params.dry_hours);
+
+    const pb_v3_printer_t *pr = &in->printer;
+    cJSON *printer = obj(&ok, o, "printer");
+    str(&ok, printer, "state", pb_v3_printer_state_str(pr->state));
+    str(&ok, printer, "source", pb_v3_printer_source_str(pr->source));
+    boolean(&ok, printer, "source_connected", pr->source_connected);
+    boolean(&ok, printer, "chamber_target_available", isfinite(pr->chamber_target_c));
+    temp(&ok, printer, "chamber_target_c", pr->chamber_target_c);
+    temp(&ok, printer, "bed_target_c", pr->bed_target_c);
+    if (pr->material[0])
+        str(&ok, printer, "material", pr->material);
+    else
+        null(&ok, printer, "material");
+    boolean(&ok, printer, "klipper_helper_present", pr->klipper_helper_present);
     return done(ok, o);
 }
 

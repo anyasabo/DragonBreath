@@ -297,6 +297,38 @@ components:
         What gives the target now. `printer_chamber`: AUTO follows the chamber target of the printer. `filament_zone`: AUTO uses the zone of the printing filament (a printer that sends no chamber target). `bed_preheat`: AUTO heats to `params.auto.bed_preheat.target_c` while the printer heats its bed (a fallback when the printer sends no chamber target and no zone applies). `none`: no target.
       type: string
       enum: [none, manual, drying, filament_zone, printer_chamber, bed_preheat]
+    PrinterState:
+      description: |
+        The print state of the printer. `printing` and `paused`: a print runs (AUTO follows it). `idle`: no print. `offline`: the source is configured and not connected. `not_configured`: no source, or the source has no host. `unknown`: a source with no print state (Home Assistant, Klipper MQTT), or a state that DragonBreath does not know.
+      type: string
+      enum: [printing, paused, idle, offline, not_configured, unknown]
+    PrinterSource:
+      description: The source of the printer data (the setting of the setup page).
+      type: string
+      enum: [none, prusalink, klipper, klipper_mqtt, bambu, home_assistant]
+    Printer:
+      type: object
+      additionalProperties: false
+      required: [state, source, source_connected, chamber_target_available, chamber_target_c, bed_target_c, material, klipper_helper_present]
+      properties:
+        state: {$ref: '#/components/schemas/PrinterState'}
+        source: {$ref: '#/components/schemas/PrinterSource'}
+        source_connected: {type: boolean}
+        chamber_target_available:
+          type: boolean
+          description: The printer sends a chamber target. Then AUTO follows it during a print, and the bed preheat and the filament zones do not apply.
+        chamber_target_c:
+          $ref: '#/components/schemas/NullableCelsius'
+          description: The chamber target of the printer, also with no print. null if the printer sends none.
+        bed_target_c:
+          $ref: '#/components/schemas/NullableCelsius'
+          description: The bed target of the printer. null if the source is not connected or has no bed.
+        material:
+          type: [string, 'null']
+          description: The filament of the print, for example `PETG`. null if the printer sends none.
+        klipper_helper_present:
+          type: boolean
+          description: The Klipper `[dragonbreath]` helper is installed. Then AUTO does not heat.
     FanReason:
       description: Why the blower runs, in this order. `off`, the blower is off.
       type: string
@@ -357,7 +389,7 @@ components:
     State:
       type: object
       additionalProperties: false
-      required: [api_version, device_id, boot_id, firmware, revision, mode, target, run, heater, sensors, fan, params]
+      required: [api_version, device_id, boot_id, firmware, revision, mode, target, run, heater, sensors, fan, params, printer]
       properties:
         api_version: {const: 3}
         device_id: {type: string}
@@ -448,6 +480,7 @@ components:
               properties:
                 target_c: {$ref: '#/components/schemas/NullableCelsius'}
                 hours: {type: integer, minimum: 0}
+        printer: {$ref: '#/components/schemas/Printer'}
     V1Scanning:
       type: object
       required: [ok, scanning]

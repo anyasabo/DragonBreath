@@ -7,12 +7,15 @@
 // collects the inputs and calls the pure builders of pb_api_v3_json.c.
 // It does not change the v2 handlers of pb_httpd.c: both call the same policy.
 #include "pb_api_v3_json.h"
+#include "pb_api_v3_printer.h"
 #include "pb_api_v3_routes.h"   // generated
 #include "pb_httpd.h"
 #include "pb_httpd_internal.h"
 #include "pb_heater.h"
 #include "pb_policy.h"
 #include "dc_wifi.h"
+#include "db_klipper_mqtt.h"
+#include "pb_ha.h"
 
 #include "esp_app_desc.h"
 #include "esp_log.h"
@@ -63,6 +66,50 @@ static esp_err_t v3_send(httpd_req_t *req, cJSON *o)
     return r;
 }
 
+// The printer, from the source of the setup page. A getter that fails gives
+// "offline": the page never shows an old value as current.
+static void collect_printer(pb_v3_printer_t *out, bool klipper_helper_present)
+{
+    dc_ctl_source_t src = dc_source_get();
+    switch (src) {
+    case DC_SRC_PRUSA: {
+        dc_prusa_status_t ps;
+        if (dc_prusa_get_status(&ps) == ESP_OK) pb_v3_printer_from_prusa(&ps, out);
+        else pb_v3_printer_from_link(src, true, false, out);
+        break;
+    }
+    case DC_SRC_KLIPPER: {
+        dc_moonraker_status_t st;
+        if (dc_moonraker_get_status(&st) == ESP_OK) pb_v3_printer_from_moonraker(&st, out);
+        else pb_v3_printer_from_link(src, true, false, out);
+        break;
+    }
+    case DC_SRC_BAMBU: {
+        dc_bambu_status_t bs;
+        if (dc_bambu_get_status(&bs) == ESP_OK) pb_v3_printer_from_bambu(&bs, out);
+        else pb_v3_printer_from_link(src, true, false, out);
+        break;
+    }
+    case DC_SRC_HA: {
+        pb_ha_status_t hs;
+        bool ok = pb_ha_get_status(&hs) == ESP_OK;
+        pb_v3_printer_from_link(src, !ok || hs.state != PB_HA_DISABLED, ok && hs.connected, out);
+        break;
+    }
+    case DC_SRC_KLIPPER_MQTT: {
+        db_km_status_t ks;
+        bool ok = db_klipper_mqtt_get_status(&ks) == ESP_OK;
+        pb_v3_printer_from_link(src, !ok || ks.conn != DB_KM_DISABLED, ok && ks.connected, out);
+        break;
+    }
+    case DC_SRC_NONE:
+    default:
+        pb_v3_printer_from_link(DC_SRC_NONE, false, false, out);
+        break;
+    }
+    out->klipper_helper_present = klipper_helper_present;
+}
+
 esp_err_t pb_v3_get_state(httpd_req_t *req)
 {
     pb_v3_state_in_t in = {
@@ -72,6 +119,7 @@ esp_err_t pb_v3_get_state(httpd_req_t *req)
         .max_target_c = pb_heater_get_max_target_c(),
     };
     pb_policy_get_snapshot(&in.snap);
+    collect_printer(&in.printer, in.snap.klipper_helper_present);
     return v3_send(req, pb_v3_state_json(&in));
 }
 

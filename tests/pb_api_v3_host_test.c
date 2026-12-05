@@ -7,6 +7,7 @@
 // tests/run_api_v3_host_test.sh compares the dump with api/fixtures (the fixtures
 // of the UI) and checks each document against the schemas of api/openapi.yaml.
 #include "pb_api_v3_json.h"
+#include "pb_api_v3_printer.h"
 
 #include <errno.h>
 #include <math.h>
@@ -44,6 +45,12 @@ static pb_v3_state_in_t base_state(void)
         .dry_target_c = 50.0f, .dry_hours = 4, .filter_temp_c = 40.0f,
         .follow_min_c = 40, .follow_max_c = 70, .boot_mode = PB_BOOT_MODE_OFF,
     };
+    // A PrusaLink printer with a chamber target (the CORE One L), idle.
+    dc_prusa_status_t ps = {
+        .state = DC_PRUSA_ONLINE, .online = true, .bed_temp = 22.0f, .bed_target = 0.0f,
+        .chamber_temp = 24.0f, .chamber_target = 0.0f, .printer_state = "IDLE",
+    };
+    pb_v3_printer_from_prusa(&ps, &in.printer);
     return in;
 }
 
@@ -81,6 +88,14 @@ static void make_states(state_case_t *c, size_t *n)
     c[i].in.snap.follow_status = PB_FOLLOW_IN_RANGE;
     c[i].in.snap.follow_requested_c = 60.0f;
     c[i].in.snap.follow_applied_c = 60.0f;
+    {
+        dc_prusa_status_t ps = {
+            .state = DC_PRUSA_ONLINE, .online = true, .bed_temp = 100.0f, .bed_target = 100.0f,
+            .chamber_temp = 41.0f, .chamber_target = 60.0f, .printer_state = "PRINTING",
+            .material = "ASA",
+        };
+        pb_v3_printer_from_prusa(&ps, &c[i].in.printer);
+    }
     i++;
 
     c[i] = (state_case_t){ "manual", base_state() };
@@ -126,6 +141,7 @@ static void make_states(state_case_t *c, size_t *n)
     c[i].in.snap.source = DB_SOURCE_BOOT;
     c[i].in.snap.chamber_status = PB_NTC_OPEN;
     c[i].in.snap.chamber_c = NAN;
+    pb_v3_printer_from_link(DC_SRC_NONE, false, false, &c[i].in.printer);
     i++;
 
     *n = i;
@@ -295,6 +311,140 @@ static void check_infos(const info_case_t *c, size_t n)
     cJSON_Delete(o);
 }
 
+// ---- printer ------------------------------------------------------------------------------
+
+static const char *pstate(const pb_v3_printer_t *p) { return pb_v3_printer_state_str(p->state); }
+
+static void check_printer(void)
+{
+    pb_v3_printer_t p;
+
+    // The test of the roadmap (C3): PrusaLink PRINTING with mode Off.
+    pb_v3_state_in_t in = base_state();
+    dc_prusa_status_t ps = {
+        .state = DC_PRUSA_ONLINE, .online = true, .bed_temp = 90.0f, .bed_target = 100.0f,
+        .chamber_temp = 30.0f, .chamber_target = 55.0f, .printer_state = "PRINTING",
+        .material = "PETG",
+    };
+    pb_v3_printer_from_prusa(&ps, &in.printer);
+    cJSON *o = state_doc(&in);
+    CHECK(str_is(o, "mode", "off"));
+    CHECK(str_is(o, "printer.state", "printing"));
+    CHECK(cJSON_IsTrue(get(o, "printer.chamber_target_available")));
+    CHECK(num_is(o, "printer.chamber_target_c", 55.0));
+    CHECK(num_is(o, "printer.bed_target_c", 100.0));
+    CHECK(str_is(o, "printer.material", "PETG"));
+    CHECK(str_is(o, "printer.source", "prusalink"));
+    CHECK(cJSON_IsTrue(get(o, "printer.source_connected")));
+    cJSON_Delete(o);
+
+    // PrusaLink: each printer.state string, and each connection state.
+    static const struct { const char *in, *want; } prusa[] = {
+        { "PRINTING", "printing" }, { "PAUSED", "paused" }, { "IDLE", "idle" },
+        { "READY", "idle" }, { "FINISHED", "idle" }, { "STOPPED", "idle" },
+        { "ERROR", "idle" }, { "BUSY", "unknown" }, { "ATTENTION", "unknown" },
+        { "", "unknown" }, { "NEW_STATE", "unknown" },
+    };
+    for (size_t i = 0; i < sizeof prusa / sizeof prusa[0]; i++) {
+        dc_prusa_status_t s = { .state = DC_PRUSA_ONLINE, .online = true, .chamber_target = NAN };
+        snprintf(s.printer_state, sizeof s.printer_state, "%s", prusa[i].in);
+        pb_v3_printer_from_prusa(&s, &p);
+        CHECK(strcmp(pstate(&p), prusa[i].want) == 0);
+        CHECK(!isfinite(p.chamber_target_c));   // stock printer firmware: no target
+    }
+    static const struct { dc_prusa_state_t in; bool online; const char *want; } prusa_conn[] = {
+        { DC_PRUSA_DISABLED, false, "not_configured" }, { DC_PRUSA_CONNECTING, false, "offline" },
+        { DC_PRUSA_AUTH_FAILED, false, "offline" }, { DC_PRUSA_OFFLINE, false, "offline" },
+    };
+    for (size_t i = 0; i < sizeof prusa_conn / sizeof prusa_conn[0]; i++) {
+        // A stale status keeps no field: the source sends NAN and empty strings.
+        dc_prusa_status_t s = { .state = prusa_conn[i].in, .online = prusa_conn[i].online,
+                                .bed_temp = NAN, .chamber_temp = NAN, .chamber_target = NAN };
+        pb_v3_printer_from_prusa(&s, &p);
+        CHECK(strcmp(pstate(&p), prusa_conn[i].want) == 0);
+        CHECK(!p.source_connected);
+        CHECK(!isfinite(p.bed_target_c));
+        CHECK(!isfinite(p.chamber_target_c));
+    }
+
+    // Moonraker (Klipper).
+    static const struct { dc_printer_state_t in; bool printing; const char *want; } mk[] = {
+        { DC_PRINTER_UNKNOWN, false, "unknown" }, { DC_PRINTER_IDLE, false, "idle" },
+        { DC_PRINTER_PREPARING, false, "printing" }, { DC_PRINTER_PRINTING, true, "printing" },
+        { DC_PRINTER_PAUSED, false, "paused" }, { DC_PRINTER_COMPLETE, false, "idle" },
+        { DC_PRINTER_ERROR, false, "idle" },
+    };
+    for (size_t i = 0; i < sizeof mk / sizeof mk[0]; i++) {
+        dc_moonraker_status_t s = { .state = DC_MK_SUBSCRIBED, .printer = mk[i].in,
+                                    .printing = mk[i].printing, .bed_target = 60.0f };
+        pb_v3_printer_from_moonraker(&s, &p);
+        CHECK(strcmp(pstate(&p), mk[i].want) == 0);
+        CHECK(p.source == PB_V3_PRINTER_SOURCE_KLIPPER && p.source_connected);
+        CHECK(!isfinite(p.chamber_target_c));
+    }
+    static const struct { dc_moonraker_state_t in; const char *want; } mk_conn[] = {
+        { DC_MK_DISABLED, "not_configured" }, { DC_MK_DISCONNECTED, "offline" },
+        { DC_MK_CONNECTING, "offline" }, { DC_MK_CONNECTED, "offline" },
+    };
+    for (size_t i = 0; i < sizeof mk_conn / sizeof mk_conn[0]; i++) {
+        dc_moonraker_status_t s = { .state = mk_conn[i].in, .printer = DC_PRINTER_PRINTING,
+                                    .printing = true };
+        pb_v3_printer_from_moonraker(&s, &p);
+        CHECK(strcmp(pstate(&p), mk_conn[i].want) == 0);
+        CHECK(!p.source_connected);
+    }
+
+    // Bambu.
+    static const struct { dc_bambu_print_state_t in; bool printing; const char *want; } bb[] = {
+        { DC_BAMBU_PRINT_UNKNOWN, false, "unknown" }, { DC_BAMBU_PRINT_IDLE, false, "idle" },
+        { DC_BAMBU_PRINT_DOWNLOADING, false, "idle" }, { DC_BAMBU_PRINT_PREPARING, true, "printing" },
+        { DC_BAMBU_PRINT_PRINTING, true, "printing" }, { DC_BAMBU_PRINT_PAUSED, true, "paused" },
+        { DC_BAMBU_PRINT_COMPLETE, false, "idle" }, { DC_BAMBU_PRINT_ERROR, false, "idle" },
+    };
+    for (size_t i = 0; i < sizeof bb / sizeof bb[0]; i++) {
+        dc_bambu_status_t s = { .state = DC_BAMBU_SUBSCRIBED, .connected = true,
+                                .print_state = bb[i].in, .printing = bb[i].printing,
+                                .bed_target = 55.0f, .filament = "PLA" };
+        pb_v3_printer_from_bambu(&s, &p);
+        CHECK(strcmp(pstate(&p), bb[i].want) == 0);
+        CHECK(p.source == PB_V3_PRINTER_SOURCE_BAMBU && p.source_connected);
+        CHECK(strcmp(p.material, "PLA") == 0);
+    }
+    static const struct { dc_bambu_state_t in; const char *want; } bb_conn[] = {
+        { DC_BAMBU_DISABLED, "not_configured" }, { DC_BAMBU_DISCONNECTED, "offline" },
+        { DC_BAMBU_CONNECTING, "offline" }, { DC_BAMBU_CONNECTED, "offline" },
+    };
+    for (size_t i = 0; i < sizeof bb_conn / sizeof bb_conn[0]; i++) {
+        dc_bambu_status_t s = { .state = bb_conn[i].in, .printing = true,
+                                .print_state = DC_BAMBU_PRINT_PRINTING, .filament = "PLA" };
+        pb_v3_printer_from_bambu(&s, &p);
+        CHECK(strcmp(pstate(&p), bb_conn[i].want) == 0);
+        CHECK(!p.source_connected && p.material[0] == '\0');
+    }
+
+    // Home Assistant, Klipper MQTT and none: no print state.
+    static const struct { dc_ctl_source_t src; bool configured, connected; const char *want, *source; } link[] = {
+        { DC_SRC_HA, true, true, "unknown", "home_assistant" },
+        { DC_SRC_HA, true, false, "offline", "home_assistant" },
+        { DC_SRC_HA, false, false, "not_configured", "home_assistant" },
+        { DC_SRC_KLIPPER_MQTT, true, true, "unknown", "klipper_mqtt" },
+        { DC_SRC_KLIPPER_MQTT, true, false, "offline", "klipper_mqtt" },
+        { DC_SRC_KLIPPER_MQTT, false, false, "not_configured", "klipper_mqtt" },
+        { DC_SRC_NONE, false, false, "not_configured", "none" },
+    };
+    for (size_t i = 0; i < sizeof link / sizeof link[0]; i++) {
+        pb_v3_printer_from_link(link[i].src, link[i].configured, link[i].connected, &p);
+        CHECK(strcmp(pstate(&p), link[i].want) == 0);
+        CHECK(strcmp(pb_v3_printer_source_str(p.source), link[i].source) == 0);
+        CHECK(p.source_connected == link[i].connected);
+        CHECK(!isfinite(p.chamber_target_c) && !isfinite(p.bed_target_c));
+    }
+
+    // Each source setting has a code.
+    for (int src = 0; src < DC_SRC_MAX; src++)
+        CHECK(pb_v3_printer_source_str(pb_v3_printer_source_of((dc_ctl_source_t)src)) != NULL);
+}
+
 // ---- low memory ------------------------------------------------------------------------
 // Fail the Nth allocation of cJSON, for each N. A builder must then give NULL or
 // the full document: never a document with a missing field.
@@ -367,6 +517,7 @@ int main(int argc, char **argv)
     make_infos(infos, &ni);
     check_states(states, ns);
     check_infos(infos, ni);
+    check_printer();
     check_low_memory(&states[2].in, &infos[0].in);
 
     if (argc == 3 && strcmp(argv[1], "--dump") == 0) {

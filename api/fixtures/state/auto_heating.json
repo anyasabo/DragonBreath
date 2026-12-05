@@ -47,5 +47,15 @@
 			"target_c":	50.0,
 			"hours":	4
 		}
+	},
+	"printer":	{
+		"state":	"printing",
+		"source":	"prusalink",
+		"source_connected":	true,
+		"chamber_target_available":	true,
+		"chamber_target_c":	60.0,
+		"bed_target_c":	100.0,
+		"material":	"ASA",
+		"klipper_helper_present":	false
 	}
 }

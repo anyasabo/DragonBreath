@@ -1,0 +1,128 @@
+// SPDX-License-Identifier: MIT
+// pb_api_v3_printer — the "printer" object of the v3 state. See the header.
+//
+// "printing" and "paused" use the same rules as the AUTO inputs of each source
+// (main/app_main.c, main/db_prusa_auto.c): the page shows a print exactly when
+// AUTO sees one.
+#include "pb_api_v3_printer.h"
+
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+
+pb_v3_printer_source_t pb_v3_printer_source_of(dc_ctl_source_t source)
+{
+    switch (source) {
+    case DC_SRC_KLIPPER:      return PB_V3_PRINTER_SOURCE_KLIPPER;
+    case DC_SRC_BAMBU:        return PB_V3_PRINTER_SOURCE_BAMBU;
+    case DC_SRC_HA:           return PB_V3_PRINTER_SOURCE_HOME_ASSISTANT;
+    case DC_SRC_KLIPPER_MQTT: return PB_V3_PRINTER_SOURCE_KLIPPER_MQTT;
+    case DC_SRC_PRUSA:        return PB_V3_PRINTER_SOURCE_PRUSALINK;
+    case DC_SRC_NONE:
+    default:                  return PB_V3_PRINTER_SOURCE_NONE;
+    }
+}
+
+// A printer that is not connected: no value is current.
+static void reset(pb_v3_printer_t *out, dc_ctl_source_t source, pb_v3_printer_state_t state)
+{
+    *out = (pb_v3_printer_t){
+        .state = state,
+        .source = pb_v3_printer_source_of(source),
+        .chamber_target_c = NAN,
+        .bed_target_c = NAN,
+    };
+}
+
+static float finite_or_nan(float v) { return isfinite(v) ? v : NAN; }
+
+// The values of printer.state of PrusaLink (Prusa-Firmware-Buddy). BUSY and
+// ATTENTION can come during a print, so they give "unknown", not "idle".
+static pb_v3_printer_state_t prusa_state(const char *s)
+{
+    if (!strcmp(s, "PRINTING")) return PB_V3_PRINTER_STATE_PRINTING;
+    if (!strcmp(s, "PAUSED")) return PB_V3_PRINTER_STATE_PAUSED;
+    static const char *const idle[] = { "IDLE", "READY", "FINISHED", "STOPPED", "ERROR" };
+    for (size_t i = 0; i < sizeof idle / sizeof idle[0]; i++)
+        if (!strcmp(s, idle[i])) return PB_V3_PRINTER_STATE_IDLE;
+    return PB_V3_PRINTER_STATE_UNKNOWN;
+}
+
+void pb_v3_printer_from_prusa(const dc_prusa_status_t *ps, pb_v3_printer_t *out)
+{
+    if (ps->state == DC_PRUSA_DISABLED) {
+        reset(out, DC_SRC_PRUSA, PB_V3_PRINTER_STATE_NOT_CONFIGURED);
+        return;
+    }
+    // online is false also for a stale ONLINE status (dc_prusa.h).
+    if (!ps->online) {
+        reset(out, DC_SRC_PRUSA, PB_V3_PRINTER_STATE_OFFLINE);
+        return;
+    }
+    reset(out, DC_SRC_PRUSA, prusa_state(ps->printer_state));
+    out->source_connected = true;
+    out->chamber_target_c = finite_or_nan(ps->chamber_target);
+    out->bed_target_c = finite_or_nan(ps->bed_target);
+    snprintf(out->material, sizeof out->material, "%s", ps->material);
+}
+
+void pb_v3_printer_from_moonraker(const dc_moonraker_status_t *st, pb_v3_printer_t *out)
+{
+    if (st->state == DC_MK_DISABLED) {
+        reset(out, DC_SRC_KLIPPER, PB_V3_PRINTER_STATE_NOT_CONFIGURED);
+        return;
+    }
+    if (st->state != DC_MK_SUBSCRIBED) {
+        reset(out, DC_SRC_KLIPPER, PB_V3_PRINTER_STATE_OFFLINE);
+        return;
+    }
+    pb_v3_printer_state_t state;
+    if (st->printer == DC_PRINTER_PAUSED)
+        state = PB_V3_PRINTER_STATE_PAUSED;
+    else if (st->printing || st->printer == DC_PRINTER_PRINTING || st->printer == DC_PRINTER_PREPARING)
+        state = PB_V3_PRINTER_STATE_PRINTING;
+    else if (st->printer == DC_PRINTER_UNKNOWN)
+        state = PB_V3_PRINTER_STATE_UNKNOWN;
+    else
+        state = PB_V3_PRINTER_STATE_IDLE;
+    reset(out, DC_SRC_KLIPPER, state);
+    out->source_connected = true;
+    out->bed_target_c = finite_or_nan(st->bed_target);
+    snprintf(out->material, sizeof out->material, "%s", st->material);
+}
+
+void pb_v3_printer_from_bambu(const dc_bambu_status_t *bs, pb_v3_printer_t *out)
+{
+    if (bs->state == DC_BAMBU_DISABLED) {
+        reset(out, DC_SRC_BAMBU, PB_V3_PRINTER_STATE_NOT_CONFIGURED);
+        return;
+    }
+    if (bs->state != DC_BAMBU_SUBSCRIBED) {
+        reset(out, DC_SRC_BAMBU, PB_V3_PRINTER_STATE_OFFLINE);
+        return;
+    }
+    // bs->printing is true for PREPARE, RUNNING and PAUSE (dc_bambu.h).
+    pb_v3_printer_state_t state;
+    if (bs->print_state == DC_BAMBU_PRINT_PAUSED)
+        state = PB_V3_PRINTER_STATE_PAUSED;
+    else if (bs->printing)
+        state = PB_V3_PRINTER_STATE_PRINTING;
+    else if (bs->print_state == DC_BAMBU_PRINT_UNKNOWN)
+        state = PB_V3_PRINTER_STATE_UNKNOWN;
+    else
+        state = PB_V3_PRINTER_STATE_IDLE;
+    reset(out, DC_SRC_BAMBU, state);
+    out->source_connected = true;
+    out->bed_target_c = finite_or_nan(bs->bed_target);
+    snprintf(out->material, sizeof out->material, "%s", bs->filament);
+}
+
+void pb_v3_printer_from_link(dc_ctl_source_t source, bool configured, bool connected,
+                             pb_v3_printer_t *out)
+{
+    pb_v3_printer_state_t state = !configured ? PB_V3_PRINTER_STATE_NOT_CONFIGURED
+                                : !connected  ? PB_V3_PRINTER_STATE_OFFLINE
+                                : PB_V3_PRINTER_STATE_UNKNOWN;
+    reset(out, source, state);
+    out->source_connected = configured && connected;
+}

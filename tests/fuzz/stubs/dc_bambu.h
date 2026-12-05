@@ -38,8 +38,27 @@ int dc_bambu_zone_get_all(dc_bambu_zone_t *out, int max);
 esp_err_t dc_bambu_zone_set(const char *name, uint8_t target_c);
 esp_err_t dc_bambu_zone_remove(const char *name);
 
+typedef enum {
+    DC_BAMBU_DISABLED,
+    DC_BAMBU_DISCONNECTED,
+    DC_BAMBU_CONNECTING,
+    DC_BAMBU_CONNECTED,
+    DC_BAMBU_SUBSCRIBED,
+} dc_bambu_state_t;
+
+typedef enum {
+    DC_BAMBU_PRINT_UNKNOWN,
+    DC_BAMBU_PRINT_IDLE,
+    DC_BAMBU_PRINT_DOWNLOADING,
+    DC_BAMBU_PRINT_PREPARING,
+    DC_BAMBU_PRINT_PRINTING,
+    DC_BAMBU_PRINT_PAUSED,
+    DC_BAMBU_PRINT_COMPLETE,
+    DC_BAMBU_PRINT_ERROR,
+} dc_bambu_print_state_t;
+
 typedef struct {
-    int state;
+    dc_bambu_state_t state;
     bool connected;
     float bed_temp;
     float bed_target;
@@ -49,6 +68,6 @@ typedef struct {
     bool printing;
     bool error;
     float progress;
-    int print_state;
+    dc_bambu_print_state_t print_state;
 } dc_bambu_status_t;
 esp_err_t dc_bambu_get_status(dc_bambu_status_t *out);

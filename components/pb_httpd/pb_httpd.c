@@ -435,6 +435,7 @@ static cJSON *state_json(const pb_policy_snapshot_t *s)
             "crossed. If the PTC sensor is loose or not on the element, repair it instead.");
     else
         cJSON_AddNullToObject(first_heat, "advice");
+    cJSON_AddStringToObject(pj, "boot_mode", pb_policy_boot_mode_str(s->params.boot_mode));
 
     cJSON *safety = cJSON_AddObjectToObject(o, "safety");
     cJSON_AddBoolToObject(safety, "fault_latched", s->fault_latched);
@@ -978,6 +979,7 @@ static esp_err_t settings_send(httpd_req_t *req)
         "\"filter_auto\":%s,"
         "\"follow_min\":%u,\"follow_max\":%u,\"follow_above\":\"%s\",\"follow_lowest\":%u,"
         "\"leds_enabled\":%s,"
+        "\"boot_mode\":\"%s\","
         "\"swap_thermistors\":%s,\"swap_thermistors_active\":%s,"
         "\"first_heat_stored\":\"%s\",\"first_heat_stock_hint\":\"%s\"}",
         (double)pb_heater_get_max_target_c(),
@@ -1001,6 +1003,7 @@ static esp_err_t settings_send(httpd_req_t *req)
         pp.follow_ignore_above ? "ignore" : "clamp",
         (unsigned)PB_POLICY_FOLLOW_LOWEST_C,
         pb_leds_get_enabled() ? "true" : "false",
+        pb_policy_boot_mode_str(pp.boot_mode),
         pb_ntc_get_swap_thermistors() ? "true" : "false",
         pb_ntc_get_swap_thermistors_active() ? "true" : "false",
         pb_heater_first_heat_stored_str(fh.stored),
@@ -1020,7 +1023,7 @@ static esp_err_t settings_get(httpd_req_t *req)
     return settings_send(req);
 }
 
-// POST /settings?max=<C>&comms_ms=<ms>&cool_release=<C>&fb_cut=<C>&leds_enabled=<0|1>&swap_thermistors=<0|1>
+// POST /settings?max=<C>&comms_ms=<ms>&cool_release=<C>&fb_cut=<C>&leds_enabled=<0|1>&boot_mode=<off|auto|last>&swap_thermistors=<0|1>
 //      &first_heat_rerun=1&first_heat_apply_swap=1 —
 // update any subset. Auth-gated. Each field is optional; the safety values are
 // clamped to the safe envelope by pb_heater's setters (the ceiling can never
@@ -1031,8 +1034,15 @@ static esp_err_t settings_post(httpd_req_t *req)
 {
     if (pb_httpd_auth_reject(req)) return ESP_FAIL;
 
-    char q[128];
-    if (httpd_req_get_url_query_str(req, q, sizeof q) != ESP_OK) {
+    // The query of all fields is about 250 bytes. A longer query is an error,
+    // not a silent cut: a cut can drop the last field or leave a half value.
+    char q[384];
+    esp_err_t qe = httpd_req_get_url_query_str(req, q, sizeof q);
+    if (qe == ESP_ERR_HTTPD_RESULT_TRUNC) {
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "settings query too long");
+        return ESP_FAIL;
+    }
+    if (qe != ESP_OK) {
         // Fall back to a query-style body ("max=60&comms_ms=30000"). Read all of
         // it: a part of the body can end in a part of a value ("max=6").
         size_t len = req->content_len;
@@ -1063,10 +1073,11 @@ static esp_err_t settings_post(httpd_req_t *req)
         if (ferr) { httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, ferr); return ESP_FAIL; }
     }
     if (!s.has_max && !s.has_comms_ms && !s.has_cool_release && !s.has_fb_cut
-            && !s.has_filter_temp && !s.has_filter_auto && !s.has_leds_enabled && !s.has_swap
+            && !s.has_filter_temp && !s.has_filter_auto && !s.has_leds_enabled
+            && !s.has_boot_mode && !s.has_swap
             && !s.has_first_heat_rerun && !s.has_first_heat_apply_swap
             && !follow.given) {
-        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "no known settings (max, comms_ms, cool_release, fb_cut, filter_temp, filter_auto, follow_min, follow_max, follow_above, leds_enabled, swap_thermistors, first_heat_rerun, first_heat_apply_swap)");
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "no known settings (max, comms_ms, cool_release, fb_cut, filter_temp, filter_auto, follow_min, follow_max, follow_above, leds_enabled, boot_mode, swap_thermistors, first_heat_rerun, first_heat_apply_swap)");
         return ESP_FAIL;
     }
     // first_heat_apply_swap needs a stored "wrong_roles" result. Check it before
@@ -1106,6 +1117,9 @@ static esp_err_t settings_post(httpd_req_t *req)
     if (s.has_leds_enabled && pb_leds_set_enabled(s.leds_enabled) != ESP_OK)   // persists; may fail
         return api_error(req, "500 Internal Server Error", "persist_failed",
                          "could not save LED setting", NULL);
+    // What the device does after a reboot (see pb_boot_mode_t). The params
+    // worker persists it.
+    if (s.has_boot_mode) (void)pb_policy_set_boot_mode(s.boot_mode);
     if (s.has_swap && pb_ntc_set_swap_thermistors(s.swap) != ESP_OK)
         return api_error(req, "500 Internal Server Error", "persist_failed",
                          "could not save thermistor mapping", NULL);

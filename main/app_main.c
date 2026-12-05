@@ -540,7 +540,12 @@ void app_main(void)
     pb_ntc_load_calibration();               // persisted per-channel offsets (clamped ±5 °C on load)
     pb_heater_load_first_heat();             // stored first-heat result (needs the mapping + offsets)
     pb_leds_load_config();                   // persisted status-LED master enable (default ON)
-    pb_policy_load_params();                 // remembered mode params (never a mode/target — boot stays OFF)
+    pb_policy_load_params();                 // remembered mode params (never a target, deadline or lease)
+    // The boot mode (Settings: off | auto | last) can arm AUTO "waiting" from the
+    // remembered params. It runs after pb_heater_load_fault(), so a restored fault
+    // latch blocks it, and before the control task, so the first tick sees it.
+    // An inhibit comes later (control_task); its first tick then forces OFF.
+    pb_policy_apply_boot_mode();
     s_src = dc_source_get();                 // persisted, stable until restart
     pb_policy_set_control_source(s_src);
 

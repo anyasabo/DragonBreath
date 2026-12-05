@@ -239,8 +239,11 @@ way leaves flash latched (at worst with a generic cause, which the next control
 tick writes again).
 
 This is deliberately separate from heat resume: the persisted latch is the **only**
-fault state that survives a reboot. The active mode, target, deadline, and lease
-are never persisted — the device always boots OFF. The permanent inhibit
+fault state that survives a reboot. The active target, deadline, and lease are
+never persisted, and the device boots OFF. The one exception is the opt-in boot
+mode (`boot_mode` in `/settings`, default `off`): `auto`, or `last` when AUTO was
+armed at the power loss, arms AUTO "waiting" after the fault latch is loaded. A
+restored latch blocks it. A Manual or Dry run never comes back. The permanent inhibit
 (`pb_heater_inhibit`) is likewise **not** persisted, so a power cycle lifts it (a
 transient init failure must not brick the device across reboots).
 

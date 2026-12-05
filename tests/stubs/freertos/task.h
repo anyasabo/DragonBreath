@@ -20,7 +20,13 @@ static inline int xTaskCreate(TaskFunction_t fn, const char *name,
     return pdPASS;
 }
 
-static inline void xTaskNotifyGive(TaskHandle_t task) { (void)task; }
+// A test can count notifications by defining this hook (weak, so the other
+// host tests that include this stub need no definition).
+extern void stub_task_notify_hook(TaskHandle_t task) __attribute__((weak));
+static inline void xTaskNotifyGive(TaskHandle_t task)
+{
+    if (stub_task_notify_hook) stub_task_notify_hook(task);
+}
 
 static inline uint32_t ulTaskNotifyTake(int clear, uint32_t wait)
 {

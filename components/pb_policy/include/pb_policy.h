@@ -59,9 +59,20 @@ typedef struct {
 // Remembered mode parameters: the values a mode is re-armed with when the
 // caller does not supply its own (front-panel buttons) and the values the UI
 // pre-fills from.  These are the ONLY policy state that survives a reboot --
-// never a mode, target, deadline, heating flag, or lease.  See
+// never a target, deadline, heating flag, or lease.  The one mode memory is
+// auto_armed, and only pb_policy_apply_boot_mode() reads it.  See
 // pb_policy_load_params(). Target parameters are clamped to the heater's live
 // runtime-configured maximum when loaded.
+// What the device does after a reboot, like the power-on behavior of a smart
+// plug (Hue, Tapo, Zigbee StartUpOnOff). Only AUTO can come back: a Manual or
+// Dry run has a time limit that a person started, so it never restarts with
+// nobody present. A latched fault or an inhibit always blocks the arm.
+typedef enum {
+    PB_BOOT_MODE_OFF = 0,    // always boot OFF (default)
+    PB_BOOT_MODE_AUTO = 1,   // always arm AUTO at boot
+    PB_BOOT_MODE_LAST = 2,   // arm AUTO only if AUTO was armed at the power loss
+} pb_boot_mode_t;
+
 typedef struct {
     float manual_target_c;        // last accepted POWER_ON target
     float auto_target_c;          // last accepted AUTO target
@@ -71,6 +82,10 @@ typedef struct {
     float filter_temp_c;          // AUTO fan-only band: blower runs alone at bed>=this
     bool filter_auto_enable;      // enable the AUTO fan-only (filtration) band
     bool auto_follow_bed;         // preheat from printer bed setpoint before filament is reported
+    pb_boot_mode_t boot_mode;     // what the device does after a reboot
+    bool auto_armed;              // AUTO was armed (or is the resume mode of a
+                                  // Manual override) at the last mode change;
+                                  // read by PB_BOOT_MODE_LAST
 } pb_policy_params_t;
 
 typedef struct {
@@ -126,11 +141,25 @@ void pb_policy_set_control_source(dc_ctl_source_t source);
 // Load the remembered mode parameters from NVS (namespace app_nvs) and start the
 // persistence worker.  MUST be called AFTER nvs_init() -- pb_policy_init() only
 // installs conservative defaults, since NVS is not up that early.  Values are
-// clamped on read, and loading NEVER changes the mode or arms a target: the
-// device still boots OFF.
+// clamped on read, and loading NEVER changes the mode or arms a target. Only
+// pb_policy_apply_boot_mode() can arm AUTO after the load.
 void pb_policy_load_params(void);
 
 void pb_policy_get_params(pb_policy_params_t *out);
+
+// Apply the persisted boot mode once, after pb_policy_load_params() and
+// pb_heater_load_fault(), and before the control task starts. It arms AUTO from
+// the remembered AUTO parameters (waiting, no heat until AUTO engages) when the
+// boot mode asks for it and no fault is latched and the heater is not
+// inhibited. Else the device stays OFF.
+void pb_policy_apply_boot_mode(void);
+
+// Persist the boot mode. Returns PB_POLICY_INVALID for an unknown value.
+pb_policy_result_t pb_policy_set_boot_mode(pb_boot_mode_t mode);
+pb_boot_mode_t pb_policy_get_boot_mode(void);
+// Wire names "off", "auto", "last". parse returns false for any other text.
+const char *pb_policy_boot_mode_str(pb_boot_mode_t mode);
+bool pb_policy_boot_mode_parse(const char *s, pb_boot_mode_t *out);
 
 // Write any pending parameter change to NVS.  Returns true if a commit was
 // attempted.  The persistence worker calls this in a loop; it is exposed so the

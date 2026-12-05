@@ -7,6 +7,17 @@ below into the GitHub Release notes.
 
 ## [Unreleased]
 
+### Added
+- **Boot mode setting: what the heater does after a reboot or power loss.**
+  `off` (default, the old behaviour) stays OFF. `auto` always arms AUTO.
+  `last` arms AUTO only if AUTO was armed at the power loss, like the
+  "power-on behavior" of a smart plug. AUTO comes back armed and waiting,
+  with the remembered AUTO parameters, and heats only when AUTO engages.
+  Manual and Dry runs never restart, and no lease or deadline is restored.
+  A latched fault or an inhibit blocks the arm. Set it with
+  `POST /settings?boot_mode=off|auto|last`. `GET /settings` and
+  `params.boot_mode` in the state document report it.
+
 ## [1.1.19] - 2026-09-23
 
 ### Added

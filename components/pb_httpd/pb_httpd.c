@@ -256,6 +256,7 @@ static cJSON *state_json(const pb_policy_snapshot_t *s)
     add_num1(pj, "filter_temp_c", s->params.filter_temp_c);
     cJSON_AddBoolToObject(pj, "filter_auto_enable", s->params.filter_auto_enable);
     cJSON_AddBoolToObject(pj, "auto_follow_bed", s->params.auto_follow_bed);
+    cJSON_AddStringToObject(pj, "boot_mode", pb_policy_boot_mode_str(s->params.boot_mode));
 
     cJSON *safety = cJSON_AddObjectToObject(o, "safety");
     cJSON_AddBoolToObject(safety, "fault_latched", s->fault_latched);
@@ -751,6 +752,7 @@ static esp_err_t settings_send(httpd_req_t *req)
         "\"filter_temp\":%.1f,\"filter_temp_min\":%.1f,\"filter_temp_max\":%.1f,"
         "\"filter_auto\":%s,"
         "\"leds_enabled\":%s,"
+        "\"boot_mode\":\"%s\","
         "\"swap_thermistors\":%s,\"swap_thermistors_active\":%s}",
         (double)pb_heater_get_max_target_c(),
         (double)PB_HEATER_MIN_TARGET_C,
@@ -770,6 +772,7 @@ static esp_err_t settings_send(httpd_req_t *req)
         (double)PB_POLICY_FILTER_TEMP_MAX_C,
         pb_policy_get_filter_auto_enable() ? "true" : "false",
         pb_leds_get_enabled() ? "true" : "false",
+        pb_policy_boot_mode_str(pb_policy_get_boot_mode()),
         pb_ntc_get_swap_thermistors() ? "true" : "false",
         pb_ntc_get_swap_thermistors_active() ? "true" : "false");
     httpd_resp_set_type(req, "application/json");
@@ -810,7 +813,7 @@ static bool parse_u32(const char *s, uint32_t *out)
     return true;
 }
 
-// POST /settings?max=<C>&comms_ms=<ms>&cool_release=<C>&fb_cut=<C>&leds_enabled=<0|1>&swap_thermistors=<0|1> —
+// POST /settings?max=<C>&comms_ms=<ms>&cool_release=<C>&fb_cut=<C>&leds_enabled=<0|1>&boot_mode=<off|auto|last>&swap_thermistors=<0|1> —
 // update any subset. Auth-gated. Each field is optional; the safety values are
 // clamped to the safe envelope by pb_heater's setters (the ceiling can never
 // exceed 70 C; the comms deadman stays within [10s, 5min]; cool_release within
@@ -882,6 +885,16 @@ static esp_err_t settings_post(httpd_req_t *req)
                              "could not save LED setting", NULL);
         applied = true;
     }
+    // What the device does after a reboot: off | auto | last (see pb_boot_mode_t).
+    if (httpd_query_key_value(q, "boot_mode", v, sizeof v) == ESP_OK) {
+        pb_boot_mode_t bm;
+        if (!pb_policy_boot_mode_parse(v, &bm)) {
+            httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "bad boot_mode (off, auto, last)");
+            return ESP_FAIL;
+        }
+        (void)pb_policy_set_boot_mode(bm);   // persisted by the params worker
+        applied = true;
+    }
     if (httpd_query_key_value(q, "swap_thermistors", v, sizeof v) == ESP_OK) {
         uint32_t swap;
         if (!parse_u32(v, &swap) || swap > 1) {
@@ -894,7 +907,7 @@ static esp_err_t settings_post(httpd_req_t *req)
         applied = true;
     }
     if (!applied) {
-        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "no known settings (max, comms_ms, cool_release, fb_cut, filter_temp, filter_auto, leds_enabled, swap_thermistors)");
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "no known settings (max, comms_ms, cool_release, fb_cut, filter_temp, filter_auto, leds_enabled, boot_mode, swap_thermistors)");
         return ESP_FAIL;
     }
     return settings_send(req);   // echo the clamped result

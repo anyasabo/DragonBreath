@@ -126,8 +126,11 @@ static bool request_session(httpd_req_t *req, uint8_t id[PB_AUTH_SESSION_ID_LEN]
 {
     char c[256];
     size_t clen = httpd_req_get_hdr_value_len(req, "Cookie");
-    if (clen == 0 || clen >= sizeof c
-            || httpd_req_get_hdr_value_str(req, "Cookie", c, sizeof c) != ESP_OK
+    if (clen >= sizeof c) {
+        ESP_LOGW(TAG, "auth: a Cookie header of %u bytes is too long: no session", (unsigned)clen);
+        return false;
+    }
+    if (clen == 0 || httpd_req_get_hdr_value_str(req, "Cookie", c, sizeof c) != ESP_OK
             || !pb_auth_cookie_session(c, id))
         return false;
     taskENTER_CRITICAL(&s_session_mux);
@@ -239,27 +242,31 @@ static void read_auth_load(void)
     nvs_close(h);
 }
 
-pb_auth_result_t pb_httpd_login(const char *token, char cookie[PB_AUTH_SESSION_ID_LEN * 2 + 1])
+pb_auth_result_t pb_httpd_login(httpd_req_t *req, const char *token,
+                                char cookie[PB_AUTH_SESSION_ID_LEN * 2 + 1])
 {
     char tok[PB_AUTH_TOKEN_MAX + 1] = {0};
     pb_httpd_ctl_token(tok, sizeof tok);
-    if (!tok[0]) return PB_AUTH_TOKEN_REQUIRED;
+    bool locked = false;
 #ifdef CONFIG_DB_AUTH_LOCKOUT
     uint32_t now_ms = (uint32_t)(esp_timer_get_time() / 1000);
     taskENTER_CRITICAL(&s_lockout_mux);
-    bool locked = pb_auth_lockout_active(&s_lockout, &s_lockout_cfg, now_ms);
+    locked = pb_auth_lockout_active(&s_lockout, &s_lockout_cfg, now_ms);
     taskEXIT_CRITICAL(&s_lockout_mux);
-    if (locked) return PB_AUTH_LOCKED;
 #endif
-    size_t n = token ? strlen(token) : 0;
-    if (!pb_auth_token_equal(token ? token : "", n, tok, strlen(tok))) {
+    const char *t = token ? token : "";
+    pb_auth_result_t r = pb_auth_login_decide(
+        httpd_req_get_hdr_value_len(req, PB_AUTH_HEADER) > 0, tok[0] != '\0', locked,
+        pb_auth_token_equal(t, strlen(t), tok, strlen(tok)));
+    if (r == PB_AUTH_MISMATCH) {
 #ifdef CONFIG_DB_AUTH_LOCKOUT
         taskENTER_CRITICAL(&s_lockout_mux);
         (void)pb_auth_lockout_fail(&s_lockout, &s_lockout_cfg, now_ms);
         taskEXIT_CRITICAL(&s_lockout_mux);
 #endif
-        return PB_AUTH_MISMATCH;
+        ESP_LOGW(TAG, "auth: login with a wrong token");
     }
+    if (r != PB_AUTH_OK) return r;
     uint8_t id[PB_AUTH_SESSION_ID_LEN];
     for (size_t i = 0; i < sizeof id; i += 4) {
         uint32_t r = esp_random();   // the hardware RNG: Wi-Fi is on
@@ -654,7 +661,8 @@ static bool read_reject(httpd_req_t *req)
     pb_auth_result_t r = auth_check_kind(req, true);
     if (r == PB_AUTH_OK) return false;
     bool v3 = strncmp(req->uri, "/api/v3/", 8) == 0;
-    const char *code = r == PB_AUTH_LOCKED ? "auth_locked" : "auth_failed";
+    const char *code = pb_v3_error_code_str(r == PB_AUTH_LOCKED ? PB_V3_ERROR_CODE_AUTH_LOCKED
+                                                                 : PB_V3_ERROR_CODE_AUTH_FAILED);
     char body[160];
     if (v3) snprintf(body, sizeof body, "{\"error\":\"%s\"}", code);
     else snprintf(body, sizeof body, "{\"ok\":false,\"error\":\"%s\",\"message\":\"read_auth is on: "
@@ -662,6 +670,7 @@ static bool read_reject(httpd_req_t *req)
     httpd_resp_set_status(req, r == PB_AUTH_LOCKED ? "429 Too Many Requests" : "403 Forbidden");
     httpd_resp_set_type(req, "application/json");
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    httpd_resp_set_hdr(req, "X-Content-Type-Options", "nosniff");
     httpd_resp_sendstr(req, body);
     return true;
 }

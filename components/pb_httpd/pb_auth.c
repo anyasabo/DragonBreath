@@ -185,6 +185,15 @@ bool pb_auth_bearer(const char *h, char *out, size_t outsz)
     return true;
 }
 
+pb_auth_result_t pb_auth_login_decide(bool header_present, bool token_set, bool locked_out,
+                                      bool token_match)
+{
+    if (!header_present) return PB_AUTH_MISSING;   // not counted: no CSRF signal
+    if (!token_set) return PB_AUTH_TOKEN_REQUIRED;
+    if (locked_out) return PB_AUTH_LOCKED;
+    return token_match ? PB_AUTH_OK : PB_AUTH_MISMATCH;
+}
+
 bool pb_auth_cookie_secure(bool tls, bool always, const char *forwarded_proto)
 {
     return tls || always || (forwarded_proto && strcasecmp(forwarded_proto, "https") == 0);

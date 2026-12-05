@@ -267,7 +267,8 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
 
 - **Change:**
   - Add the setting `read_auth` (default off). If it is on and a token is set, each read needs a session or the token, also `/metrics`. With no token, reads stay open. The gate is in the route wrapper of `pb_httpd.c` (`read_reject()`), so it covers each product route and the v2 handlers do not change. The check of `/metrics` ([check_api_v2_contract.sh:52-59][db-contract-metrics]) now asserts that the wrapper has the gate and that `/metrics` has no check of its own.
-  - `POST /api/v3/session` with `{"token": ...}` sets the cookie `db_session` (`HttpOnly`, `SameSite=Strict`, `Path=/`). `DELETE` ends it. With no token set, `POST` gives 409 `token_required`.
+  - `POST /api/v3/session` with `{"token": ...}` sets the cookie `db_session` (`HttpOnly`, `SameSite=Strict`, `Path=/`). `DELETE` ends it. With no token set, `POST` gives 409 `token_required`. The login also needs the header `X-DragonBreath-Auth` with any value. Thus a cross-site page cannot send wrong tokens and lock out the integrations.
+  - The contract lists the read gate: each v3 GET can give 403 `auth_failed` or 429 `auth_locked`. `/api/v3/info` is also gated. A 403 tells the UI to show the sign-in.
   - Keep at most 4 sessions in RAM, each with a random 128-bit ID (`esp_random()`). A fifth session ends the oldest. A reboot or a token change ends all sessions. The table is 84 bytes of static memory. The header buffers are on the stack of the httpd task. Thus the heap use does not increase (D29).
   - If a TLS proxy sends `X-Forwarded-Proto: https`, the cookie gets `Secure` (D29). The build option `DB_SESSION_COOKIE_SECURE` always sets it. With `esp_https_server` later, a request on the TLS server also gets it.
   - Accept `Authorization: Bearer TOKEN` and `X-DragonBreath-Auth`.

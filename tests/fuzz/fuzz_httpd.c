@@ -595,6 +595,9 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
                       || !strncmp(req.uri, "/api/v3/device/", 15)))
             FUZZ_CHECK(fuzz_mutation_count() == mutations,
                        "maintenance action ran while the heater was armed");
+        // A login needs the CSRF header, so a cross-site page gets no session.
+        if (req.method == HTTP_POST && !strcmp(req.uri, "/api/v3/session") && !req.has_auth)
+            FUZZ_CHECK(resp.status != 204, "a login with no X-DragonBreath-Auth got a session");
         // read_auth on with a token: a read with no credential never gets data.
         if (req.method == HTTP_GET && s_read_auth && !req.has_auth && !req.authorization[0]
                 && !req.cookie[0] && fuzz_token_set())

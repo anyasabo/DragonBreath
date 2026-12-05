@@ -1000,10 +1000,11 @@ static void check_device(void)
     CHECK(pb_v3_device_check(PB_V3_DEVICE_ACTION_FACTORY_RESET, false, false, true, &status, &code));
 }
 
+// In the order of dc_evlog_snapshot(): newest first. The document is oldest first.
 static const pb_v3_log_entry_t k_logs[] = {
-    { 1500, "boot: DragonBreath v1.2.3" },
-    { 61000, "printer: idle -> printing" },
     { 62000, "no prefix here" },
+    { 61000, "printer: idle -> printing" },
+    { 1500, "boot: DragonBreath v1.2.3" },
 };
 
 static void check_logs(void)

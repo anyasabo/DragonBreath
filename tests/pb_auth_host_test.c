@@ -319,6 +319,18 @@ static void test_sessions(void)
 
 // TLS rule: the session cookie gets Secure if the request came over HTTPS,
 // the device serves HTTPS, or a TLS proxy in front tells so.
+// POST /api/v3/session. A login also needs X-DragonBreath-Auth: a cross-site
+// form or no-cors fetch cannot send it, so it cannot trip the lockout.
+static void test_login(void)
+{
+    CHECK(pb_auth_login_decide(false, true, false, false) == PB_AUTH_MISSING);
+    CHECK(pb_auth_login_decide(false, true, false, true) == PB_AUTH_MISSING);
+    CHECK(pb_auth_login_decide(true, false, false, false) == PB_AUTH_TOKEN_REQUIRED);
+    CHECK(pb_auth_login_decide(true, true, true, true) == PB_AUTH_LOCKED);
+    CHECK(pb_auth_login_decide(true, true, false, false) == PB_AUTH_MISMATCH);
+    CHECK(pb_auth_login_decide(true, true, false, true) == PB_AUTH_OK);
+}
+
 static void test_cookie_secure(void)
 {
     CHECK(!pb_auth_cookie_secure(false, false, NULL));
@@ -370,6 +382,7 @@ int main(void)
     test_sessions();
     test_cookie_and_bearer();
     test_cookie_secure();
+    test_login();
     test_token_equal();
     test_token_valid();
     test_local_addr();

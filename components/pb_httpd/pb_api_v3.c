@@ -650,7 +650,7 @@ esp_err_t pb_v3_post_session(httpd_req_t *req)
         return v3_error(req, "400 Bad Request", PB_V3_ERROR_CODE_INVALID_COMMAND);
     }
     char id[PB_AUTH_SESSION_ID_LEN * 2 + 1];
-    pb_auth_result_t r = pb_httpd_login(t->valuestring, id);
+    pb_auth_result_t r = pb_httpd_login(req, t->valuestring, id);
     cJSON_Delete(body);
     if (r == PB_AUTH_LOCKED)
         return v3_error(req, "429 Too Many Requests", PB_V3_ERROR_CODE_AUTH_LOCKED);
@@ -782,15 +782,19 @@ static esp_err_t device_action(httpd_req_t *req, pb_v3_device_action_t action, b
         ESP_LOGW(TAG_V3, "factory reset: app_nvs erased");
     }
     ESP_LOGW(TAG_V3, "device %s: restart in 1.2 s", pb_v3_device_action_str(action));
+    // The task names tell the fuzz target that a restart starts. Create the
+    // task first: a 202 promises a restart. The delay of the task lets the
+    // response go out.
+    static const char *const names[] = { "db_restart", "db_bootother", "db_factory" };
+    if (xTaskCreate(v3_reboot_task, names[action], 2048, NULL, 5, NULL) != pdPASS) {
+        ESP_LOGE(TAG_V3, "device %s: no restart task", pb_v3_device_action_str(action));
+        return v3_error(req, "500 Internal Server Error", PB_V3_ERROR_CODE_INTERNAL);
+    }
     char body[48];
     snprintf(body, sizeof body, "{\"action\":\"%s\"}", pb_v3_device_action_str(action));
     httpd_resp_set_status(req, "202 Accepted");
     v3_headers(req);
-    esp_err_t r = httpd_resp_sendstr(req, body);
-    // The task names tell the fuzz target that a restart starts.
-    static const char *const names[] = { "db_restart", "db_bootother", "db_factory" };
-    xTaskCreate(v3_reboot_task, names[action], 2048, NULL, 5, NULL);
-    return r;
+    return httpd_resp_sendstr(req, body);
 }
 
 esp_err_t pb_v3_post_device_restart(httpd_req_t *req)

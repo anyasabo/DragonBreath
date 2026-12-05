@@ -78,6 +78,12 @@ void pb_auth_session_hex(const uint8_t id[PB_AUTH_SESSION_ID_LEN],
 // TOKEN is empty, has a space or is longer than PB_AUTH_TOKEN_MAX.
 bool pb_auth_bearer(const char *authorization, char *out, size_t outsz);
 
+// The decision of a login (POST /api/v3/session). header_present: the header
+// X-DragonBreath-Auth with any value, the CSRF gate. Only PB_AUTH_MISMATCH
+// counts for the lockout.
+pb_auth_result_t pb_auth_login_decide(bool header_present, bool token_set, bool locked_out,
+                                      bool token_match);
+
 // True if the session cookie needs the attribute Secure: the request came over
 // TLS (tls), the build always sets it (always), or a TLS proxy sent the header
 // X-Forwarded-Proto: https (forwarded_proto, NULL if absent). Secure only

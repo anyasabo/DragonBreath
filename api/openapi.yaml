@@ -38,6 +38,9 @@ paths:
       summary: The device, the firmware and the release repository.
       security:
         - {}
+        - {session: []}
+        - bearer: []
+        - controlHeader: []
       responses:
         '200':
           description: The device.
@@ -45,6 +48,8 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/Info'}
         '500': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/Error'}
   /api/v3/state:
     get:
       tags: [state]
@@ -53,6 +58,9 @@ paths:
       description: The same document as the `state` event of `GET /api/v3/events` and the `state` of a command response.
       security:
         - {}
+        - {session: []}
+        - bearer: []
+        - controlHeader: []
       responses:
         '200':
           description: The state.
@@ -60,6 +68,8 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/State'}
         '500': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/Error'}
   /api/v3/command:
     post:
       tags: [command]
@@ -98,6 +108,9 @@ paths:
         A `state` event (with the revision as its `id`) at each revision change, and a `telemetry` event each 2 s. The data of each event is a `State` document. v2 and v3 streams share one client limit: 503 `busy` if the limit is full.
       security:
         - {}
+        - {session: []}
+        - bearer: []
+        - controlHeader: []
       responses:
         '200':
           description: The event stream.
@@ -106,6 +119,8 @@ paths:
               schema: {type: string}
         '400': {$ref: '#/components/responses/Error'}
         '503': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/Error'}
   /api/v3/settings:
     get:
       tags: [settings]
@@ -113,6 +128,9 @@ paths:
       summary: The settings, each with its limits and its default.
       security:
         - {}
+        - {session: []}
+        - bearer: []
+        - controlHeader: []
       responses:
         '200':
           description: The settings.
@@ -120,6 +138,8 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/Settings'}
         '500': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/Error'}
     patch:
       tags: [settings]
       operationId: patchSettings
@@ -179,6 +199,9 @@ paths:
       summary: The filament zones (the chamber target of each filament type).
       security:
         - {}
+        - {session: []}
+        - bearer: []
+        - controlHeader: []
       responses:
         '200':
           description: The zones.
@@ -186,6 +209,8 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/Zones'}
         '500': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/Error'}
     put:
       tags: [settings]
       operationId: putZones
@@ -217,7 +242,7 @@ paths:
       operationId: postSession
       summary: Start a session with the control token.
       description: |
-        The response sets the cookie `db_session` (`HttpOnly`, `SameSite=Strict`, `Path=/`). It is also `Secure` if a TLS proxy sends `X-Forwarded-Proto: https`, or if the build option `DB_SESSION_COOKIE_SECURE` is on. The device keeps at most 4 sessions in RAM: a fifth session ends the oldest. A reboot or a token change ends all sessions. A write with a session also needs the header `X-DragonBreath-Auth` with any value. A wrong token counts for the lockout. The cookie is clear text on the LAN.
+        The response sets the cookie `db_session` (`HttpOnly`, `SameSite=Strict`, `Path=/`). It is also `Secure` if a TLS proxy sends `X-Forwarded-Proto: https`, or if the build option `DB_SESSION_COOKIE_SECURE` is on. The device keeps at most 4 sessions in RAM: a fifth session ends the oldest. A reboot or a token change ends all sessions. The request needs the header `X-DragonBreath-Auth` with any value (the CSRF gate), else 403 `auth_failed`. A write with a session also needs that header. A wrong token counts for the lockout. The cookie is clear text on the LAN.
       security:
         - {}
       requestBody:
@@ -283,6 +308,9 @@ paths:
         The ring of notable events (dc_evlog), oldest first. Each entry has the ECS fields `@timestamp` (null if the clock is not set), `log.level`, `message`, `event.action` and `event.code`, and `uptime_ms`. The syslog output does not change in phase C.
       security:
         - {}
+        - {session: []}
+        - bearer: []
+        - controlHeader: []
       responses:
         '200':
           description: The log.
@@ -290,6 +318,8 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/Logs'}
         '500': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/Error'}
   /api/v3/device/restart:
     post:
       tags: [device]
@@ -946,7 +976,7 @@ components:
         heater_method: {$ref: '#/components/schemas/HeaterMethodSetting'}
         read_auth:
           $ref: '#/components/schemas/BoolSetting'
-          description: If it is on and a token is set, each read (also `/metrics`) needs a session or the token. Prometheus then needs the bearer token.
+          description: If it is on and a token is set, each read of a product route (`/api/v2`, `/api/v3`, `/metrics`, `/settings`) needs a session or the token. Else the read gets 403 `auth_failed` or 429 `auth_locked`. Prometheus then needs the bearer token. The dragon-core portal pages and the `/api/v1` reads are not covered. With no token, the setting has no effect until a token is set.
         ui:
           type: object
           additionalProperties: false

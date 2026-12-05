@@ -59,7 +59,8 @@ cJSON *pb_v3_logs_json(const pb_v3_log_entry_t *e, size_t n, uint32_t now_ms, in
     bool ok = o && cJSON_AddNumberToObject(o, "api_version", 3);
     cJSON *arr = o ? cJSON_AddArrayToObject(o, "entries") : NULL;
     ok = ok && arr;
-    for (size_t i = 0; ok && i < n; i++) {
+    for (size_t k = 0; ok && k < n; k++) {
+        size_t i = n - 1 - k;   // newest first in, oldest first out
         cJSON *x = cJSON_CreateObject();
         if (!x || !cJSON_AddItemToArray(arr, x)) {
             cJSON_Delete(x);

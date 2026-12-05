@@ -27,6 +27,8 @@ typedef struct {
 } pb_v3_log_entry_t;
 
 // The log document with the field names of the Elastic Common Schema (D26).
+// e is in the order of dc_evlog_snapshot(): newest first. The document is
+// oldest first, as the contract says.
 // now_ms is the uptime now. wall_now_ms is the Unix time now in ms, or 0 if the
 // clock is not set: then each @timestamp is null. NULL if an allocation failed.
 cJSON *pb_v3_logs_json(const pb_v3_log_entry_t *e, size_t n, uint32_t now_ms,

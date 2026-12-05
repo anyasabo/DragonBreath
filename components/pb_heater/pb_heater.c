@@ -36,6 +36,9 @@ static pb_fault_reason_t s_fault_code; // guarded by s_mux (machine-readable, pe
 static bool        s_persist_pending;  // guarded by s_mux — a latch persist not yet committed
                                        // to NVS; retried from pb_heater_tick until it lands
 static int64_t     s_persist_retry_us; // guarded by s_mux — last persist-retry timestamp
+// guarded by s_mux. True after a boot restore that could not read the fault
+// keys: flash can hold a latch. Only a successful clear sets it false.
+static bool s_store_unreadable;
 static pb_fault_reason_t s_persist_code; // guarded by s_mux — the cause of the current latch
                                          // that NVS holds or must hold (written, or pending a
                                          // retry); PB_FAULT_NONE = this latch is not for NVS
@@ -219,6 +222,7 @@ esp_err_t pb_heater_init(void)
     s_control_chamber_c = NAN;
     s_latched_off = false;
     s_persist_code = PB_FAULT_NONE;
+    s_store_unreadable = false;
     s_fault_reason = NULL;
     s_fault_code = PB_FAULT_NONE;
     s_last_link_us = esp_timer_get_time();
@@ -700,6 +704,7 @@ esp_err_t pb_heater_clear_fault(void)
     s_fault_reason = NULL;          // target command is required to resume heating.
     s_fault_code = PB_FAULT_NONE;
     s_persist_pending = false;      // NVS now holds "not latched"; nothing to retry
+    s_store_unreadable = false;     // and flash is known again
     s_trip_causes = 0;              // metrics: the next latch is a new episode
     taskEXIT_CRITICAL(&s_mux);
     if (s_persist_lock) xSemaphoreGive(s_persist_lock);
@@ -723,10 +728,11 @@ bool pb_heater_is_faulted(void) { return s_latched_off || s_inhibited; }
 bool pb_heater_fault_in_flash(void)
 {
     taskENTER_CRITICAL(&s_mux);
-    // NVS_UNREADABLE: the store could not be read, so it can hold a real latch.
-    // A failed clear keeps this code, so that case is covered too.
+    // s_store_unreadable: flash can hold a latch that the boot could not read.
+    // A separate flag, because a later latch (a panic-off, the inhibit)
+    // replaces s_fault_code.
     bool r = s_persist_code != PB_FAULT_NONE || s_persist_pending
-             || s_fault_code == PB_FAULT_NVS_UNREADABLE;
+             || s_store_unreadable;
     taskEXIT_CRITICAL(&s_mux);
     return r;
 }
@@ -812,6 +818,11 @@ void pb_heater_load_fault(void)
         // already forced the SSR off and the control task is not running yet).
         // An unreadable store does not hold the latch: a later hazard trip must
         // still write it.
+        if (code == PB_FAULT_NVS_UNREADABLE) {
+            taskENTER_CRITICAL(&s_mux);
+            s_store_unreadable = true;
+            taskEXIT_CRITICAL(&s_mux);
+        }
         do_latch(code, NULL, /*inhibit=*/false, /*drive_ssr=*/false,
                  code == PB_FAULT_NVS_UNREADABLE ? LATCH_RAM_ONLY : LATCH_FROM_NVS);
         ESP_LOGW(TAG, "boot: restored latched fault: %s", pb_heater_fault_str(code));

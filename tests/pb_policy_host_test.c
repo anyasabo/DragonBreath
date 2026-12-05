@@ -2392,7 +2392,7 @@ static void test_failed_write_keeps_stored_values_above_max(void)
 {
     reset_fixture();
     heater_max_target_c = 55.0f;
-    CHECK(nvs_set_u32(1, "md_auto_tgt", 6500) == ESP_OK);
+    CHECK(nvs_set_u32(1, "md_dry_tgt", 6500) == ESP_OK);  // clamped to 55 in RAM
     pb_policy_load_params();
     nvs_fail_key = "md_auto_on";
     CHECK(pb_policy_set_auto(50.0f, 100.0f, false, DB_SOURCE_WEB,
@@ -2405,7 +2405,7 @@ static void test_failed_write_keeps_stored_values_above_max(void)
     CHECK(pb_policy_persist_pending());
     CHECK(nvs_read("md_auto_on") == 1);
     CHECK(!nvs_has("md_last"));                  // never written
-    CHECK(!nvs_has("md_dry_tgt"));
+    CHECK(nvs_read("md_dry_tgt") == 6500);       // the stored value stays
 }
 
 // After a failed boot mode save, flash must not keep the rejected value until
@@ -2424,6 +2424,23 @@ static void test_failed_boot_mode_save_restores_flash_at_once(void)
     // No tick, no retry: flash already has the old value again.
     CHECK(nvs_read("md_boot") == PB_BOOT_MODE_OFF);
     nvs_fail_key = NULL;
+}
+
+// The same boot mode again must not report "saved" while a save is pending.
+// The first call fails on md_boot itself, so flash keeps the old value AUTO.
+static void test_same_boot_mode_again_saves_or_reports(void)
+{
+    reset_fixture();
+    pb_policy_load_params();
+    CHECK(pb_policy_set_boot_mode(PB_BOOT_MODE_AUTO) == PB_POLICY_OK);
+    nvs_fail_key = "md_boot";
+    CHECK(pb_policy_set_boot_mode(PB_BOOT_MODE_OFF) == PB_POLICY_PERSIST_FAILED);
+    CHECK(pb_policy_set_boot_mode(PB_BOOT_MODE_AUTO) == PB_POLICY_PERSIST_FAILED);
+    // The person sends the shown value again. It still fails: report it.
+    CHECK(pb_policy_get_boot_mode() == PB_BOOT_MODE_AUTO);
+    nvs_fail_key = NULL;
+    CHECK(pb_policy_set_boot_mode(PB_BOOT_MODE_AUTO) == PB_POLICY_OK);
+    CHECK(nvs_read("md_boot") == PB_BOOT_MODE_AUTO);
 }
 
 // Only a power-on, a software restart (a person: OTA, settings) or the reset
@@ -2516,6 +2533,7 @@ int main(void)
     test_partial_failed_save_is_repaired();
     test_failed_write_keeps_stored_values_above_max();
     test_failed_boot_mode_save_restores_flash_at_once();
+    test_same_boot_mode_again_saves_or_reports();
     test_reset_reason_rule();
     test_boot_mode_auto_heats_when_the_printer_asks();
     test_boot_mode_last_follows_printer_chamber_after_power_loss();

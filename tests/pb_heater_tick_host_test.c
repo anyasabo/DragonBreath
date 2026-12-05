@@ -803,6 +803,24 @@ static void t_fault_in_flash_when_unreadable(void)
     sensors(25.0f, 25.0f);
     CHECK(clear_fault() != ESP_OK);
     CHECK(pb_heater_fault_in_flash());
+    // A later RAM-only latch replaces the fault code. Flash is still unknown.
+    env->ctx = CTX_CONTROL;
+    pb_heater_inhibit("task watchdog unavailable");
+    env->ctx = CTX_OTHER;
+    CHECK(pb_heater_fault_code() == PB_FAULT_INHIBITED);
+    CHECK(pb_heater_fault_in_flash());
+}
+
+// A successful clear writes "not latched", so flash is known again.
+static void t_fault_in_flash_unreadable_then_clear(void)
+{
+    env_nvs_write("fault_code", HOST_NVS_U8, PB_FAULT_PTC_OVERTEMP);
+    env->nvs_fail_get = ESP_FAIL;
+    boot();
+    CHECK(pb_heater_fault_in_flash());
+    sensors(25.0f, 25.0f);
+    CHECK(clear_fault() == ESP_OK);
+    CHECK(!pb_heater_fault_in_flash());
 }
 
 // A failed backfill at boot is retried by the tick, as a failed trip write is.
@@ -1770,6 +1788,7 @@ int main(int argc, char **argv)
         RUN(t_restore_backfills_legacy_key);
         RUN(t_fault_in_flash_only_for_persisted_latches);
         RUN(t_fault_in_flash_when_unreadable);
+        RUN(t_fault_in_flash_unreadable_then_clear);
         RUN(t_backfill_failure_is_retried);
         RUN(t_backfill_only_when_needed);
         RUN(t_remove_failed_is_written);

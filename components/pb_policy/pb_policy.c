@@ -622,8 +622,11 @@ pb_policy_result_t pb_policy_set_boot_mode(pb_boot_mode_t mode)
         s.params_dirty = true;
     }
     xSemaphoreGive(s_lock);
+    // Also write if the value is the same: a failed save before can have left
+    // another md_boot in flash. persist_pending_locked() does nothing if the
+    // params are clean, so "OK" then means that flash has this value.
     bool attempted = false;
-    esp_err_t err = old != mode ? persist_pending_locked(&attempted) : ESP_OK;
+    esp_err_t err = persist_pending_locked(&attempted);
     if (err != ESP_OK) {
         // Keep RAM equal to flash. The params stay dirty for the other fields.
         xSemaphoreTake(s_lock, portMAX_DELAY);

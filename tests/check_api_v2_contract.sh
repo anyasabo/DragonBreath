@@ -107,7 +107,8 @@ grep -q '"boot_mode", pb_policy_boot_mode_str' "$httpd" || {
     echo "state document is missing params.boot_mode" >&2
     exit 1
 }
-grep -q 'httpd_query_key_value(q, "boot_mode"' "$httpd" || {
+# The fork parses the /settings query in a pure header (host-tested).
+grep -q 'httpd_query_key_value(q, "boot_mode"' "$root/components/pb_httpd/pb_httpd_input.h" || {
     echo "POST /settings no longer accepts boot_mode" >&2
     exit 1
 }

@@ -22,8 +22,6 @@
 #   the next tick tries again after 2 s.
 # - fh_abort, fh_after_drive, fh_restart, fh_store, trip: one log line for each
 #   first-heat event or safety trip.
-# - persist_fault: one more nvs_set_u8 call site. A fault clear writes the latch
-#   key last, so a failure part way leaves flash latched.
 # Reviewed indirect sites:
 # - wake_control_task: the control-task wake callback (xTaskNotifyGive).
 # - adc_cali_raw_to_voltage: the ADC calibration scheme function.
@@ -42,7 +40,7 @@ fh_store nvs_set_u8 2  # blocking
 persist_fault nvs_close 1  # blocking
 persist_fault nvs_commit 1  # blocking
 persist_fault nvs_open 1  # blocking
-persist_fault nvs_set_u8 3  # blocking
+persist_fault nvs_set_u8 1  # blocking
 zones_load nvs_close 1  # blocking
 zones_load nvs_get_blob 1  # blocking
 zones_load nvs_get_u8 1  # blocking

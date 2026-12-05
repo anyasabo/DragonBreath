@@ -1,0 +1,21 @@
+{
+	"max_target_c":	65,
+	"comms_timeout_s":	60,
+	"cool_release_c":	45.5,
+	"foldback_cut_c":	98,
+	"filter_temp_c":	35,
+	"filter_auto":	true,
+	"follow_min_c":	45,
+	"follow_max_c":	60,
+	"follow_above":	"ignore",
+	"boot_mode":	"last",
+	"leds_enabled":	false,
+	"swap_thermistors":	true,
+	"chamber_offset_c":	1.5,
+	"ptc_offset_c":	-2,
+	"heater_method":	"pid",
+	"ui":	{
+		"update_check":	false,
+		"temperature_unit":	"f"
+	}
+}

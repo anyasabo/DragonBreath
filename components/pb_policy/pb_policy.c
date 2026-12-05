@@ -61,9 +61,8 @@ static const char *TAG = "pb_policy";
 #define PB_DEFAULT_AUTO_BED_C      100.0f
 #define PB_DEFAULT_DRY_TARGET_C     60.0f
 #define PB_DEFAULT_DRY_HOURS        12U
-#define PB_DEFAULT_FILTER_TEMP_C    30.0f
-#define PB_DEFAULT_FILTER_AUTO_EN   false   // opt-in (diverges from stock, which
-                                            // filters by default) — see OEM_PARITY.md
+// PB_DEFAULT_FILTER_TEMP_C and PB_DEFAULT_FILTER_AUTO_EN are in pb_policy.h:
+// GET /api/v3/settings reports them as the defaults.
 
 typedef struct {
     pb_mode_t mode;

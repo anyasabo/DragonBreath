@@ -1,0 +1,26 @@
+{
+	"api_version":	3,
+	"max_c":	70,
+	"custom_max":	8,
+	"zones":	[{
+			"name":	"PLA",
+			"target_c":	0,
+			"default_c":	0,
+			"custom":	false
+		}, {
+			"name":	"PETG",
+			"target_c":	0,
+			"default_c":	0,
+			"custom":	false
+		}, {
+			"name":	"ABS",
+			"target_c":	50,
+			"default_c":	50,
+			"custom":	false
+		}, {
+			"name":	"PCTG",
+			"target_c":	40,
+			"default_c":	0,
+			"custom":	true
+		}]
+}

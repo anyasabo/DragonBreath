@@ -1,0 +1,6 @@
+{
+	"error":	"invalid_setting",
+	"field":	"max_target_c",
+	"constraint":	"maximum",
+	"limit":	70.0
+}

@@ -351,6 +351,9 @@ pb_policy_result_t pb_policy_set_fan(uint8_t percent, db_source_t source);
 // Fan-only, so it never adds heat. Persists across reboot (a config setting).
 #define PB_POLICY_FILTER_TEMP_MIN_C  20.0f
 #define PB_POLICY_FILTER_TEMP_MAX_C  60.0f
+#define PB_DEFAULT_FILTER_TEMP_C    30.0f
+#define PB_DEFAULT_FILTER_AUTO_EN   false   // opt-in (diverges from stock, which
+                                            // filters by default) — see OEM_PARITY.md
 pb_policy_result_t pb_policy_set_filter_config(float filter_temp_c, bool enable);
 float pb_policy_get_filter_temp_c(void);
 bool  pb_policy_get_filter_auto_enable(void);

@@ -26,6 +26,7 @@ typedef enum {
     HTTP_HEAD = 2,
     HTTP_POST = 3,
     HTTP_PUT = 4,
+    HTTP_PATCH = 28,   // the value of http_parser.h
 } httpd_method_t;
 
 typedef enum {

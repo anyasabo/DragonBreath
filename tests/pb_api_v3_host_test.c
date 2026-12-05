@@ -9,6 +9,7 @@
 #include "pb_api_v3_json.h"
 #include "pb_api_v3_printer.h"
 #include "pb_api_v3_command.h"
+#include "pb_api_v3_settings.h"
 
 #include <errno.h>
 #include <math.h>
@@ -722,6 +723,259 @@ static void dump_commands(const char *dir)
     write_doc(dir, "error", "not_found", pb_v3_error_json(PB_V3_ERROR_CODE_NOT_FOUND, NULL, NULL));
 }
 
+// ---- settings and zones (C8) ------------------------------------------------------------
+
+static const pb_v3_settings_limits_t k_limits = {
+    .max_target_c = { 30.0f, 70.0f, 70.0f },
+    .comms_timeout_s = { 10.0f, 300.0f, 300.0f },
+    .cool_release_c = { 30.0f, 65.0f, 40.0f },
+    .foldback_cut_c = { 90.0f, 104.0f, 0.0f },
+    .foldback_auto_c = 100.0f,
+    .filter_temp_c = { 20.0f, 60.0f, 30.0f },
+    .filter_auto_def = false,
+    .follow_lowest_c = 30, .follow_min_def = 40, .follow_max_def = 70,
+    .offset_max_c = 5.0f,
+    .swap_active = false,
+};
+
+static pb_v3_settings_t base_settings(void)
+{
+    return (pb_v3_settings_t){
+        .max_target_c = 70.0f, .comms_timeout_s = 300, .cool_release_c = 40.0f,
+        .foldback_cut_c = 0.0f, .filter_temp_c = 30.0f, .filter_auto = false,
+        .follow_min_c = 40, .follow_max_c = 70, .follow_above = PB_V3_FOLLOW_ABOVE_CLAMP,
+        .boot_mode = PB_V3_BOOT_MODE_OFF, .leds_enabled = true, .swap_thermistors = false,
+        .chamber_offset_c = 0.0f, .ptc_offset_c = -1.5f,
+        .heater_method = PB_V3_HEATER_METHOD_BANGBANG,
+        .ui_update_check = true, .ui_temperature_unit = PB_V3_TEMPERATURE_UNIT_C,
+    };
+}
+
+// Patch body -> the first bad field, its constraint and its limit (NAN: none).
+typedef struct {
+    const char *name;
+    const char *body;
+    const char *field;
+    pb_v3_setting_constraint_t constraint;
+    float limit;
+    bool schema_invalid;   // the schema also rejects it (a type or an unknown field)
+} bad_patch_t;
+
+static const bad_patch_t k_bad_patches[] = {
+    // The test of the roadmap.
+    { "max_99", "{\"max_target_c\":99}", "max_target_c", PB_V3_SETTING_CONSTRAINT_MAXIMUM, 70.0f, false },
+    { "max_low", "{\"max_target_c\":10}", "max_target_c", PB_V3_SETTING_CONSTRAINT_MINIMUM, 30.0f, false },
+    { "max_string", "{\"max_target_c\":\"60\"}", "max_target_c", PB_V3_SETTING_CONSTRAINT_TYPE, NAN, true },
+    { "comms_fraction", "{\"comms_timeout_s\":30.5}", "comms_timeout_s", PB_V3_SETTING_CONSTRAINT_INTEGER, NAN, true },
+    { "comms_low", "{\"comms_timeout_s\":5}", "comms_timeout_s", PB_V3_SETTING_CONSTRAINT_MINIMUM, 10.0f, false },
+    { "cool_high", "{\"cool_release_c\":66}", "cool_release_c", PB_V3_SETTING_CONSTRAINT_MAXIMUM, 65.0f, false },
+    { "foldback_low", "{\"foldback_cut_c\":80}", "foldback_cut_c", PB_V3_SETTING_CONSTRAINT_MINIMUM, 90.0f, false },
+    { "foldback_hot", "{\"foldback_cut_c\":105}", "foldback_cut_c", PB_V3_SETTING_CONSTRAINT_MAXIMUM, 104.0f, false },
+    { "filter_temp_high", "{\"filter_temp_c\":61}", "filter_temp_c", PB_V3_SETTING_CONSTRAINT_MAXIMUM, 60.0f, false },
+    { "filter_auto_number", "{\"filter_auto\":1}", "filter_auto", PB_V3_SETTING_CONSTRAINT_TYPE, NAN, true },
+    { "follow_min_low", "{\"follow_min_c\":20}", "follow_min_c", PB_V3_SETTING_CONSTRAINT_MINIMUM, 30.0f, false },
+    { "follow_max_over_max", "{\"max_target_c\":60,\"follow_max_c\":65}", "follow_max_c",
+      PB_V3_SETTING_CONSTRAINT_MAXIMUM, 60.0f, false },
+    { "follow_order", "{\"follow_min_c\":60,\"follow_max_c\":50}", "follow_min_c",
+      PB_V3_SETTING_CONSTRAINT_FOLLOW_ORDER, 50.0f, false },
+    { "follow_above_bad", "{\"follow_above\":\"drop\"}", "follow_above", PB_V3_SETTING_CONSTRAINT_TYPE, NAN, true },
+    { "boot_mode_bad", "{\"boot_mode\":\"on\"}", "boot_mode", PB_V3_SETTING_CONSTRAINT_TYPE, NAN, true },
+    { "offset_high", "{\"ptc_offset_c\":5.5}", "ptc_offset_c", PB_V3_SETTING_CONSTRAINT_MAXIMUM, 5.0f, false },
+    { "offset_low", "{\"chamber_offset_c\":-6}", "chamber_offset_c", PB_V3_SETTING_CONSTRAINT_MINIMUM, -5.0f, false },
+    { "method_bad", "{\"heater_method\":\"mpc\"}", "heater_method", PB_V3_SETTING_CONSTRAINT_TYPE, NAN, true },
+    { "ui_unit_bad", "{\"ui\":{\"temperature_unit\":\"k\"}}", "ui.temperature_unit",
+      PB_V3_SETTING_CONSTRAINT_TYPE, NAN, true },
+    { "ui_unknown", "{\"ui\":{\"theme\":\"dark\"}}", "ui.theme", PB_V3_SETTING_CONSTRAINT_UNKNOWN_FIELD, NAN, true },
+    { "unknown", "{\"max\":60}", "max", PB_V3_SETTING_CONSTRAINT_UNKNOWN_FIELD, NAN, true },
+    { "empty", "{}", "", PB_V3_SETTING_CONSTRAINT_TYPE, NAN, true },
+    // One bad field changes nothing: a good field before it does not count.
+    { "good_then_bad", "{\"leds_enabled\":false,\"max_target_c\":71}", "max_target_c",
+      PB_V3_SETTING_CONSTRAINT_MAXIMUM, 70.0f, false },
+};
+
+static const body_case_t k_good_patches[] = {
+    { "all", "{\"max_target_c\":65,\"comms_timeout_s\":60,\"cool_release_c\":45.5,"
+             "\"foldback_cut_c\":98,\"filter_temp_c\":35,\"filter_auto\":true,\"follow_min_c\":45,"
+             "\"follow_max_c\":60,\"follow_above\":\"ignore\",\"boot_mode\":\"last\","
+             "\"leds_enabled\":false,\"swap_thermistors\":true,\"chamber_offset_c\":1.5,"
+             "\"ptc_offset_c\":-2,\"heater_method\":\"pid\","
+             "\"ui\":{\"update_check\":false,\"temperature_unit\":\"f\"}}" },
+    { "foldback_auto", "{\"foldback_cut_c\":null}" },
+    { "lower_max", "{\"max_target_c\":55}" },
+};
+
+static bool same(float a, float b) { return (isnan(a) && isnan(b)) || a == b; }
+
+static void check_settings(void)
+{
+    const pb_v3_settings_t cur = base_settings();
+    pb_v3_settings_t out;
+    uint32_t changed;
+    pb_v3_setting_error_t err;
+    for (size_t i = 0; i < sizeof k_bad_patches / sizeof k_bad_patches[0]; i++) {
+        const bad_patch_t *b = &k_bad_patches[i];
+        cJSON *o = cJSON_Parse(b->body);
+        CHECK(o != NULL);
+        bool ok = pb_v3_settings_patch(o, &cur, &k_limits, &out, &changed, &err);
+        bool match = !ok && !strcmp(err.field, b->field) && err.constraint == b->constraint
+                     && same(err.limit, b->limit);
+        if (!match)
+            fprintf(stderr, "%s: got ok=%d field=%s constraint=%s limit=%g\n", b->name, ok,
+                    ok ? "" : err.field, ok ? "" : pb_v3_setting_constraint_str(err.constraint),
+                    ok ? 0.0 : (double)err.limit);
+        CHECK(match);
+        cJSON_Delete(o);
+    }
+
+    // The error document of the roadmap test.
+    cJSON *o = cJSON_Parse("{\"max_target_c\":99}");
+    CHECK(!pb_v3_settings_patch(o, &cur, &k_limits, &out, &changed, &err));
+    cJSON_Delete(o);
+    cJSON *e = reparse(pb_v3_setting_error_json(&err));
+    CHECK(str_is(e, "error", "invalid_setting"));
+    CHECK(str_is(e, "field", "max_target_c"));
+    CHECK(str_is(e, "constraint", "maximum"));
+    CHECK(num_is(e, "limit", 70));
+    cJSON_Delete(e);
+
+    o = cJSON_Parse(k_good_patches[0].body);   // all fields
+    CHECK(pb_v3_settings_patch(o, &cur, &k_limits, &out, &changed, &err));
+    cJSON_Delete(o);
+    CHECK(changed == 0x7fff);
+    CHECK(out.max_target_c == 65.0f && out.comms_timeout_s == 60 && out.cool_release_c == 45.5f);
+    CHECK(out.foldback_cut_c == 98.0f && out.filter_temp_c == 35.0f && out.filter_auto);
+    CHECK(out.follow_min_c == 45 && out.follow_max_c == 60);
+    CHECK(out.follow_above == PB_V3_FOLLOW_ABOVE_IGNORE && out.boot_mode == PB_V3_BOOT_MODE_LAST);
+    CHECK(!out.leds_enabled && out.swap_thermistors);
+    CHECK(out.chamber_offset_c == 1.5f && out.ptc_offset_c == -2.0f);
+    CHECK(out.heater_method == PB_V3_HEATER_METHOD_PID);
+    CHECK(!out.ui_update_check && out.ui_temperature_unit == PB_V3_TEMPERATURE_UNIT_F);
+
+    pb_v3_settings_t fb = cur;
+    fb.foldback_cut_c = 99.0f;
+    o = cJSON_Parse(k_good_patches[1].body);   // foldback back to auto
+    CHECK(pb_v3_settings_patch(o, &fb, &k_limits, &out, &changed, &err));
+    cJSON_Delete(o);
+    CHECK(changed == PB_V3_SET_FOLDBACK && out.foldback_cut_c == 0.0f);
+
+    // A lower maximum lowers the follow range, as in v2.
+    o = cJSON_Parse(k_good_patches[2].body);
+    CHECK(pb_v3_settings_patch(o, &cur, &k_limits, &out, &changed, &err));
+    cJSON_Delete(o);
+    CHECK(changed == (PB_V3_SET_MAX_TARGET | PB_V3_SET_FOLLOW));
+    CHECK(out.follow_max_c == 55 && out.follow_min_c == 40);
+
+    // The document: null is the auto foldback.
+    cJSON *d = reparse(pb_v3_settings_json(&cur, &k_limits));
+    CHECK(cJSON_IsNull(get(d, "foldback_cut_c.value")));
+    CHECK(num_is(d, "foldback_cut_c.auto_c", 100));
+    CHECK(num_is(d, "max_target_c.max", 70));
+    CHECK(num_is(d, "follow_max_c.max", 70));
+    CHECK(num_is(d, "ptc_offset_c.value", -1.5));
+    CHECK(num_is(d, "ptc_offset_c.min", -5));
+    CHECK(str_is(d, "ui.temperature_unit.value", "c"));
+    CHECK(str_is(d, "boot_mode.default", "off"));
+    cJSON_Delete(d);
+
+    pb_v3_first_heat_action_t a;
+    o = cJSON_Parse("{\"action\":\"apply_swap\"}");
+    CHECK(pb_v3_first_heat_parse(o, &a) && a == PB_V3_FIRST_HEAT_ACTION_APPLY_SWAP);
+    cJSON_Delete(o);
+    o = cJSON_Parse("{\"action\":\"swap\"}");
+    CHECK(!pb_v3_first_heat_parse(o, &a));
+    cJSON_Delete(o);
+    o = cJSON_Parse("{\"action\":\"rerun\",\"x\":1}");
+    CHECK(!pb_v3_first_heat_parse(o, &a));
+    cJSON_Delete(o);
+}
+
+static const pb_v3_zone_t k_zones[] = {
+    { "PLA", 0, 0, false }, { "PETG", 0, 0, false }, { "ABS", 50, 50, false },
+    { "PCTG", 40, 0, true },
+};
+#define N_ZONES (sizeof k_zones / sizeof k_zones[0])
+
+typedef struct {
+    const char *name;
+    const char *body;
+    const char *field;
+    pb_v3_setting_constraint_t constraint;
+    bool schema_invalid;
+} bad_zones_t;
+
+static const bad_zones_t k_bad_zones[] = {
+    { "target_high", "{\"zones\":[{\"name\":\"ABS\",\"target_c\":71}]}", "zones[0].target_c",
+      PB_V3_SETTING_CONSTRAINT_MAXIMUM, false },
+    { "target_string", "{\"zones\":[{\"name\":\"ABS\",\"target_c\":\"5\"}]}", "zones[0].target_c",
+      PB_V3_SETTING_CONSTRAINT_TYPE, true },
+    { "name_long", "{\"zones\":[{\"name\":\"ABCDEFGHIJKL\",\"target_c\":5}]}", "zones[0].name",
+      PB_V3_SETTING_CONSTRAINT_TOO_LONG, true },
+    { "extra_key", "{\"zones\":[{\"name\":\"ABS\",\"target_c\":5,\"x\":1}]}", "zones[0].x",
+      PB_V3_SETTING_CONSTRAINT_UNKNOWN_FIELD, true },
+    { "remove_builtin", "{\"remove\":[\"PLA\"]}", "remove[0]", PB_V3_SETTING_CONSTRAINT_NOT_CUSTOM, false },
+    { "too_many_custom", "{\"zones\":[{\"name\":\"A1\",\"target_c\":5},{\"name\":\"A2\",\"target_c\":5}]}",
+      "zones[1].name", PB_V3_SETTING_CONSTRAINT_TOO_MANY, false },
+    { "unknown", "{\"zone\":[]}", "zone", PB_V3_SETTING_CONSTRAINT_UNKNOWN_FIELD, true },
+    { "empty", "{}", "", PB_V3_SETTING_CONSTRAINT_TYPE, true },
+};
+
+static const body_case_t k_good_zones[] = {
+    { "set", "{\"zones\":[{\"name\":\"petg\",\"target_c\":40},{\"name\":\"PC-CF\",\"target_c\":55}]}" },
+    { "replace_custom", "{\"remove\":[\"PCTG\"],\"zones\":[{\"name\":\"ASA\",\"target_c\":50}]}" },
+};
+
+static void check_zones(void)
+{
+    pb_v3_zones_put_t put;
+    pb_v3_setting_error_t err;
+    const unsigned custom_max = 2;   // PCTG and one more
+    for (size_t i = 0; i < sizeof k_bad_zones / sizeof k_bad_zones[0]; i++) {
+        const bad_zones_t *b = &k_bad_zones[i];
+        cJSON *o = cJSON_Parse(b->body);
+        bool ok = pb_v3_zones_put_parse(o, k_zones, N_ZONES, 70, custom_max, &put, &err);
+        bool match = !ok && !strcmp(err.field, b->field) && err.constraint == b->constraint;
+        if (!match)
+            fprintf(stderr, "zones %s: got ok=%d field=%s constraint=%s\n", b->name, ok,
+                    ok ? "" : err.field, ok ? "" : pb_v3_setting_constraint_str(err.constraint));
+        CHECK(match);
+        cJSON_Delete(o);
+    }
+    cJSON *o = cJSON_Parse(k_good_zones[0].body);
+    CHECK(pb_v3_zones_put_parse(o, k_zones, N_ZONES, 70, custom_max, &put, &err));
+    CHECK(put.n_set == 2 && put.n_remove == 0 && put.set[1].target_c == 55);
+    cJSON_Delete(o);
+    // A removed custom zone frees its place for a new one.
+    o = cJSON_Parse(k_good_zones[1].body);
+    CHECK(pb_v3_zones_put_parse(o, k_zones, N_ZONES, 70, 1, &put, &err));
+    CHECK(put.n_set == 1 && put.n_remove == 1 && !strcmp(put.remove[0], "PCTG"));
+    cJSON_Delete(o);
+
+    cJSON *d = pb_v3_zones_json(k_zones, N_ZONES, 70, 8);
+    CHECK(num_is(d, "max_c", 70));
+    CHECK(cJSON_GetArraySize(get(d, "zones")) == (int)N_ZONES);
+    cJSON_Delete(d);
+}
+
+static void dump_settings(const char *dir)
+{
+    const pb_v3_settings_t cur = base_settings();
+    write_doc(dir, "settings", "default", pb_v3_settings_json(&cur, &k_limits));
+    for (size_t i = 0; i < sizeof k_good_patches / sizeof k_good_patches[0]; i++)
+        write_doc(dir, "settings_patch", k_good_patches[i].name, cJSON_Parse(k_good_patches[i].body));
+    for (size_t i = 0; i < sizeof k_bad_patches / sizeof k_bad_patches[0]; i++)
+        if (k_bad_patches[i].schema_invalid)
+            write_doc(dir, "settings_patch_invalid", k_bad_patches[i].name,
+                      cJSON_Parse(k_bad_patches[i].body));
+    pb_v3_setting_error_t err = { "max_target_c", PB_V3_SETTING_CONSTRAINT_MAXIMUM, 70.0f };
+    write_doc(dir, "error", "invalid_setting", pb_v3_setting_error_json(&err));
+    write_doc(dir, "zones", "default", pb_v3_zones_json(k_zones, N_ZONES, 70, 8));
+    for (size_t i = 0; i < sizeof k_good_zones / sizeof k_good_zones[0]; i++)
+        write_doc(dir, "zones_put", k_good_zones[i].name, cJSON_Parse(k_good_zones[i].body));
+    for (size_t i = 0; i < sizeof k_bad_zones / sizeof k_bad_zones[0]; i++)
+        if (k_bad_zones[i].schema_invalid)
+            write_doc(dir, "zones_put_invalid", k_bad_zones[i].name, cJSON_Parse(k_bad_zones[i].body));
+}
+
 // ---- dump --------------------------------------------------------------------------------
 
 static void write_doc(const char *dir, const char *kind, const char *name, cJSON *o)
@@ -753,6 +1007,8 @@ int main(int argc, char **argv)
     check_boot();
     check_low_memory(&states[2].in, &infos[0].in);
     check_commands();
+    check_settings();
+    check_zones();
 
     if (argc == 3 && strcmp(argv[1], "--dump") == 0) {
         if (mkdir(argv[2], 0755) != 0 && errno != EEXIST) { perror(argv[2]); return 2; }
@@ -761,6 +1017,7 @@ int main(int argc, char **argv)
         for (size_t i = 0; i < ni; i++)
             write_doc(argv[2], "info", infos[i].name, pb_v3_info_json(&infos[i].in));
         dump_commands(argv[2]);
+        dump_settings(argv[2]);
     }
     if (s_fail) {
         fprintf(stderr, "pb_api_v3 host test: %d failures\n", s_fail);

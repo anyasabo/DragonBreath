@@ -520,8 +520,10 @@ static void device_reset(const fuzz_knobs_t *k)
         "GET /api/v2/zones", "POST /api/v2/zones", "GET /api/v2/heater_method",
         "POST /api/v2/heater_method", "GET /metrics",
         // API v3: the operations of api/openapi.yaml, then the 404 routes.
-        "POST /api/v3/command", "GET /api/v3/events", "GET /api/v3/info", "GET /api/v3/state",
-        "GET /api/v3/*", "POST /api/v3/*",
+        "POST /api/v3/command", "GET /api/v3/events", "POST /api/v3/first-heat",
+        "GET /api/v3/info", "GET /api/v3/settings", "PATCH /api/v3/settings",
+        "GET /api/v3/state", "GET /api/v3/zones", "PUT /api/v3/zones",
+        "GET /api/v3/*", "POST /api/v3/*", "PUT /api/v3/*", "PATCH /api/v3/*",
     };
     fuzz_check_routes(routes, sizeof routes / sizeof routes[0]);
 }

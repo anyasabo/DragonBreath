@@ -102,6 +102,105 @@ paths:
               schema: {type: string}
         '400': {$ref: '#/components/responses/Error'}
         '503': {$ref: '#/components/responses/Error'}
+  /api/v3/settings:
+    get:
+      tags: [settings]
+      operationId: getSettings
+      summary: The settings, each with its limits and its default.
+      security:
+        - {}
+      responses:
+        '200':
+          description: The settings.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Settings'}
+        '500': {$ref: '#/components/responses/Error'}
+    patch:
+      tags: [settings]
+      operationId: patchSettings
+      summary: Change some settings.
+      description: |
+        The body has only the settings to change. The device checks each field first: one bad field changes nothing, and the error is `invalid_setting` with `field`, `constraint` and `limit`. A lower `max_target_c` also lowers the follow range, as in v2.
+      security:
+        - controlHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/SettingsPatch'}
+      responses:
+        '200':
+          description: The settings after the change.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Settings'}
+        '400': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/Error'}
+        '500': {$ref: '#/components/responses/Error'}
+  /api/v3/first-heat:
+    post:
+      tags: [settings]
+      operationId: postFirstHeat
+      summary: Run the first-heat check again, or apply the thermistor swap.
+      description: |
+        `rerun` forgets the stored result: the next heat runs the check again. `apply_swap` needs a stored `wrong_roles` result (else 409 `no_wrong_roles_result`). The swap applies after a reboot. Check the plugs first (`check_plugs_then_swap`).
+      security:
+        - controlHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/FirstHeatRequest'}
+      responses:
+        '200':
+          description: The settings after the action.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Settings'}
+        '400': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/Error'}
+        '500': {$ref: '#/components/responses/Error'}
+  /api/v3/zones:
+    get:
+      tags: [settings]
+      operationId: getZones
+      summary: The filament zones (the chamber target of each filament type).
+      security:
+        - {}
+      responses:
+        '200':
+          description: The zones.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Zones'}
+        '500': {$ref: '#/components/responses/Error'}
+    put:
+      tags: [settings]
+      operationId: putZones
+      summary: Set the target of some zones, add custom zones, or remove custom zones.
+      description: |
+        Each entry of `zones` sets one zone. An unknown name adds a custom zone. Each name of `remove` removes a custom zone. One bad entry changes nothing.
+      security:
+        - controlHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ZonesPut'}
+      responses:
+        '200':
+          description: The zones after the change.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Zones'}
+        '400': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/Error'}
+        '500': {$ref: '#/components/responses/Error'}
   /api/v1/provisioning:
     get:
       tags: [portal]
@@ -521,9 +620,11 @@ components:
         - `revision_conflict`: the state changed since `expected_revision`, or the `request_id` was used for an older state.
         - `fault_latched`, `inhibited`: the heater cannot heat. See `safety`.
         - `busy`: `filter` while the heater heats or cools down, or the event stream has no free slot.
-        - `persist_failed`: `clear_fault` cleared the latch in RAM, but the flash write failed. The latch stays.
+        - `persist_failed`: `clear_fault` cleared the latch in RAM, but the flash write failed. The latch stays. For a setting: the flash write failed.
+        - `invalid_setting`: a field of a settings or zones body is not valid. See `field`, `constraint` and `limit`.
+        - `no_wrong_roles_result`: `apply_swap` needs a stored `wrong_roles` result of the first-heat check.
       type: string
-      enum: [not_found, internal, auth_failed, token_required, auth_locked, invalid_command, revision_conflict, fault_latched, inhibited, busy, persist_failed]
+      enum: [not_found, internal, auth_failed, token_required, auth_locked, invalid_command, revision_conflict, fault_latched, inhibited, busy, persist_failed, invalid_setting, no_wrong_roles_result]
     Error:
       type: object
       additionalProperties: false
@@ -536,6 +637,225 @@ components:
         state:
           $ref: '#/components/schemas/State'
           description: The state when a command failed.
+        field:
+          type: string
+          description: '`invalid_setting`: the path of the bad field, for example `max_target_c`, `ui.temperature_unit` or `zones[2].target_c`.'
+        constraint: {$ref: '#/components/schemas/SettingConstraint'}
+        limit:
+          type: [number, 'null']
+          description: '`invalid_setting`: the limit of `minimum` or `maximum`. Else null.'
+    SettingConstraint:
+      description: |
+        Why a field is not valid.
+        - `type`: the value has the wrong JSON type or is not one of the values of the enum.
+        - `minimum`, `maximum`: the value is out of range. `limit` is the limit.
+        - `integer`: the value must be a whole number.
+        - `unknown_field`: the device has no such field.
+        - `follow_order`: `follow_min_c` is above `follow_max_c`.
+        - `too_many`: too many custom zones, or too many entries.
+        - `not_custom`: only a custom zone can be removed.
+        - `too_long`: the name is too long. `limit` is the maximum length.
+      type: string
+      enum: [type, minimum, maximum, integer, unknown_field, follow_order, too_many, not_custom, too_long]
+    NumberSetting:
+      type: object
+      additionalProperties: false
+      required: [value, min, max, default]
+      properties:
+        value: {type: number}
+        min: {type: number}
+        max: {type: number}
+        default: {type: number}
+    FoldbackSetting:
+      type: object
+      additionalProperties: false
+      description: The soft foldback of the PTC element. null is auto, the value of the board (`auto_c`).
+      required: [value, min, max, default, auto_c]
+      properties:
+        value: {type: [number, 'null']}
+        min: {type: number}
+        max: {type: number}
+        default: {type: 'null'}
+        auto_c: {type: number}
+    BoolSetting:
+      type: object
+      additionalProperties: false
+      required: [value, default]
+      properties:
+        value: {type: boolean}
+        default: {type: boolean}
+    SwapSetting:
+      type: object
+      additionalProperties: false
+      description: The thermistor swap. A change applies after a reboot. `active` is the mapping of this boot.
+      required: [value, default, active]
+      properties:
+        value: {type: boolean}
+        default: {type: boolean}
+        active: {type: boolean}
+    FollowAbove:
+      description: What AUTO does with a printer chamber target above `follow_max_c`. `clamp`, heat to `follow_max_c`. `ignore`, no heat.
+      type: string
+      enum: [clamp, ignore]
+    BootMode:
+      description: What the device does after a reboot. `off`, Off. `auto`, arm AUTO. `last`, arm AUTO only if AUTO was armed at the power loss. A latched fault, an inhibit or an unclean reset always blocks AUTO.
+      type: string
+      enum: ['off', auto, last]
+    HeaterMethod:
+      type: string
+      enum: [bangbang, pid]
+    TemperatureUnit:
+      type: string
+      enum: [c, f]
+    FollowAboveSetting:
+      type: object
+      additionalProperties: false
+      required: [value, default]
+      properties:
+        value: {$ref: '#/components/schemas/FollowAbove'}
+        default: {$ref: '#/components/schemas/FollowAbove'}
+    BootModeSetting:
+      type: object
+      additionalProperties: false
+      required: [value, default]
+      properties:
+        value: {$ref: '#/components/schemas/BootMode'}
+        default: {$ref: '#/components/schemas/BootMode'}
+    HeaterMethodSetting:
+      type: object
+      additionalProperties: false
+      required: [value, default]
+      properties:
+        value: {$ref: '#/components/schemas/HeaterMethod'}
+        default: {$ref: '#/components/schemas/HeaterMethod'}
+    TemperatureUnitSetting:
+      type: object
+      additionalProperties: false
+      required: [value, default]
+      properties:
+        value: {$ref: '#/components/schemas/TemperatureUnit'}
+        default: {$ref: '#/components/schemas/TemperatureUnit'}
+    Settings:
+      type: object
+      additionalProperties: false
+      required: [api_version, max_target_c, comms_timeout_s, cool_release_c, foldback_cut_c, filter_temp_c, filter_auto, follow_min_c, follow_max_c, follow_above, boot_mode, leds_enabled, swap_thermistors, chamber_offset_c, ptc_offset_c, heater_method, ui]
+      properties:
+        api_version: {const: 3}
+        max_target_c:
+          $ref: '#/components/schemas/NumberSetting'
+          description: The highest target of each mode.
+        comms_timeout_s:
+          $ref: '#/components/schemas/NumberSetting'
+          description: The heater latches off if the controller sends nothing for this time while it heats.
+        cool_release_c:
+          $ref: '#/components/schemas/NumberSetting'
+          description: After a run, the blower runs until the PTC element is below this temperature.
+        foldback_cut_c: {$ref: '#/components/schemas/FoldbackSetting'}
+        filter_temp_c:
+          $ref: '#/components/schemas/NumberSetting'
+          description: AUTO runs the blower alone from this bed temperature, if `filter_auto` is on.
+        filter_auto: {$ref: '#/components/schemas/BoolSetting'}
+        follow_min_c:
+          $ref: '#/components/schemas/NumberSetting'
+          description: AUTO does not heat for a printer chamber target below this value.
+        follow_max_c:
+          $ref: '#/components/schemas/NumberSetting'
+          description: The highest printer chamber target that AUTO follows. See `follow_above`.
+        follow_above: {$ref: '#/components/schemas/FollowAboveSetting'}
+        boot_mode: {$ref: '#/components/schemas/BootModeSetting'}
+        leds_enabled: {$ref: '#/components/schemas/BoolSetting'}
+        swap_thermistors: {$ref: '#/components/schemas/SwapSetting'}
+        chamber_offset_c: {$ref: '#/components/schemas/NumberSetting'}
+        ptc_offset_c: {$ref: '#/components/schemas/NumberSetting'}
+        heater_method: {$ref: '#/components/schemas/HeaterMethodSetting'}
+        ui:
+          type: object
+          additionalProperties: false
+          description: Settings of the web UI. The device only stores them.
+          required: [update_check, temperature_unit]
+          properties:
+            update_check:
+              $ref: '#/components/schemas/BoolSetting'
+              description: The page asks GitHub for a new release.
+            temperature_unit: {$ref: '#/components/schemas/TemperatureUnitSetting'}
+    SettingsPatch:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        max_target_c: {type: number}
+        comms_timeout_s: {type: integer}
+        cool_release_c: {type: number}
+        foldback_cut_c: {type: [number, 'null']}
+        filter_temp_c: {type: number}
+        filter_auto: {type: boolean}
+        follow_min_c: {type: integer}
+        follow_max_c: {type: integer}
+        follow_above: {$ref: '#/components/schemas/FollowAbove'}
+        boot_mode: {$ref: '#/components/schemas/BootMode'}
+        leds_enabled: {type: boolean}
+        swap_thermistors: {type: boolean}
+        chamber_offset_c: {type: number}
+        ptc_offset_c: {type: number}
+        heater_method: {$ref: '#/components/schemas/HeaterMethod'}
+        ui:
+          type: object
+          additionalProperties: false
+          minProperties: 1
+          properties:
+            update_check: {type: boolean}
+            temperature_unit: {$ref: '#/components/schemas/TemperatureUnit'}
+    FirstHeatAction:
+      type: string
+      enum: [rerun, apply_swap]
+    FirstHeatRequest:
+      type: object
+      additionalProperties: false
+      required: [action]
+      properties:
+        action: {$ref: '#/components/schemas/FirstHeatAction'}
+    Zone:
+      type: object
+      additionalProperties: false
+      required: [name, target_c, default_c, custom]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 11}
+        target_c:
+          type: integer
+          description: The chamber target. 0 is a zone with no heat.
+        default_c:
+          type: integer
+          description: The built-in target. 0 for a custom zone.
+        custom: {type: boolean}
+    Zones:
+      type: object
+      additionalProperties: false
+      required: [api_version, max_c, custom_max, zones]
+      properties:
+        api_version: {const: 3}
+        max_c: {type: integer}
+        custom_max: {type: integer}
+        zones:
+          type: array
+          items: {$ref: '#/components/schemas/Zone'}
+    ZonesPut:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        zones:
+          type: array
+          description: The zones to set. `max_c` and `custom_max` of `Zones` are the limits.
+          items:
+            type: object
+            additionalProperties: false
+            required: [name, target_c]
+            properties:
+              name: {type: string, minLength: 1, maxLength: 11}
+              target_c: {type: integer, minimum: 0}
+        remove:
+          type: array
+          items: {type: string, minLength: 1, maxLength: 11}
     ActorKind:
       type: string
       enum: [web, klipper]

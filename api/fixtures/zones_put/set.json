@@ -1,0 +1,9 @@
+{
+	"zones":	[{
+			"name":	"petg",
+			"target_c":	40
+		}, {
+			"name":	"PC-CF",
+			"target_c":	55
+		}]
+}

@@ -246,12 +246,16 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
     - the safety values of `/settings` ([pb_httpd.c:963-1017][db-settings]), the follow range, `boot_mode`, `leds_enabled`
     - the thermistor swap, the calibration offsets, the heater method
     - `ui.update_check` (default on) and `ui.temperature_unit` (`c` or `f`)
-  - `PATCH /api/v3/settings` with a JSON body. One bad field changes nothing. An error is `{"error":"invalid_setting","field":"max","constraint":"maximum","limit":70}`.
-  - `POST /api/v3/first-heat` with `rerun` or `apply_swap`.
-  - `GET` and `PUT /api/v3/zones`.
-  - Add the JSON body to the httpd fuzz target.
+  - The names tell the unit: `max_target_c`, `comms_timeout_s`, `cool_release_c`, `foldback_cut_c` (`null` is auto, the value of the board), `filter_temp_c`, `follow_min_c`, `follow_max_c`. v2 keeps its names (`max`, `comms_ms`, `fb_cut`).
+  - The limits and defaults come from the constants of `pb_heater`, `pb_policy` and `pb_ntc`. The schema has only the types: the device reports the limits.
+  - `PATCH /api/v3/settings` with a JSON body. One bad field changes nothing. An error is `{"error":"invalid_setting","field":"max_target_c","constraint":"maximum","limit":70}`. v2 clamps a value out of range. v3 rejects it.
+  - The apply step calls the setters of v2 in the order of v2. A lower `max_target_c` also lowers the follow range.
+  - The device stores the `ui` settings in NVS. It does not use them.
+  - `POST /api/v3/first-heat` with `{"action": "rerun"}` or `{"action": "apply_swap"}`. `apply_swap` without a stored `wrong_roles` result gives 409 `no_wrong_roles_result`.
+  - `GET` and `PUT /api/v3/zones`. A PUT has `zones` (set or add) and `remove` (custom zones only). It is all or nothing, as the PATCH.
+  - The parsers are pure (`pb_api_v3_settings.c`) and have host tests. Add the JSON bodies to the httpd fuzz target, with the methods PUT and PATCH.
 - **Acceptance:** Host tests of the parser for each field and each error.
-- **Test first:** `{"max": 99}`. It expects `invalid_setting` with `field: "max"`.
+- **Test first:** `{"max_target_c": 99}`. It expects `invalid_setting` with `field: "max_target_c"`.
 - **Depends on:** C2. **Size:** M.
 
 ### C9. Sessions, the bearer token and the read token

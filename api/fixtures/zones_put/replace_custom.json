@@ -1,0 +1,7 @@
+{
+	"remove":	["PCTG"],
+	"zones":	[{
+			"name":	"ASA",
+			"target_c":	50
+		}]
+}

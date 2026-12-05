@@ -9,11 +9,16 @@
 #include "pb_api_v3_json.h"
 #include "pb_api_v3_printer.h"
 #include "pb_api_v3_command.h"
+#include "pb_api_v3_settings.h"
 #include "pb_httpd_replay.h"
 #include "pb_api_v3_routes.h"   // generated
 #include "pb_httpd.h"
 #include "pb_httpd_internal.h"
 #include "pb_heater.h"
+#include "pb_ntc.h"
+#include "pb_leds.h"
+#include "dc_bambu.h"
+#include "nvs.h"
 #include "pb_policy.h"
 #include "pb_metrics.h"
 #include "esp_timer.h"
@@ -285,19 +290,25 @@ static pb_policy_result_t run_command(const pb_v3_command_t *c)
     }
 }
 
-esp_err_t pb_v3_post_command(httpd_req_t *req)
+// The auth check of a write, the same check as v2. On a failure it sends the
+// error and returns true: the handler then returns ESP_FAIL, so that httpd
+// closes the socket and does not read the body (pb_httpd.h).
+static bool v3_auth_reject(httpd_req_t *req)
 {
     pb_auth_result_t auth = pb_httpd_auth_check(req);
-    if (auth != PB_AUTH_OK) {
-        // ESP_FAIL: httpd closes the socket and does not read the body (pb_httpd.h).
-        if (auth == PB_AUTH_LOCKED)
-            v3_error(req, "429 Too Many Requests", PB_V3_ERROR_CODE_AUTH_LOCKED);
-        else if (auth == PB_AUTH_TOKEN_REQUIRED)
-            v3_error(req, "403 Forbidden", PB_V3_ERROR_CODE_TOKEN_REQUIRED);
-        else
-            v3_error(req, "403 Forbidden", PB_V3_ERROR_CODE_AUTH_FAILED);
-        return ESP_FAIL;
-    }
+    if (auth == PB_AUTH_OK) return false;
+    if (auth == PB_AUTH_LOCKED)
+        v3_error(req, "429 Too Many Requests", PB_V3_ERROR_CODE_AUTH_LOCKED);
+    else if (auth == PB_AUTH_TOKEN_REQUIRED)
+        v3_error(req, "403 Forbidden", PB_V3_ERROR_CODE_TOKEN_REQUIRED);
+    else
+        v3_error(req, "403 Forbidden", PB_V3_ERROR_CODE_AUTH_FAILED);
+    return true;
+}
+
+esp_err_t pb_v3_post_command(httpd_req_t *req)
+{
+    if (v3_auth_reject(req)) return ESP_FAIL;
     cJSON *root = pb_httpd_recv_json(req);
     pb_v3_command_t c;
     bool parsed = pb_v3_command_parse(root, &c);
@@ -347,6 +358,259 @@ esp_err_t pb_v3_post_command(httpd_req_t *req)
     else
         cJSON_free(out);
     return r;
+}
+
+// ---- /api/v3/settings and /api/v3/first-heat -------------------------------------------
+
+_Static_assert((int)PB_BOOT_MODE_OFF == (int)PB_V3_BOOT_MODE_OFF &&
+               (int)PB_BOOT_MODE_AUTO == (int)PB_V3_BOOT_MODE_AUTO &&
+               (int)PB_BOOT_MODE_LAST == (int)PB_V3_BOOT_MODE_LAST &&
+               PB_V3_BOOT_MODE__COUNT == 3, "BootMode of api/openapi.yaml has the order of pb_boot_mode_t");
+_Static_assert((int)PB_HEATER_METHOD_BANGBANG == (int)PB_V3_HEATER_METHOD_BANGBANG &&
+               (int)PB_HEATER_METHOD_PID == (int)PB_V3_HEATER_METHOD_PID &&
+               PB_V3_HEATER_METHOD__COUNT == 2,
+               "HeaterMethod of api/openapi.yaml has the order of pb_heater_method_t");
+
+// The settings of the web UI. The device only stores them, in the namespace of
+// the control token. A missing or bad value gives the default.
+#define UI_NVS_NS     "app_nvs"
+#define UI_KEY_UPDATE "ui_upd"
+#define UI_KEY_UNIT   "ui_unit"
+
+static void ui_prefs_get(bool *update_check, pb_v3_temperature_unit_t *unit)
+{
+    *update_check = PB_V3_UI_UPDATE_DEF;
+    *unit = PB_V3_UI_UNIT_DEF;
+    nvs_handle_t h;
+    if (nvs_open(UI_NVS_NS, NVS_READONLY, &h) != ESP_OK) return;
+    uint8_t v;
+    if (nvs_get_u8(h, UI_KEY_UPDATE, &v) == ESP_OK) *update_check = v != 0;
+    if (nvs_get_u8(h, UI_KEY_UNIT, &v) == ESP_OK && v < PB_V3_TEMPERATURE_UNIT__COUNT)
+        *unit = (pb_v3_temperature_unit_t)v;
+    nvs_close(h);
+}
+
+static esp_err_t ui_prefs_set(const char *key, uint8_t v)
+{
+    nvs_handle_t h;
+    esp_err_t err = nvs_open(UI_NVS_NS, NVS_READWRITE, &h);
+    if (err != ESP_OK) return err;
+    err = nvs_set_u8(h, key, v);
+    if (err == ESP_OK) err = nvs_commit(h);
+    nvs_close(h);
+    return err;
+}
+
+static void settings_now(pb_v3_settings_t *s, pb_v3_settings_limits_t *l)
+{
+    pb_policy_params_t pp;
+    pb_policy_get_params(&pp);
+    *s = (pb_v3_settings_t){
+        .max_target_c = pb_heater_get_max_target_c(),
+        .comms_timeout_s = pb_heater_get_comms_timeout_ms() / 1000u,
+        .cool_release_c = pb_heater_get_cool_release_c(),
+        .foldback_cut_c = pb_heater_get_fb_cut_c(),
+        .filter_temp_c = pb_policy_get_filter_temp_c(),
+        .filter_auto = pb_policy_get_filter_auto_enable(),
+        .follow_min_c = pp.follow_min_c,
+        .follow_max_c = pp.follow_max_c,
+        .follow_above = pp.follow_ignore_above ? PB_V3_FOLLOW_ABOVE_IGNORE : PB_V3_FOLLOW_ABOVE_CLAMP,
+        .boot_mode = (unsigned)pp.boot_mode < PB_V3_BOOT_MODE__COUNT
+            ? (pb_v3_boot_mode_t)pp.boot_mode : PB_V3_BOOT_MODE_OFF,
+        .leds_enabled = pb_leds_get_enabled(),
+        .swap_thermistors = pb_ntc_get_swap_thermistors(),
+        .chamber_offset_c = pb_ntc_get_offset_c(PB_NTC_CHAMBER),
+        .ptc_offset_c = pb_ntc_get_offset_c(PB_NTC_PTC),
+        .heater_method = pb_heater_get_method() == PB_HEATER_METHOD_PID
+            ? PB_V3_HEATER_METHOD_PID : PB_V3_HEATER_METHOD_BANGBANG,
+    };
+    ui_prefs_get(&s->ui_update_check, &s->ui_temperature_unit);
+
+    float fb_cut, fb_resume;
+    pb_heater_foldback_thresholds(pb_ntc_rref_kohm(), &fb_cut, &fb_resume);
+    *l = (pb_v3_settings_limits_t){
+        .max_target_c = { PB_HEATER_MIN_TARGET_C, PB_HEATER_ABS_MAX_TARGET_C,
+                          PB_HEATER_MAX_TARGET_C_DEFAULT },
+        .comms_timeout_s = { PB_HEATER_COMMS_TIMEOUT_MS_MIN / 1000, PB_HEATER_COMMS_TIMEOUT_MS_MAX / 1000,
+                             PB_HEATER_COMMS_TIMEOUT_MS_DEFAULT / 1000 },
+        .cool_release_c = { PB_HEATER_COOL_RELEASE_MIN_C, PB_HEATER_COOL_RELEASE_MAX_C,
+                            PB_HEATER_COOL_RELEASE_C_DEFAULT },
+        .foldback_cut_c = { PB_HEATER_FB_CUT_MIN_C, PB_HEATER_FB_CUT_MAX_C, 0.0f },
+        .foldback_auto_c = fb_cut,
+        .filter_temp_c = { PB_POLICY_FILTER_TEMP_MIN_C, PB_POLICY_FILTER_TEMP_MAX_C,
+                           PB_DEFAULT_FILTER_TEMP_C },
+        .filter_auto_def = PB_DEFAULT_FILTER_AUTO_EN,
+        .follow_lowest_c = PB_POLICY_FOLLOW_LOWEST_C,
+        .follow_min_def = PB_POLICY_FOLLOW_MIN_DEFAULT_C,
+        .follow_max_def = PB_POLICY_FOLLOW_MAX_DEFAULT_C,
+        .offset_max_c = PB_NTC_OFFSET_MAX_C,
+        .swap_active = pb_ntc_get_swap_thermistors_active(),
+    };
+}
+
+static esp_err_t v3_settings_send(httpd_req_t *req)
+{
+    pb_v3_settings_t s;
+    pb_v3_settings_limits_t l;
+    settings_now(&s, &l);
+    return v3_send(req, pb_v3_settings_json(&s, &l));
+}
+
+esp_err_t pb_v3_get_settings(httpd_req_t *req)
+{
+    return v3_settings_send(req);
+}
+
+static esp_err_t persist_failed(httpd_req_t *req, const char *what)
+{
+    ESP_LOGW(TAG_V3, "settings: could not save %s", what);
+    return v3_error(req, "500 Internal Server Error", PB_V3_ERROR_CODE_PERSIST_FAILED);
+}
+
+static esp_err_t setting_error(httpd_req_t *req, const pb_v3_setting_error_t *err)
+{
+    ESP_LOGI(TAG_V3, "settings: %s: %s", err->field, pb_v3_setting_constraint_str(err->constraint));
+    cJSON *o = pb_v3_setting_error_json(err);
+    httpd_resp_set_status(req, "400 Bad Request");
+    return v3_send(req, o);
+}
+
+// Apply the checked changes with the setters of v2, in the order of v2
+// (pb_httpd.c settings_post). The setters clamp again and persist.
+static esp_err_t settings_apply(httpd_req_t *req, const pb_v3_settings_t *n, uint32_t c)
+{
+    if (c & PB_V3_SET_MAX_TARGET) {
+        pb_heater_set_max_target_c(n->max_target_c);
+        pb_policy_follow_fit_to_max(pb_heater_get_max_target_c());
+    }
+    if (c & PB_V3_SET_COMMS) pb_heater_set_comms_timeout_ms(n->comms_timeout_s * 1000u);
+    if (c & PB_V3_SET_COOL_RELEASE) pb_heater_set_cool_release_c(n->cool_release_c);
+    if (c & PB_V3_SET_FOLDBACK) pb_heater_set_fb_cut_c(n->foldback_cut_c);
+    if ((c & (PB_V3_SET_FILTER_TEMP | PB_V3_SET_FILTER_AUTO))
+            && pb_policy_set_filter_config(n->filter_temp_c, n->filter_auto) != PB_POLICY_OK)
+        return persist_failed(req, "the filtration band");
+    if ((c & PB_V3_SET_FOLLOW)
+            && pb_policy_set_follow_range(n->follow_min_c, n->follow_max_c,
+                                          n->follow_above == PB_V3_FOLLOW_ABOVE_IGNORE)
+               != PB_POLICY_OK)
+        return persist_failed(req, "the follow range");
+    if ((c & PB_V3_SET_LEDS) && pb_leds_set_enabled(n->leds_enabled) != ESP_OK)
+        return persist_failed(req, "the LED setting");
+    if ((c & PB_V3_SET_BOOT_MODE)
+            && pb_policy_set_boot_mode((pb_boot_mode_t)n->boot_mode) != PB_POLICY_OK)
+        return persist_failed(req, "the boot mode");
+    if ((c & PB_V3_SET_SWAP) && pb_ntc_set_swap_thermistors(n->swap_thermistors) != ESP_OK)
+        return persist_failed(req, "the thermistor mapping");
+    if ((c & PB_V3_SET_CHAMBER_OFF) && pb_ntc_set_offset_c(PB_NTC_CHAMBER, n->chamber_offset_c) != ESP_OK)
+        return persist_failed(req, "the chamber offset");
+    if ((c & PB_V3_SET_PTC_OFF) && pb_ntc_set_offset_c(PB_NTC_PTC, n->ptc_offset_c) != ESP_OK)
+        return persist_failed(req, "the PTC offset");
+    if ((c & PB_V3_SET_METHOD)
+            && pb_heater_set_method(n->heater_method == PB_V3_HEATER_METHOD_PID
+                                    ? PB_HEATER_METHOD_PID : PB_HEATER_METHOD_BANGBANG) != ESP_OK)
+        return persist_failed(req, "the heater method");
+    if ((c & PB_V3_SET_UI_UPDATE) && ui_prefs_set(UI_KEY_UPDATE, n->ui_update_check) != ESP_OK)
+        return persist_failed(req, "ui.update_check");
+    if ((c & PB_V3_SET_UI_UNIT) && ui_prefs_set(UI_KEY_UNIT, (uint8_t)n->ui_temperature_unit) != ESP_OK)
+        return persist_failed(req, "ui.temperature_unit");
+    ESP_LOGI(TAG_V3, "settings: changed 0x%04lx", (unsigned long)c);
+    return v3_settings_send(req);
+}
+
+esp_err_t pb_v3_patch_settings(httpd_req_t *req)
+{
+    if (v3_auth_reject(req)) return ESP_FAIL;
+    cJSON *body = pb_httpd_recv_json(req);
+    if (!body) return v3_error(req, "400 Bad Request", PB_V3_ERROR_CODE_INVALID_COMMAND);
+    pb_v3_settings_t cur, next;
+    pb_v3_settings_limits_t lim;
+    settings_now(&cur, &lim);
+    uint32_t changed;
+    pb_v3_setting_error_t err;
+    bool ok = pb_v3_settings_patch(body, &cur, &lim, &next, &changed, &err);
+    cJSON_Delete(body);
+    if (!ok) return setting_error(req, &err);
+    return settings_apply(req, &next, changed);
+}
+
+esp_err_t pb_v3_post_first_heat(httpd_req_t *req)
+{
+    if (v3_auth_reject(req)) return ESP_FAIL;
+    cJSON *body = pb_httpd_recv_json(req);
+    pb_v3_first_heat_action_t action;
+    bool ok = pb_v3_first_heat_parse(body, &action);
+    cJSON_Delete(body);
+    if (!ok) return v3_error(req, "400 Bad Request", PB_V3_ERROR_CODE_INVALID_COMMAND);
+    if (action == PB_V3_FIRST_HEAT_ACTION_APPLY_SWAP) {
+        // The swap is right only if the plugs are crossed: a wrong_roles result
+        // can also be a PTC sensor off the element (advice_code). The firmware
+        // never swaps by itself.
+        pb_heater_first_heat_t fh;
+        pb_heater_get_first_heat(&fh);
+        if (fh.stored != PB_FH_STORED_WRONG_ROLES)
+            return v3_error(req, "409 Conflict", PB_V3_ERROR_CODE_NO_WRONG_ROLES_RESULT);
+        if (pb_ntc_set_swap_thermistors(!pb_ntc_get_swap_thermistors_active()) != ESP_OK)
+            return persist_failed(req, "the thermistor mapping");
+    } else if (pb_heater_first_heat_rerun() != ESP_OK) {
+        return persist_failed(req, "the first-heat re-run");
+    }
+    ESP_LOGI(TAG_V3, "first-heat: %s", pb_v3_first_heat_action_str(action));
+    return v3_settings_send(req);
+}
+
+// ---- /api/v3/zones ----------------------------------------------------------------------
+
+_Static_assert(DC_BAMBU_ZONE_MAX <= PB_V3_ZONES_MAX, "a PUT can name each zone");
+
+static unsigned zones_now(pb_v3_zone_t *out)
+{
+    dc_bambu_zone_t z[DC_BAMBU_ZONE_MAX];
+    int n = dc_bambu_zone_get_all(z, DC_BAMBU_ZONE_MAX);
+    unsigned k = 0;
+    for (int i = 0; i < n && k < PB_V3_ZONES_MAX; i++, k++) {
+        out[k] = (pb_v3_zone_t){ .target_c = z[i].target_c, .default_c = z[i].default_c,
+                                 .custom = z[i].custom };
+        snprintf(out[k].name, sizeof out[k].name, "%.*s", PB_V3_ZONE_NAME_MAX, z[i].name);
+    }
+    return k;
+}
+
+static esp_err_t v3_zones_send(httpd_req_t *req)
+{
+    pb_v3_zone_t z[PB_V3_ZONES_MAX];
+    unsigned n = zones_now(z);
+    return v3_send(req, pb_v3_zones_json(z, n, (unsigned)PB_HEATER_ABS_MAX_TARGET_C,
+                                         DC_BAMBU_CUSTOM_MAX));
+}
+
+esp_err_t pb_v3_get_zones(httpd_req_t *req)
+{
+    return v3_zones_send(req);
+}
+
+esp_err_t pb_v3_put_zones(httpd_req_t *req)
+{
+    if (v3_auth_reject(req)) return ESP_FAIL;
+    cJSON *body = pb_httpd_recv_json(req);
+    if (!body) return v3_error(req, "400 Bad Request", PB_V3_ERROR_CODE_INVALID_COMMAND);
+    pb_v3_zone_t z[PB_V3_ZONES_MAX];
+    unsigned n = zones_now(z);
+    // The put struct is about 600 bytes: keep it off the httpd stack.
+    static pb_v3_zones_put_t put;
+    pb_v3_setting_error_t err;
+    bool ok = pb_v3_zones_put_parse(body, z, n, (unsigned)PB_HEATER_ABS_MAX_TARGET_C,
+                                    DC_BAMBU_CUSTOM_MAX, &put, &err);
+    cJSON_Delete(body);
+    if (!ok) return setting_error(req, &err);
+    // Remove first: a removed custom zone frees its place for a new one.
+    for (unsigned i = 0; i < put.n_remove; i++)
+        if (dc_bambu_zone_remove(put.remove[i]) != ESP_OK)
+            return persist_failed(req, "a zone");
+    for (unsigned i = 0; i < put.n_set; i++)
+        if (dc_bambu_zone_set(put.set[i].name, put.set[i].target_c) != ESP_OK)
+            return persist_failed(req, "a zone");
+    ESP_LOGI(TAG_V3, "zones: %u set, %u removed", put.n_set, put.n_remove);
+    return v3_zones_send(req);
 }
 
 // ---- GET /api/v3/events -----------------------------------------------------------------
@@ -472,6 +736,8 @@ esp_err_t pb_api_v3_register(httpd_handle_t server)
     static const httpd_uri_t not_found[] = {
         { .uri = "/api/v3/*", .method = HTTP_GET,  .handler = v3_not_found },
         { .uri = "/api/v3/*", .method = HTTP_POST, .handler = v3_not_found },
+        { .uri = "/api/v3/*", .method = HTTP_PUT, .handler = v3_not_found },
+        { .uri = "/api/v3/*", .method = HTTP_PATCH, .handler = v3_not_found },
     };
     for (size_t i = 0; i < sizeof not_found / sizeof not_found[0]; i++) {
         esp_err_t err = pb_httpd_register_route(server, &not_found[i]);

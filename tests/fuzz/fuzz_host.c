@@ -322,7 +322,9 @@ void fuzz_check_routes(const char *const *routes, size_t count)
     for (size_t i = 0; i < count; i++) {
         const char *sp = strchr(routes[i], ' ');
         FUZZ_CHECK(sp != NULL, "bad route in the list");
-        httpd_method_t m = !strncmp(routes[i], "GET ", 4) ? HTTP_GET : HTTP_POST;
+        httpd_method_t m = !strncmp(routes[i], "GET ", 4) ? HTTP_GET
+                         : !strncmp(routes[i], "PUT ", 4) ? HTTP_PUT
+                         : !strncmp(routes[i], "PATCH ", 6) ? HTTP_PATCH : HTTP_POST;
         if (!fuzz_find_route(m, sp + 1)) {
             fprintf(stderr, "route not registered: %s\n", routes[i]);
             fuzz_fail(__FILE__, __LINE__, "an expected route is not registered");
@@ -635,6 +637,8 @@ bool fuzz_next_request(const uint8_t **data, size_t *size, fuzz_request_t *req)
     }
     if (!strcmp(line, "GET")) req->method = HTTP_GET;
     else if (!strcmp(line, "POST")) req->method = HTTP_POST;
+    else if (!strcmp(line, "PUT")) req->method = HTTP_PUT;
+    else if (!strcmp(line, "PATCH")) req->method = HTTP_PATCH;
     else { req->uri[0] = '\0'; return true; }
     char *uri = sp + 1;
     char *q = strchr(uri, '?');
@@ -711,7 +715,8 @@ void fuzz_run(const fuzz_route_t *route, const fuzz_request_t *req, fuzz_respons
     // FUZZ_TRACE=1 prints each request and response, to check a seed by hand.
     if (getenv("FUZZ_TRACE"))
         fprintf(stderr, "%s %s -> %d (%u changes) %.300s\n",
-                req->method == HTTP_GET ? "GET" : "POST", req->uri, resp->status,
+                req->method == HTTP_GET ? "GET" : req->method == HTTP_PUT ? "PUT"
+                : req->method == HTTP_PATCH ? "PATCH" : "POST", req->uri, resp->status,
                 s_mutations - before, resp->body ? resp->body : "");
     for (int i = 0; i < 8; i++)
         FUZZ_CHECK(!s_open_ns[i][0], "NVS handle left open after the request");

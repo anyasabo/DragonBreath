@@ -1,0 +1,7 @@
+{
+	"zones":	[{
+			"name":	"ABS",
+			"target_c":	5,
+			"x":	1
+		}]
+}

@@ -1,0 +1,93 @@
+{
+	"api_version":	3,
+	"max_target_c":	{
+		"value":	70.0,
+		"min":	30.0,
+		"max":	70.0,
+		"default":	70.0
+	},
+	"comms_timeout_s":	{
+		"value":	300.0,
+		"min":	10.0,
+		"max":	300.0,
+		"default":	300.0
+	},
+	"cool_release_c":	{
+		"value":	40.0,
+		"min":	30.0,
+		"max":	65.0,
+		"default":	40.0
+	},
+	"foldback_cut_c":	{
+		"value":	null,
+		"min":	90.0,
+		"max":	104.0,
+		"default":	null,
+		"auto_c":	100.0
+	},
+	"filter_temp_c":	{
+		"value":	30.0,
+		"min":	20.0,
+		"max":	60.0,
+		"default":	30.0
+	},
+	"filter_auto":	{
+		"value":	false,
+		"default":	false
+	},
+	"follow_min_c":	{
+		"value":	40.0,
+		"min":	30.0,
+		"max":	70.0,
+		"default":	40.0
+	},
+	"follow_max_c":	{
+		"value":	70.0,
+		"min":	30.0,
+		"max":	70.0,
+		"default":	70.0
+	},
+	"follow_above":	{
+		"value":	"clamp",
+		"default":	"clamp"
+	},
+	"boot_mode":	{
+		"value":	"off",
+		"default":	"off"
+	},
+	"leds_enabled":	{
+		"value":	true,
+		"default":	true
+	},
+	"swap_thermistors":	{
+		"value":	false,
+		"default":	false,
+		"active":	false
+	},
+	"chamber_offset_c":	{
+		"value":	0.0,
+		"min":	-5.0,
+		"max":	5.0,
+		"default":	0.0
+	},
+	"ptc_offset_c":	{
+		"value":	-1.5,
+		"min":	-5.0,
+		"max":	5.0,
+		"default":	0.0
+	},
+	"heater_method":	{
+		"value":	"bangbang",
+		"default":	"bangbang"
+	},
+	"ui":	{
+		"update_check":	{
+			"value":	true,
+			"default":	true
+		},
+		"temperature_unit":	{
+			"value":	"c",
+			"default":	"c"
+		}
+	}
+}

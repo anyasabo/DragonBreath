@@ -31,10 +31,16 @@ SCHEMAS = {
     "command": "CommandRequest",
     "command_response": "CommandResponse",
     "error": "Error",
+    "settings": "Settings",
+    "settings_patch": "SettingsPatch",
+    "zones": "Zones",
+    "zones_put": "ZonesPut",
 }
 # The kinds that must fail their schema.
 INVALID = {
     "command_invalid": "CommandRequest",
+    "settings_patch_invalid": "SettingsPatch",
+    "zones_put_invalid": "ZonesPut",
 }
 
 

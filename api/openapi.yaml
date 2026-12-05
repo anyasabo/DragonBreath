@@ -274,6 +274,91 @@ paths:
         '403': {$ref: '#/components/responses/Error'}
         '429': {$ref: '#/components/responses/Error'}
         '500': {$ref: '#/components/responses/Error'}
+  /api/v3/logs:
+    get:
+      tags: [device]
+      operationId: getLogs
+      summary: The event log of this boot, with the field names of the Elastic Common Schema.
+      description: |
+        The ring of notable events (dc_evlog), oldest first. Each entry has the ECS fields `@timestamp` (null if the clock is not set), `log.level`, `message`, `event.action` and `event.code`, and `uptime_ms`. The syslog output does not change in phase C.
+      security:
+        - {}
+      responses:
+        '200':
+          description: The log.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Logs'}
+        '500': {$ref: '#/components/responses/Error'}
+  /api/v3/device/restart:
+    post:
+      tags: [device]
+      operationId: postDeviceRestart
+      summary: Restart the device.
+      description: Refused while the device is armed (409 `heater_active`).
+      security:
+        - controlHeader: []
+        - {session: [], controlHeader: []}
+        - bearer: []
+      responses:
+        '202':
+          description: The device runs the action after the response.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DeviceActionResponse'}
+        '400': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/Error'}
+        '500': {$ref: '#/components/responses/Error'}
+  /api/v3/device/boot-inactive:
+    post:
+      tags: [device]
+      operationId: postDeviceBootInactive
+      summary: Boot the firmware of the inactive slot (see `inactive_slot` of the info).
+      description: |
+        Refused while the device is armed (409 `heater_active`), while a rollback can lose a fault latch (409 `fault_latched`), or if the slot has no image (409 `empty_slot`).
+      security:
+        - controlHeader: []
+        - {session: [], controlHeader: []}
+        - bearer: []
+      responses:
+        '202':
+          description: The device runs the action after the response.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DeviceActionResponse'}
+        '400': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/Error'}
+        '500': {$ref: '#/components/responses/Error'}
+  /api/v3/device/factory-reset:
+    post:
+      tags: [device]
+      operationId: postDeviceFactoryReset
+      summary: Erase the settings (Wi-Fi, the token, the safety values) and restart in setup mode.
+      description: Needs the body `{"confirm":"factory-reset"}` (else 400 `confirmation_required`). Refused while the device is armed (409 `heater_active`).
+      security:
+        - controlHeader: []
+        - {session: [], controlHeader: []}
+        - bearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/FactoryResetRequest'}
+      responses:
+        '202':
+          description: The device runs the action after the response.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DeviceActionResponse'}
+        '400': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/Error'}
+        '500': {$ref: '#/components/responses/Error'}
   /api/v1/provisioning:
     get:
       tags: [portal]
@@ -711,8 +796,11 @@ components:
         - `persist_failed`: `clear_fault` cleared the latch in RAM, but the flash write failed. The latch stays. For a setting: the flash write failed.
         - `invalid_setting`: a field of a settings or zones body is not valid. See `field`, `constraint` and `limit`.
         - `no_wrong_roles_result`: `apply_swap` needs a stored `wrong_roles` result of the first-heat check.
+        - `heater_active`: a device action while the device is armed. Turn it off first.
+        - `confirmation_required`: a factory reset needs `{"confirm":"factory-reset"}`.
+        - `empty_slot`: the inactive slot has no image.
       type: string
-      enum: [not_found, internal, auth_failed, token_required, auth_locked, invalid_command, revision_conflict, fault_latched, inhibited, busy, persist_failed, invalid_setting, no_wrong_roles_result]
+      enum: [not_found, internal, auth_failed, token_required, auth_locked, invalid_command, revision_conflict, fault_latched, inhibited, busy, persist_failed, invalid_setting, no_wrong_roles_result, heater_active, confirmation_required, empty_slot]
     Error:
       type: object
       additionalProperties: false
@@ -969,6 +1057,52 @@ components:
       required: [token_set]
       properties:
         token_set: {type: boolean}
+    LogLevel:
+      description: The ECS `log.level`. The event ring has only notable events, so each entry is `info` today.
+      type: string
+      enum: [error, warn, info, debug]
+    LogEntry:
+      type: object
+      additionalProperties: false
+      required: ['@timestamp', log.level, message, event.action, event.code, uptime_ms]
+      properties:
+        '@timestamp':
+          type: [string, 'null']
+          format: date-time
+          description: UTC with ms. null if the clock is not set (no SNTP time yet).
+        log.level: {$ref: '#/components/schemas/LogLevel'}
+        message: {type: string}
+        event.action:
+          type: [string, 'null']
+          description: What made the event, the text before the first colon (`btn`, `printer`). null if the text has no such prefix.
+        event.code:
+          type: [string, 'null']
+          description: A stable code of the event. null today. A later item adds codes to the producers.
+        uptime_ms: {type: integer, minimum: 0}
+    Logs:
+      type: object
+      additionalProperties: false
+      required: [api_version, entries]
+      properties:
+        api_version: {const: 3}
+        entries:
+          type: array
+          items: {$ref: '#/components/schemas/LogEntry'}
+    DeviceAction:
+      type: string
+      enum: [restart, boot_inactive, factory_reset]
+    DeviceActionResponse:
+      type: object
+      additionalProperties: false
+      required: [action]
+      properties:
+        action: {$ref: '#/components/schemas/DeviceAction'}
+    FactoryResetRequest:
+      type: object
+      additionalProperties: false
+      required: [confirm]
+      properties:
+        confirm: {const: factory-reset}
     ActorKind:
       type: string
       enum: [web, klipper]

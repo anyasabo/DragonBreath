@@ -8,7 +8,7 @@ endif()
 idf_component_register(
     SRCS "pb_httpd.c" "pb_httpd_metrics.c" "pb_auth.c" "pb_httpd_replay.c"
          "pb_api_v3.c" "pb_api_v3_json.c" "pb_api_v3_printer.c" "pb_api_v3_command.c"
-         "pb_api_v3_settings.c"
+         "pb_api_v3_settings.c" "pb_api_v3_device.c"
     INCLUDE_DIRS "include"
     REQUIRES esp_http_server pb_heater pb_ntc pb_leds pb_policy dc_source dc_bambu dc_moonraker dc_prusa dc_evlog ${PB_HTTPD_JSON} nvs_flash app_update
              esp_wifi esp_netif esp_timer esp_system pb_metrics pb_netlog pb_api

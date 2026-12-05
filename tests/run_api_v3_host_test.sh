@@ -25,6 +25,7 @@ sh "$root/tests/gen_api_v3.sh" "$out.gen"
   "$root/components/pb_httpd/pb_api_v3_printer.c" \
   "$root/components/pb_httpd/pb_api_v3_command.c" \
   "$root/components/pb_httpd/pb_api_v3_settings.c" \
+  "$root/components/pb_httpd/pb_api_v3_device.c" \
   "$root/components/pb_policy/pb_policy_status.c" \
   "$root/tests/vendor/cjson/cJSON.c" \
   "$root/tests/pb_api_v3_host_test.c" \

@@ -1472,6 +1472,11 @@ static bool device_armed(void)
     return snap.mode != PB_MODE_OFF || snap.heater_output;
 }
 
+bool pb_httpd_device_armed(void)
+{
+    return device_armed();
+}
+
 // True (and already responded with 409) when a mutating maintenance action must
 // be refused because the device is armed/on.
 static bool refuse_while_heating(httpd_req_t *req, const char *message)

@@ -10,6 +10,8 @@
 #include "pb_api_v3_printer.h"
 #include "pb_api_v3_command.h"
 #include "pb_api_v3_settings.h"
+#include "pb_api_v3_device.h"
+#include "dc_evlog.h"
 #include "pb_httpd_replay.h"
 #include "pb_api_v3_routes.h"   // generated
 #include "pb_httpd.h"
@@ -37,6 +39,8 @@
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
+#include <stdlib.h>
+#include <sys/time.h>
 #include <sys/socket.h>
 
 // The top CMakeLists.txt defines both: DB_BUILD_RELEASE is 1 for a build of a
@@ -689,6 +693,110 @@ esp_err_t pb_v3_post_token(httpd_req_t *req)
     v3_headers(req);
     return httpd_resp_sendstr(req, body_out);
 }
+
+// ---- /api/v3/logs and /api/v3/device ----------------------------------------------------
+
+// The Unix time now in ms, or 0 if SNTP has not set the clock (a time before
+// 2024 is the clock of a fresh boot).
+static int64_t wall_now_ms(void)
+{
+    struct timeval tv;
+    if (gettimeofday(&tv, NULL) != 0 || tv.tv_sec < 1704067200) return 0;
+    return (int64_t)tv.tv_sec * 1000 + tv.tv_usec / 1000;
+}
+
+esp_err_t pb_v3_get_logs(httpd_req_t *req)
+{
+    dc_evlog_entry_t *raw = calloc(DC_EVLOG_MAX_ENTRIES, sizeof *raw);
+    pb_v3_log_entry_t *e = calloc(DC_EVLOG_MAX_ENTRIES, sizeof *e);
+    if (!raw || !e) {
+        free(raw);
+        free(e);
+        return v3_error(req, "500 Internal Server Error", PB_V3_ERROR_CODE_INTERNAL);
+    }
+    size_t n = dc_evlog_snapshot(raw, DC_EVLOG_MAX_ENTRIES);
+    for (size_t i = 0; i < n; i++) e[i] = (pb_v3_log_entry_t){ raw[i].ms, raw[i].text };
+    uint32_t now_ms = (uint32_t)(esp_timer_get_time() / 1000);
+    cJSON *o = pb_v3_logs_json(e, n, now_ms, wall_now_ms());
+    free(e);
+    free(raw);
+    return v3_send(req, o);
+}
+
+static void v3_reboot_task(void *arg)
+{
+    (void)arg;
+    vTaskDelay(pdMS_TO_TICKS(1200));   // the response flushes first
+    esp_restart();
+}
+
+// Check, then send 202 {"action"} and restart from a task, as v2.
+static esp_err_t device_action(httpd_req_t *req, pb_v3_device_action_t action, bool confirmed)
+{
+    const char *status;
+    pb_v3_error_code_t code;
+    if (!pb_v3_device_check(action, pb_httpd_device_armed(), pb_heater_rollback_can_lose_latch(),
+                            confirmed, &status, &code)) {
+        ESP_LOGI(TAG_V3, "device %s: %s", pb_v3_device_action_str(action), pb_v3_error_code_str(code));
+        return v3_error(req, status, code);
+    }
+    if (action == PB_V3_DEVICE_ACTION_BOOT_INACTIVE) {
+        const esp_partition_t *inact = esp_ota_get_next_update_partition(NULL);
+        esp_app_desc_t d;
+        if (!inact || esp_ota_get_partition_description(inact, &d) != ESP_OK)
+            return v3_error(req, "409 Conflict", PB_V3_ERROR_CODE_EMPTY_SLOT);
+        if (esp_ota_set_boot_partition(inact) != ESP_OK)
+            return v3_error(req, "500 Internal Server Error", PB_V3_ERROR_CODE_INTERNAL);
+        ESP_LOGW(TAG_V3, "boot-inactive: %s (%s %s)", inact->label, d.project_name, d.version);
+    } else if (action == PB_V3_DEVICE_ACTION_FACTORY_RESET) {
+        // Fail closed, as v2: restart only after the erase and the commit.
+        nvs_handle_t h;
+        esp_err_t err = nvs_open("app_nvs", NVS_READWRITE, &h);
+        if (err == ESP_OK) {
+            err = nvs_erase_all(h);
+            if (err == ESP_OK) err = nvs_commit(h);
+            nvs_close(h);
+        }
+        if (err != ESP_OK) return persist_failed(req, "the factory reset (no restart)");
+        ESP_LOGW(TAG_V3, "factory reset: app_nvs erased");
+    }
+    ESP_LOGW(TAG_V3, "device %s: restart in 1.2 s", pb_v3_device_action_str(action));
+    char body[48];
+    snprintf(body, sizeof body, "{\"action\":\"%s\"}", pb_v3_device_action_str(action));
+    httpd_resp_set_status(req, "202 Accepted");
+    v3_headers(req);
+    esp_err_t r = httpd_resp_sendstr(req, body);
+    // The task names tell the fuzz target that a restart starts.
+    static const char *const names[] = { "db_restart", "db_bootother", "db_factory" };
+    xTaskCreate(v3_reboot_task, names[action], 2048, NULL, 5, NULL);
+    return r;
+}
+
+esp_err_t pb_v3_post_device_restart(httpd_req_t *req)
+{
+    if (v3_auth_reject(req)) return ESP_FAIL;
+    return device_action(req, PB_V3_DEVICE_ACTION_RESTART, false);
+}
+
+esp_err_t pb_v3_post_device_boot_inactive(httpd_req_t *req)
+{
+    if (v3_auth_reject(req)) return ESP_FAIL;
+    return device_action(req, PB_V3_DEVICE_ACTION_BOOT_INACTIVE, false);
+}
+
+esp_err_t pb_v3_post_device_factory_reset(httpd_req_t *req)
+{
+    if (v3_auth_reject(req)) return ESP_FAIL;
+    cJSON *body = pb_httpd_recv_json(req);
+    const cJSON *c = cJSON_IsObject(body) ? cJSON_GetObjectItemCaseSensitive(body, "confirm") : NULL;
+    bool confirmed = cJSON_IsString(c) && strcmp(c->valuestring, "factory-reset") == 0;
+    cJSON_Delete(body);
+    return device_action(req, PB_V3_DEVICE_ACTION_FACTORY_RESET, confirmed);
+}
+
+_Static_assert(PB_V3_DEVICE_ACTION_RESTART == 0 && PB_V3_DEVICE_ACTION_BOOT_INACTIVE == 1 &&
+               PB_V3_DEVICE_ACTION_FACTORY_RESET == 2 && PB_V3_DEVICE_ACTION__COUNT == 3,
+               "the task names of device_action()");
 
 // ---- GET /api/v3/events -----------------------------------------------------------------
 

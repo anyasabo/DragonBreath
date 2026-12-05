@@ -10,6 +10,7 @@
 #include "pb_api_v3_printer.h"
 #include "pb_api_v3_command.h"
 #include "pb_api_v3_settings.h"
+#include "pb_api_v3_device.h"
 
 #include <errno.h>
 #include <math.h>
@@ -977,6 +978,70 @@ static void dump_settings(const char *dir)
             write_doc(dir, "zones_put_invalid", k_bad_zones[i].name, cJSON_Parse(k_bad_zones[i].body));
 }
 
+// ---- logs and device actions (C10) -------------------------------------------------------
+
+static void check_device(void)
+{
+    const char *status = NULL;
+    pb_v3_error_code_t code;
+    // The test of the roadmap: a restart while the heater heats.
+    CHECK(!pb_v3_device_check(PB_V3_DEVICE_ACTION_RESTART, true, false, false, &status, &code));
+    CHECK(code == PB_V3_ERROR_CODE_HEATER_ACTIVE && !strcmp(status, "409 Conflict"));
+    CHECK(pb_v3_device_check(PB_V3_DEVICE_ACTION_RESTART, false, false, false, &status, &code));
+    for (unsigned a = 0; a < PB_V3_DEVICE_ACTION__COUNT; a++) {
+        CHECK(!pb_v3_device_check((pb_v3_device_action_t)a, true, false, true, &status, &code));
+        CHECK(code == PB_V3_ERROR_CODE_HEATER_ACTIVE);
+    }
+    CHECK(!pb_v3_device_check(PB_V3_DEVICE_ACTION_BOOT_INACTIVE, false, true, false, &status, &code));
+    CHECK(code == PB_V3_ERROR_CODE_FAULT_LATCHED && !strcmp(status, "409 Conflict"));
+    CHECK(pb_v3_device_check(PB_V3_DEVICE_ACTION_BOOT_INACTIVE, false, false, false, &status, &code));
+    CHECK(!pb_v3_device_check(PB_V3_DEVICE_ACTION_FACTORY_RESET, false, false, false, &status, &code));
+    CHECK(code == PB_V3_ERROR_CODE_CONFIRMATION_REQUIRED && !strcmp(status, "400 Bad Request"));
+    CHECK(pb_v3_device_check(PB_V3_DEVICE_ACTION_FACTORY_RESET, false, false, true, &status, &code));
+}
+
+static const pb_v3_log_entry_t k_logs[] = {
+    { 1500, "boot: DragonBreath v1.2.3" },
+    { 61000, "printer: idle -> printing" },
+    { 62000, "no prefix here" },
+};
+
+static void check_logs(void)
+{
+    // The clock is set: 2026-12-05T20:00:00.000Z at uptime 100 s.
+    const int64_t wall = 1796500800000LL;
+    cJSON *o = reparse(pb_v3_logs_json(k_logs, 3, 100000, wall));
+    CHECK(o != NULL);
+    const cJSON *e0 = cJSON_GetArrayItem(get(o, "entries"), 0);
+    const cJSON *e1 = cJSON_GetArrayItem(get(o, "entries"), 1);
+    const cJSON *e2 = cJSON_GetArrayItem(get(o, "entries"), 2);
+    // ECS: the keys have dots, at the top of each entry.
+    CHECK(cJSON_IsString(cJSON_GetObjectItemCaseSensitive(e0, "@timestamp")));
+    CHECK(!strcmp(cJSON_GetObjectItemCaseSensitive(e0, "@timestamp")->valuestring,
+                  "2026-12-05T19:58:21.500Z"));
+    CHECK(!strcmp(cJSON_GetObjectItemCaseSensitive(e0, "log.level")->valuestring, "info"));
+    CHECK(!strcmp(cJSON_GetObjectItemCaseSensitive(e1, "message")->valuestring,
+                  "printer: idle -> printing"));
+    CHECK(!strcmp(cJSON_GetObjectItemCaseSensitive(e1, "event.action")->valuestring, "printer"));
+    CHECK(cJSON_IsNull(cJSON_GetObjectItemCaseSensitive(e1, "event.code")));
+    CHECK(cJSON_IsNull(cJSON_GetObjectItemCaseSensitive(e2, "event.action")));
+    CHECK(cJSON_GetObjectItemCaseSensitive(e2, "uptime_ms")->valuedouble == 62000);
+    cJSON_Delete(o);
+    // No clock: no @timestamp, never a guess.
+    o = reparse(pb_v3_logs_json(k_logs, 3, 100000, 0));
+    CHECK(cJSON_IsNull(cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(get(o, "entries"), 0),
+                                                       "@timestamp")));
+    cJSON_Delete(o);
+}
+
+static void dump_device(const char *dir)
+{
+    write_doc(dir, "logs", "clock_set", pb_v3_logs_json(k_logs, 3, 100000, 1796500800000LL));
+    write_doc(dir, "logs", "no_clock", pb_v3_logs_json(k_logs, 3, 100000, 0));
+    write_doc(dir, "logs", "empty", pb_v3_logs_json(NULL, 0, 100000, 0));
+    write_doc(dir, "error", "heater_active", pb_v3_error_json(PB_V3_ERROR_CODE_HEATER_ACTIVE, NULL, NULL));
+}
+
 // ---- dump --------------------------------------------------------------------------------
 
 static void write_doc(const char *dir, const char *kind, const char *name, cJSON *o)
@@ -1010,6 +1075,8 @@ int main(int argc, char **argv)
     check_commands();
     check_settings();
     check_zones();
+    check_device();
+    check_logs();
 
     if (argc == 3 && strcmp(argv[1], "--dump") == 0) {
         if (mkdir(argv[2], 0755) != 0 && errno != EEXIST) { perror(argv[2]); return 2; }
@@ -1019,6 +1086,7 @@ int main(int argc, char **argv)
             write_doc(argv[2], "info", infos[i].name, pb_v3_info_json(&infos[i].in));
         dump_commands(argv[2]);
         dump_settings(argv[2]);
+        dump_device(argv[2]);
     }
     if (s_fail) {
         fprintf(stderr, "pb_api_v3 host test: %d failures\n", s_fail);

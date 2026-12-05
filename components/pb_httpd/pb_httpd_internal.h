@@ -38,6 +38,10 @@ cJSON *pb_httpd_recv_json(httpd_req_t *req);
 bool pb_httpd_sse_slot_take(void);
 void pb_httpd_sse_slot_give(void);
 
+// True if the device is armed (a mode other than Off) or the relay is on. A
+// device action (restart, boot-inactive, factory reset) is refused then.
+bool pb_httpd_device_armed(void);
+
 // The setting read_auth (NVS, cached in RAM). If it is on and a token is set,
 // each read needs a session or the token.
 bool pb_httpd_read_auth(void);

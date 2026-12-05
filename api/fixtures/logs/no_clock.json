@@ -1,0 +1,25 @@
+{
+	"api_version":	3,
+	"entries":	[{
+			"@timestamp":	null,
+			"log.level":	"info",
+			"message":	"boot: DragonBreath v1.2.3",
+			"event.action":	"boot",
+			"event.code":	null,
+			"uptime_ms":	1500
+		}, {
+			"@timestamp":	null,
+			"log.level":	"info",
+			"message":	"printer: idle -> printing",
+			"event.action":	"printer",
+			"event.code":	null,
+			"uptime_ms":	61000
+		}, {
+			"@timestamp":	null,
+			"log.level":	"info",
+			"message":	"no prefix here",
+			"event.action":	null,
+			"event.code":	null,
+			"uptime_ms":	62000
+		}]
+}

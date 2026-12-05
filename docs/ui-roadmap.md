@@ -277,6 +277,9 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
 ### C10. Logs and device actions
 
 - **Change:** `GET /api/v3/logs`. Each entry uses the ECS field names (D26): `@timestamp` (if the clock is set), `log.level`, `message`, `event.code` and `event.action`, and `uptime_ms`. The syslog output does not change in phase C. A later item changes it to ECS. `POST /api/v3/device/restart`, `/api/v3/device/boot-inactive` and `/api/v3/device/factory-reset` (body `{"confirm":"factory-reset"}`). Keep the v2 rule: the device refuses them while it heats.
+  - Done: the event ring has no level and no code, so each entry has `log.level` `info` and `event.code` null. `event.action` is the prefix of the text before the first colon (`btn`, `printer`), or null. A later item adds codes to the producers of `dc_evlog`.
+  - Done: `@timestamp` is the wall time now minus the age of the entry, or null before SNTP sets the clock. The page never guesses a time.
+  - Done: an accepted action gives 202 `{"action": ...}`, then the device restarts after 1.2 s, as v2. "Heats" means armed, as v2: a mode other than Off, or the relay on. `boot-inactive` also keeps the v2 refusals `fault_latched` and `empty_slot`.
 - **Acceptance:** Host tests of the refusal while the heater heats.
 - **Test first:** A restart while the heater heats. It expects 409 `heater_active`.
 - **Depends on:** C7. **Size:** S.

@@ -35,6 +35,7 @@ SCHEMAS = {
     "settings_patch": "SettingsPatch",
     "zones": "Zones",
     "zones_put": "ZonesPut",
+    "logs": "Logs",
 }
 # The kinds that must fail their schema.
 INVALID = {

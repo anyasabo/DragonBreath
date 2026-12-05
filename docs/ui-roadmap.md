@@ -111,6 +111,7 @@ Checked on 2026-12-05. When an item starts, check each version again with `npm v
 | jdx/mise-action | v5.5.0 | Pinned by SHA in the workflows |
 | Node | 26.14.0 LTS | `mise.toml` |
 | uv | 0.13.13 | `mise.toml` |
+| Python | 3.15.2 | `mise.toml`. The pipx backend of mise installs a tool (gcovr) only with a Python of mise. `test:python` also uses it. |
 | svelte, vite, @sveltejs/vite-plugin-svelte | 5.60.2, 8.4.1, 7.3.3 | |
 | vite-plugin-singlefile | 2.3.4 | |
 | typescript | 6.0.3 | Not 7.0.2. Track [svelte language-tools #3063][ts7-svelte] (TS 7 crashes `svelte2tsx` and `svelte-check`) and [typescript-eslint #10940][ts7-tseslint] (the parser needs `<6.1.0`). When both close, move to TS 7. |
@@ -123,7 +124,7 @@ Checked on 2026-12-05. When an item starts, check each version again with `npm v
 | @playwright/test, @axe-core/playwright | 1.65.2, 4.14.1 | |
 | msw, @msw/playwright | 3.0.9, 0.7.0 | |
 | openapi-typescript | 7.13.0 | Peer `typescript ^5.x`: add an npm `overrides` entry for 6.0.3, with this reason. |
-| ajv | 8.20.0 | |
+| ajv, ajv-formats, yaml | 8.20.0, 3.0.1, 2.9.1 | The fixture test (B2): `date-time` needs ajv-formats, and yaml parses `api/openapi.yaml`. |
 | @redocly/cli | 2.87.0 | |
 | oasdiff | v1.42.0 | Go binary from GitHub releases, through `mise.toml` |
 | lighthouse | 13.7.0 | |
@@ -306,6 +307,7 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
   - Done: `tools/build-firmware.sh PROFILE ...` builds each profile of CI, and `tools/check-firmware.sh` has the ELF checks. The ESP-IDF container steps call these scripts. The release profile builds in `build-release/`, in CI and in `release.yml`.
   - Done: `tests/check_workflows.py` (`check:workflows`) also fails on an action that is not pinned by SHA. A CI-only script (a tool install, the job summary, the release) is in `tools/ci/`.
   - Done: the container jobs install only the mise tools that they use (`install_args`), and set `MISE_TASK_RUN_AUTO_INSTALL=false`.
+  - Done: `mise.toml` also pins Python, for the pipx tools and the Python tests.
   - Done: esptool 5.7.0 has only a source package, and the pipx backend of mise installs only wheels. Thus `tools/ci/release-package.sh` has its version.
 - **Acceptance:** `mise run check` and `mise run test` pass locally and in CI. No CI step has a test or build command that is not a task.
 - **Test first:** A check script reads the `run:` lines of the workflows. It fails on a line that is not `mise run` or a task script. It fails before the change.
@@ -338,6 +340,9 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
   - `src/api/client.ts`: a small `fetch` wrapper typed with `paths`. No runtime dependency. It uses only relative URLs, so the UI works on HTTP and HTTPS (D29).
   - Make request IDs with `crypto.getRandomValues()`. `crypto.randomUUID()` needs a secure context, and the heater serves plain HTTP.
   - A unit test checks each fixture against the schemas with `ajv`. The C2 host test also checks them, with `jsonschema`.
+  - Done: `client.ts` has `get(path)`, `send(method, path, body)`, `del(path)` and `newRequestId()`. A result is `{ok: true, data}` or `{ok: false, error}`, with the types of the 2xx and the error responses of the operation. A network failure gives status 0. A write sends the header `X-DragonBreath-Auth: web` (C9).
+  - Done: `api/fixture-schemas.json` maps each fixture kind to its schema. `tests/check_api_v3_schema.py` and `src/api/fixtures.test.ts` read it. The host test writes `api/fixtures/` again with `--update`, so the map is not in that directory.
+  - Done: `package.json` has an npm `overrides` entry for the TypeScript peer of openapi-typescript, with the reason in the `//` field.
 - **Acceptance:** `npm run check` passes with no `any` and no `@ts-expect-error`.
 - **Test first:** A fixture with `"mode": 3`. The unit test must fail.
 - **Depends on:** B1, C1. **Size:** S.

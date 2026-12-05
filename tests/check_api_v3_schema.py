@@ -7,7 +7,7 @@
 
     uv run --script tests/check_api_v3_schema.py api/openapi.yaml DIR
 
-DIR/KIND/NAME.json is checked against components.schemas[SCHEMAS[KIND]]. A document
+DIR/KIND/NAME.json is checked against components.schemas[SCHEMAS[KIND]] (api/fixture-schemas.json). A document
 of a kind in INVALID must fail its schema: the bodies that the firmware rejects, so
 that the parser and the schema agree. The check
 also fails if an object schema of /api/v3 (all schemas whose name does not start
@@ -25,25 +25,11 @@ import referencing
 import yaml
 from referencing.jsonschema import DRAFT202012
 
-# The directory of a document kind -> its schema in components.schemas.
-SCHEMAS = {
-    "state": "State",
-    "info": "Info",
-    "command": "CommandRequest",
-    "command_response": "CommandResponse",
-    "error": "Error",
-    "settings": "Settings",
-    "settings_patch": "SettingsPatch",
-    "zones": "Zones",
-    "zones_put": "ZonesPut",
-    "logs": "Logs",
-}
-# The kinds that must fail their schema.
-INVALID = {
-    "command_invalid": "CommandRequest",
-    "settings_patch_invalid": "SettingsPatch",
-    "zones_put_invalid": "ZonesPut",
-}
+# The directory of a document kind -> its schema in components.schemas, and the kinds that
+# must fail their schema. The UI test reads the same file.
+KINDS = json.loads((pathlib.Path(__file__).resolve().parents[1] / "api" / "fixture-schemas.json").read_text())
+SCHEMAS = KINDS["valid"]
+INVALID = KINDS["invalid"]
 
 
 def open_objects(node, where):

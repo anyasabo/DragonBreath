@@ -1,0 +1,20 @@
+{
+	"//": "The schema of components.schemas for each fixture kind (the directory name). The documents of an invalid kind must fail their schema: the bodies that the firmware rejects. tests/check_api_v3_schema.py and web/src/api/fixtures.test.ts read this file.",
+	"valid": {
+		"state": "State",
+		"info": "Info",
+		"command": "CommandRequest",
+		"command_response": "CommandResponse",
+		"error": "Error",
+		"settings": "Settings",
+		"settings_patch": "SettingsPatch",
+		"zones": "Zones",
+		"zones_put": "ZonesPut",
+		"logs": "Logs"
+	},
+	"invalid": {
+		"command_invalid": "CommandRequest",
+		"settings_patch_invalid": "SettingsPatch",
+		"zones_put_invalid": "ZonesPut"
+	}
+}

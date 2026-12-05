@@ -49,6 +49,13 @@ export type ApiResult<P extends keyof paths, M extends Method> =
 const AUTH_HEADER = 'X-DragonBreath-Auth';
 const AUTH_HEADER_VALUE = 'web';
 
+/**
+ * A request with a body (a command) stops after this time and gives status 0. Else a device that
+ * takes the connection and then does not answer keeps a control at "Sending…". A timer, not
+ * AbortSignal.timeout(): the Playwright clock controls a timer.
+ */
+export const SEND_TIMEOUT_MS = 10_000;
+
 async function request<P extends keyof paths, M extends Method>(
 	method: M,
 	path: P,
@@ -100,12 +107,20 @@ export function get<P extends PathsWith<'get'>>(
 }
 
 /** Send a request with a JSON body (POST, PUT or PATCH). */
-export function send<M extends 'post' | 'put' | 'patch', P extends PathsWith<M>>(
+export async function send<M extends 'post' | 'put' | 'patch', P extends PathsWith<M>>(
 	method: M,
 	path: P,
 	body: RequestBody<P, M>
 ): Promise<ApiResult<P, M>> {
-	return request(method, path, body);
+	const abort = new AbortController();
+	const timer = setTimeout(() => {
+		abort.abort();
+	}, SEND_TIMEOUT_MS);
+	try {
+		return await request(method, path, body, abort.signal);
+	} finally {
+		clearTimeout(timer);
+	}
 }
 
 /** DELETE a path of the API. */

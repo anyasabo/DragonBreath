@@ -5,6 +5,7 @@ import {
 	LiveState,
 	POLL_BACKOFF_MS,
 	STALE_MS,
+	STREAM_RETRY_MAX_MS,
 	type LiveSnapshot,
 	type PollResult,
 	type StreamHandlers
@@ -142,6 +143,51 @@ describe('the live state', () => {
 		expect(polls).toEqual([1_000_000]);
 		expect(live.snapshot.pollError).toBe('auth_failed');
 		expect(live.snapshot.connection).toEqual({ kind: 'sign_in', since: null });
+	});
+
+	test('a stream that closes at once while the poll works backs off (no request storm)', async () => {
+		const { live, streams, polls } = setup(
+			Array.from({ length: 50 }, () => ({ ok: true as const, doc: doc(7) }))
+		);
+		live.start();
+		for (let i = 0; i < 5; i++) {
+			streams.at(-1)?.handlers.onClosed();
+			await vi.advanceTimersByTimeAsync(0);
+		}
+		// Each closed stream gives one poll. The stream opens again only after a delay.
+		expect(polls.length).toBeLessThanOrEqual(2);
+		expect(live.snapshot.connection.kind).toBe('online');
+		await vi.advanceTimersByTimeAsync(STREAM_RETRY_MAX_MS);
+		expect(streams.at(-1)?.closed).toBe(false);
+		// A stream that sent a document resets the delay to the first step.
+		streams.at(-1)?.handlers.onDoc(doc(8));
+		streams.at(-1)?.handlers.onClosed();
+		await vi.advanceTimersByTimeAsync(POLL_BACKOFF_MS[0] - 1);
+		const count = streams.length;
+		await vi.advanceTimersByTimeAsync(1);
+		expect(streams).toHaveLength(count + 1);
+		expect(polls.length).toBeLessThanOrEqual(3);
+	});
+
+	test('a poll that throws counts as a failed poll, and the polls go on', async () => {
+		const polls: number[] = [];
+		const live = new LiveState(
+			{
+				openStream: () => ({ close: () => undefined }),
+				poll() {
+					polls.push(Date.now());
+					return Promise.reject(new Error('bug'));
+				},
+				now: () => Date.now()
+			},
+			() => undefined
+		);
+		live.start();
+		live.retryNow();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(live.snapshot.connection.kind).toBe('offline');
+		await vi.advanceTimersByTimeAsync(POLL_BACKOFF_MS[0]);
+		expect(polls).toHaveLength(2);
 	});
 
 	test('retryNow does not start a second poll while one runs', async () => {

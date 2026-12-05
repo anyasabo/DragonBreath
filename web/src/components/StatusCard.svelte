@@ -91,10 +91,11 @@
 		{/if}
 	</dl>
 	<div class="off">
-		<button type="button" disabled={turnOff.busy} onclick={() => void turnOff.run({ name: 'off' })}>
+		<!-- Never disabled: `off` is idempotent, and a hung request must not block it. -->
+		<button type="button" onclick={() => void turnOff.run({ name: 'off' })}>
 			{t('status.turn_off')}
 		</button>
-		<CommandStatus runner={turnOff} />
+		<CommandStatus runner={turnOff} {doc} />
 	</div>
 </section>
 

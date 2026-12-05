@@ -5,7 +5,7 @@ import { commandBodies, expect, expectAccessible, openFixture, statusRow, test }
 test('selecting Manual sends no request', async ({ page, network }) => {
 	await openFixture(page, network, 'off');
 	const bodies = commandBodies(page);
-	const mode = page.getByRole('group', { name: 'Select a mode' });
+	const mode = page.getByRole('group', { name: 'Show the settings of a mode' });
 	await expect(mode.getByRole('radio', { name: /^Off/ })).toBeChecked();
 	await mode.getByRole('radio', { name: /^Manual/ }).check();
 	await expect(page.getByRole('button', { name: 'Start Manual heat' })).toBeVisible();

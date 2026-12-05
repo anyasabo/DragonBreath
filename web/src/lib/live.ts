@@ -17,6 +17,8 @@ type State = Schemas['State'];
 export const STALE_MS = 10_000;
 /** The delays of the next poll after 1, 2, 3, ... failed polls. */
 export const POLL_BACKOFF_MS = [2_000, 4_000, 8_000, 16_000, 30_000] as const;
+/** The longest wait before the stream opens again after a failed stream. Below STALE_MS. */
+export const STREAM_RETRY_MAX_MS = 8_000;
 
 /** The result of one poll of GET /api/v3/state. */
 export type PollResult =
@@ -58,6 +60,10 @@ export class LiveState {
 	#failedPolls = 0;
 	#polling = false;
 	#stopped = true;
+	#streamId = 0;
+	/** Streams in a row that closed before their first document. */
+	#streamFailures = 0;
+	#streamTimer: ReturnType<typeof setTimeout> | undefined;
 
 	constructor(deps: LiveDeps, listener: (s: LiveSnapshot) => void) {
 		this.#deps = deps;
@@ -121,12 +127,18 @@ export class LiveState {
 
 	#openStream(): void {
 		this.#closeStream();
+		const id = ++this.#streamId;
 		this.#stream = this.#deps.openStream({
 			onDoc: (doc) => {
+				if (id !== this.#streamId) return;
+				this.#streamFailures = 0;
 				this.apply(doc);
 			},
 			onClosed: () => {
+				// Only the current stream counts: an old stream can report after a new one opened.
+				if (id !== this.#streamId) return;
 				this.#stream = null;
+				this.#streamFailures += 1;
 				this.retryNow();
 			}
 		});
@@ -134,8 +146,31 @@ export class LiveState {
 	}
 
 	#closeStream(): void {
+		clearTimeout(this.#streamTimer);
+		this.#streamId += 1;
 		this.#stream?.close();
 		this.#stream = null;
+	}
+
+	/**
+	 * Open the stream again after a poll that worked. A stream that closed before its first
+	 * document (for example 503 busy: all stream slots are in use) waits first, else the stream
+	 * and the poll loop with no delay. The delay is shorter than STALE_MS, so the stream opens
+	 * before the watchdog polls again.
+	 */
+	#reopenStream(): void {
+		if (this.#streamFailures === 0) {
+			this.#openStream();
+			return;
+		}
+		const delay = Math.min(
+			POLL_BACKOFF_MS[this.#streamFailures - 1] ?? STREAM_RETRY_MAX_MS,
+			STREAM_RETRY_MAX_MS
+		);
+		clearTimeout(this.#streamTimer);
+		this.#streamTimer = setTimeout(() => {
+			this.#openStream();
+		}, delay);
 	}
 
 	/** STALE_MS with no document: the values are the last known. */
@@ -154,6 +189,9 @@ export class LiveState {
 		let r: PollResult;
 		try {
 			r = await this.#deps.poll();
+		} catch {
+			// A bug, not the device: count it as a failed poll, so that the polls go on.
+			r = { ok: false, status: 0, error: null };
 		} finally {
 			this.#polling = false;
 		}
@@ -161,7 +199,7 @@ export class LiveState {
 		if (r.ok) {
 			this.#failedPolls = 0;
 			this.apply(r.doc);
-			this.#openStream();
+			this.#reopenStream();
 			return;
 		}
 		const auth = r.error === 'auth_failed' || r.error === 'auth_locked';

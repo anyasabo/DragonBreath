@@ -62,7 +62,7 @@ test('a command shows progress, then the result and the new state', async ({ pag
 		})
 	);
 	await page.getByRole('button', { name: 'Turn off' }).click();
-	await expect(page.getByRole('button', { name: 'Turn off' })).toBeDisabled();
+	await expect(page.getByRole('button', { name: 'Turn off' })).toBeEnabled();
 	await expect(page.getByText('Sending…')).toBeVisible();
 	await expect(page.getByText('Turned off.')).toBeVisible();
 	await expect(statusRow(page, 'Mode')).toHaveText('Off');
@@ -134,7 +134,7 @@ for (const [status, code, text] of [
 		'token_required',
 		'The heater needs a control token for commands. Set a token on the classic page, then try again.'
 	],
-	[429, 'auth_locked', 'Too many wrong tokens. Wait one minute, then try again.']
+	[429, 'auth_locked', 'Too many wrong tokens. Wait a few minutes, then try again.']
 ] as const) {
 	test(`${String(status)} ${code} has its own text`, async ({ page, network }) => {
 		await openFixture(page, network, 'manual');

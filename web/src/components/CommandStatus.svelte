@@ -1,18 +1,42 @@
 <script lang="ts">
+	import type { Schemas } from '../api/client';
 	import type { CommandRunner } from '../lib/command.svelte';
 	import { t } from '../lib/i18n';
 	import SignInForm from './SignInForm.svelte';
 
 	// The progress, the result or the error of one control, next to the control (S4).
-	let { runner }: { runner: CommandRunner } = $props();
+	// A result goes away when a later state comes: then it is no longer true.
+	let { runner, doc }: { runner: CommandRunner; doc: Schemas['State'] } = $props();
 	const o = $derived(runner.outcome);
+	const resultOld = $derived(
+		o.kind === 'done' && (o.boot_id !== doc.boot_id || o.revision < doc.revision)
+	);
+
+	// The sign-in form takes the focus. When it closes, the focus goes back to the control that
+	// was tapped, or to the outcome if that control is gone. Else the focus goes to <body>.
+	let opener: HTMLElement | null = null;
+	let status: HTMLElement | undefined = $state();
+	$effect.pre(() => {
+		if (o.kind === 'sign_in') {
+			if (opener === null && document.activeElement instanceof HTMLElement) {
+				opener = document.activeElement;
+			}
+			return;
+		}
+		if (opener === null || o.kind === 'sending') return;
+		const back = opener;
+		opener = null;
+		queueMicrotask(() => {
+			(back.isConnected ? back : status)?.focus();
+		});
+	});
 </script>
 
 <div class="outcome">
-	<p role="status">
+	<p role="status" tabindex="-1" bind:this={status}>
 		{#if o.kind === 'sending'}
 			{t('command.sending')}
-		{:else if o.kind === 'done'}
+		{:else if o.kind === 'done' && !resultOld}
 			{o.text}
 		{/if}
 	</p>
@@ -23,6 +47,7 @@
 			explain={t('signin.command')}
 			error={o.error}
 			busy={o.busy}
+			autofocus
 			onsubmit={(token: string) => void runner.signIn(token)}
 			oncancel={() => {
 				runner.cancelSignIn();
@@ -34,5 +59,9 @@
 <style>
 	.outcome > :global(* + *) {
 		margin-top: 0.5rem;
+	}
+
+	.outcome p:focus {
+		outline: none;
 	}
 </style>

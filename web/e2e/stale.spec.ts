@@ -8,6 +8,6 @@ test('the stopped stream shows "Last known" after 10 s', async ({ page, network 
 	await expect(page.getByText('Last known')).toHaveCount(0);
 	await page.clock.runFor(10_000);
 	await expect(page.getByText('Last known values')).toBeVisible();
-	await expect(page.getByText(/^Connection: (Offline|No data for)/)).toBeVisible();
+	await expect(page.getByText(/^Connection: (Offline|No new data)/)).toBeVisible();
 	await expectAccessible(page);
 });

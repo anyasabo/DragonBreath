@@ -17,7 +17,8 @@ const ACTOR_ID = `web-${newRequestId().slice(0, 16)}`;
 export type Outcome =
 	| { kind: 'idle' }
 	| { kind: 'sending' }
-	| { kind: 'done'; text: string }
+	/** `boot_id` and `revision`: the state after the command. A later state hides the result. */
+	| { kind: 'done'; text: string; boot_id: string; revision: number }
 	| { kind: 'error'; text: string }
 	/** The device needs the control token. `error` is the text of a failed sign-in. */
 	| { kind: 'sign_in'; error: string | null; busy: boolean };
@@ -103,8 +104,14 @@ export class CommandRunner {
 		const r = await send('post', '/api/v3/command', body);
 		if (r.ok) {
 			this.#pending = null;
-			this.#live.apply(r.data.state);
-			this.outcome = { kind: 'done', text: t(this.#doneKey(body.command)) };
+			const state = r.data.state;
+			this.#live.apply(state);
+			this.outcome = {
+				kind: 'done',
+				text: t(this.#doneKey(body.command)),
+				boot_id: state.boot_id,
+				revision: state.revision
+			};
 			return;
 		}
 		const code = r.error?.error ?? null;

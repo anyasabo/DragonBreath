@@ -43,7 +43,7 @@
 		</section>
 	{/if}
 	<div class="outcome" tabindex="-1" bind:this={outcome}>
-		<CommandStatus runner={clearFault} />
+		<CommandStatus runner={clearFault} {doc} />
 	</div>
 </div>
 

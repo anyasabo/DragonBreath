@@ -19,6 +19,16 @@
 	const live = getLive();
 	let signInError: string | null = $state(null);
 	let signingIn = $state(false);
+	// After the read sign-in, the form goes away with the focus in it: the focus goes to the
+	// heading of the place, not to <body>.
+	let title: HTMLElement | undefined = $state();
+	let signInShown = false;
+	$effect(() => {
+		const shown = snap.connection.kind === 'sign_in';
+		if (signInShown && !shown && document.activeElement === document.body) title?.focus();
+		signInShown = shown;
+	});
+
 	async function signIn(token: string): Promise<void> {
 		signingIn = true;
 		const r = await send('post', '/api/v3/session', { token });
@@ -33,7 +43,9 @@
 	}
 </script>
 
-<h2 id="dashboard-title" class="visually-hidden" tabindex="-1">{t('place.dashboard')}</h2>
+<h2 id="dashboard-title" class="visually-hidden" tabindex="-1" bind:this={title}>
+	{t('place.dashboard')}
+</h2>
 {#if snap.connection.kind === 'sign_in'}
 	<section class="card" aria-labelledby="read-sign-in">
 		<h2 id="read-sign-in">{t('signin.submit')}</h2>

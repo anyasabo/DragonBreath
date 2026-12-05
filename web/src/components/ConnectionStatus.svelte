@@ -6,25 +6,26 @@
 
 	let { connection }: { connection: Connection } = $props();
 
-	const text = $derived.by(() => {
-		switch (connection.kind) {
-			case 'connecting':
-				return t('connection.connecting');
-			case 'online':
-				return t('connection.online');
-			case 'stale':
-				return t('connection.stale', {
-					age: formatSeconds((clock.now - connection.since) / 1000)
-				});
-			case 'offline':
-				return t('connection.offline');
-			case 'sign_in':
-				return t('connection.sign_in');
-		}
-	});
+	// Only the kind is a live region: a screen reader announces a change of the kind, not the
+	// age that changes each second.
+	const KIND_KEYS = {
+		connecting: 'connection.connecting',
+		online: 'connection.online',
+		stale: 'connection.stale',
+		offline: 'connection.offline',
+		sign_in: 'connection.sign_in'
+	} as const;
+	const age = $derived(
+		connection.kind === 'stale'
+			? t('connection.age', { age: formatSeconds((clock.now - connection.since) / 1000) })
+			: ''
+	);
 </script>
 
-<p class="connection">{t('connection.status', { state: text })}</p>
+<p class="connection">
+	{t('connection.label')}
+	<span role="status">{t(KIND_KEYS[connection.kind])}</span>{age}
+</p>
 
 <style>
 	.connection {

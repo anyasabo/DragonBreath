@@ -8,8 +8,8 @@
 	import CommandStatus from './CommandStatus.svelte';
 	import ConfirmDialog from './ConfirmDialog.svelte';
 
-	// The one start button of a mode panel (S5). If the start replaces a different active
-	// mode, a dialog asks first. The command has the revision of the state at the tap: if the
+	// The one start button of a mode panel (S5). If the start replaces an active mode or run
+	// (also a run of the same mode), a dialog asks first. The command has the revision of the state at the tap: if the
 	// state changes while the dialog is open, the device answers 409.
 	let {
 		label,
@@ -39,13 +39,14 @@
 
 	const runner = new CommandRunner(getLive(), () => doneKey);
 	let ask: (() => Promise<boolean>) | undefined = $state();
-	const replaces = $derived(doc.mode !== 'off' && doc.mode !== mode);
+	const replaces = $derived(doc.mode !== 'off');
 
 	async function start(): Promise<void> {
 		const command = build();
 		if (command === null) return;
 		const revision = doc.revision;
-		if (replaces && ask !== undefined && !(await ask())) return;
+		// No dialog yet: no start (fail closed).
+		if (replaces && (ask === undefined || !(await ask()))) return;
 		await runner.run(command, revision);
 	}
 </script>
@@ -61,11 +62,15 @@
 			{label}
 		</button>
 	{/if}
-	<CommandStatus {runner} />
+	<CommandStatus {runner} {doc} />
 </div>
 
 <ConfirmDialog bind:ask title={t('confirm.title', { action: label })} confirm={label}>
-	<p>{t('confirm.replace', { mode: t(MODE_KEYS[doc.mode]) })}</p>
+	<p>
+		{doc.mode === mode
+			? t('confirm.restart', { mode: t(MODE_KEYS[doc.mode]) })
+			: t('confirm.replace', { mode: t(MODE_KEYS[doc.mode]) })}
+	</p>
 	{@render extra?.()}
 </ConfirmDialog>
 

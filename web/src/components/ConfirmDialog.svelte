@@ -41,12 +41,13 @@
 <dialog
 	bind:this={dialog}
 	aria-labelledby="{id}-title"
+	aria-describedby="{id}-text"
 	onclose={() => {
 		finish(false);
 	}}
 >
 	<h2 id="{id}-title">{title}</h2>
-	{@render children()}
+	<div id="{id}-text">{@render children()}</div>
 	<div class="buttons">
 		<button
 			type="button"
@@ -64,7 +65,7 @@
 				finish(false);
 			}}
 		>
-			{t('signin.cancel')}
+			{t('confirm.cancel')}
 		</button>
 	</div>
 </dialog>

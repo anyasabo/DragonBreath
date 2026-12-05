@@ -108,3 +108,12 @@ input[type='text'] {
 	white-space: nowrap;
 	border: 0;
 }
+
+/* An error next to its control. The text tells the error: the color is not the only sign. */
+.error {
+	padding: 0.5rem 0.75rem;
+	color: var(--text);
+	background: var(--danger-bg);
+	border-left: 0.25rem solid var(--danger);
+	border-radius: 0.25rem;
+}

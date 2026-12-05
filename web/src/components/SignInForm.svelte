@@ -8,22 +8,28 @@
 		error,
 		busy,
 		onsubmit,
-		oncancel
+		oncancel,
+		autofocus = false
 	}: {
 		explain: string;
 		error: string | null;
 		busy: boolean;
 		onsubmit: (token: string) => void;
 		oncancel?: () => void;
+		/**
+		 * true: the form opened after a tap on a control, so it takes the focus. A form that
+		 * opens by itself (the read sign-in after a restart) does not take the focus from a
+		 * field that the person edits.
+		 */
+		autofocus?: boolean;
 	} = $props();
 
 	const id = $props.id();
 	let token = $state('');
 	let input: HTMLInputElement | undefined = $state();
 
-	// The form opens after a tap on a control: the focus goes to the field.
 	$effect(() => {
-		input?.focus();
+		if (autofocus) input?.focus();
 	});
 </script>
 

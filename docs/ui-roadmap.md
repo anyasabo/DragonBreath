@@ -55,6 +55,7 @@ All by Anya, 2026-12-05.
 - D27. The v3 AUTO settings have names that tell what they do. AUTO follows the chamber target of the printer. If the printer sends no chamber target, the bed preheat is a fallback. The state tells which source gives the target (`target.source`).
 - D28. mise is the task runner and the tool pin. One `mise.toml` pins Node, uv and the CLI tools (oasdiff, Redocly) and defines the tasks. CI calls the same tasks (B0).
 - D29. Device TLS is a later item (L6). Over 7 days the heater had about 77 KB free heap (`dragonbreath_heap_*`). The largest free block was 20 KB, and the minimum was 18 KB. An mbedTLS server connection needs about 40 KB with contiguous record buffers, so TLS needs a heap project first. `esp_https_server` uses the same handler API, so the handlers do not change. Rules now: the UI uses only relative URLs. If the request came over HTTPS, the session cookie gets `Secure`. A build option sets it for a TLS proxy. The CSP and the headers work on HTTP and HTTPS. New v3 code does not increase the heap use. Post-quantum key exchange on the device waits for [mbedTLS ML-KEM][mbedtls-mlkem]. A TLS proxy (Caddy on the home server, with X25519MLKEM768) is outside this repo.
+- D30. A radio of the mode control never sends a command. The arrow keys move the selection of a radio group, so a keyboard person can go past Off by accident (WCAG 3.2.2, On Input). "Turn off" is the one control that stops a mode, with one name. The panels have no stop button: "Turn AUTO off" and "Stop drying" are not used. (Agent decision 2026-12-05, phase S. Changed S5, S7 and S8.)
 
 ## Feature parity
 
@@ -551,7 +552,10 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
 
 ### S5. The mode control
 
-- **Change:** Radio buttons "Off | Auto | Manual | Dry" in a `fieldset`. Off sends `off` at once. Auto, Manual and Dry show their panel with one start button and send nothing. If a start replaces a different active mode, a `<dialog>` asks first. "Turn off" is visible in all modes.
+- **Change:** Radio buttons "Off | AUTO | Manual | Dry" in a `fieldset`. A radio shows the panel of its mode and sends nothing (D30). The Off panel tells to select "Turn off". AUTO, Manual and Dry each have one start button. If a start replaces a different active mode, a `<dialog>` asks first. "Turn off" is visible in all modes.
+  - Done: the radio of the device mode is selected at the start, and its label has "(active)". A change of the device mode selects its radio again. `modeView` (`src/lib/ui.svelte.ts`) keeps the selection, so that the print banner (S10) can select AUTO.
+  - Done: `StartButton.svelte` has the dialog and the runner of a panel. The command has the revision of the state at the tap. If the state changes while the dialog is open, the device answers 409. The focus starts on Cancel, so that Enter does not start the command.
+  - Done: the Manual and Dry panels have their fields: target and hours, with the range as text and an error next to the field. Manual has no remembered hours, so it starts with 2 hours. S6 and S8 add the presets.
 - **Acceptance:** Escape and Cancel in a dialog send nothing.
 - **Test first:** A test selects Manual and expects zero POST requests.
 - **Depends on:** S4. **Size:** M.

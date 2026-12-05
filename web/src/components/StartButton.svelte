@@ -1,0 +1,70 @@
+<script lang="ts">
+	import type { Snippet } from 'svelte';
+	import type { Schemas } from '../api/client';
+	import { CommandRunner, type Command } from '../lib/command.svelte';
+	import { getLive } from '../lib/context';
+	import { t, type PlainKey } from '../lib/i18n';
+	import { MODE_KEYS } from '../lib/labels';
+	import CommandStatus from './CommandStatus.svelte';
+	import ConfirmDialog from './ConfirmDialog.svelte';
+
+	// The one start button of a mode panel (S5). If the start replaces a different active
+	// mode, a dialog asks first. The command has the revision of the state at the tap: if the
+	// state changes while the dialog is open, the device answers 409.
+	let {
+		label,
+		mode,
+		doc,
+		disabled,
+		build,
+		doneKey,
+		extra
+	}: {
+		label: string;
+		mode: Exclude<Schemas['Mode'], 'off'>;
+		doc: Schemas['State'];
+		disabled: boolean;
+		/** The command, or null if a field is not valid. */
+		build: () => Command | null;
+		doneKey: PlainKey;
+		/** More text for the dialog. */
+		extra?: Snippet;
+	} = $props();
+
+	const runner = new CommandRunner(getLive(), () => doneKey);
+	let ask: (() => Promise<boolean>) | undefined = $state();
+	const replaces = $derived(doc.mode !== 'off' && doc.mode !== mode);
+
+	async function start(): Promise<void> {
+		const command = build();
+		if (command === null) return;
+		const revision = doc.revision;
+		if (replaces && ask !== undefined && !(await ask())) return;
+		await runner.run(command, revision);
+	}
+</script>
+
+<div class="start">
+	<button
+		type="button"
+		class="primary"
+		disabled={disabled || runner.busy}
+		onclick={() => void start()}
+	>
+		{label}
+	</button>
+	<CommandStatus {runner} />
+</div>
+
+<ConfirmDialog bind:ask title={t('confirm.title', { action: label })} confirm={label}>
+	<p>{t('confirm.replace', { mode: t(MODE_KEYS[doc.mode]) })}</p>
+	{@render extra?.()}
+</ConfirmDialog>
+
+<style>
+	.start {
+		display: grid;
+		gap: 0.5rem;
+		justify-items: start;
+	}
+</style>

@@ -61,14 +61,17 @@ export class CommandRunner {
 		);
 	}
 
-	/** Send a command with the revision of the state that the person saw. */
-	async run(command: Command): Promise<void> {
-		const doc = this.#live.snapshot.doc;
+	/**
+	 * Send a command with the revision of the state that the person saw. `revision`: the
+	 * revision at the tap, if a dialog came between the tap and the send.
+	 */
+	async run(command: Command, revision?: number): Promise<void> {
+		const rev = revision ?? this.#live.snapshot.doc?.revision;
 		const body: CommandRequest = {
 			request_id: newRequestId(),
 			actor: { kind: 'web', id: ACTOR_ID },
 			command,
-			...(doc === null ? {} : { expected_revision: doc.revision })
+			...(rev === undefined ? {} : { expected_revision: rev })
 		};
 		await this.#send(body);
 	}

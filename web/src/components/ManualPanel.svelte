@@ -1,0 +1,80 @@
+<script lang="ts">
+	import { untrack } from 'svelte';
+	import type { Schemas } from '../api/client';
+	import { checkNumber } from '../lib/fields';
+	import { formatTemperature } from '../lib/format';
+	import { t } from '../lib/i18n';
+	import NumberField from './NumberField.svelte';
+	import StartButton from './StartButton.svelte';
+
+	// Manual (S6): a target and a run time. Start begins the run (D13).
+	let { doc, stale }: { doc: Schemas['State']; stale: boolean } = $props();
+
+	export const MANUAL_MIN_C = 30;
+	const HOURS = { min: 1, max: 24, integer: true };
+	const DEFAULT_HOURS = 2;
+
+	// The fields start with the remembered values. Telemetry does not change them.
+	let target: number | null = $state(untrack(() => doc.params.heat.target_c));
+	let hours: number | null = $state(DEFAULT_HOURS);
+	let targetError: string | null = $state(null);
+	let hoursError: string | null = $state(null);
+
+	const targetRule = $derived({ min: MANUAL_MIN_C, max: doc.target.maximum_c, integer: false });
+
+	function build() {
+		const tc = checkNumber(target, targetRule, formatTemperature);
+		const h = checkNumber(hours, HOURS, String);
+		targetError = tc.ok ? null : tc.error;
+		hoursError = h.ok ? null : h.error;
+		if (!tc.ok || !h.ok) return null;
+		return { name: 'heat' as const, target_c: tc.value, hours: h.value };
+	}
+</script>
+
+<div class="panel">
+	<div class="fields">
+		<NumberField
+			label={t('field.target')}
+			hint={t('field.range', {
+				min: formatTemperature(targetRule.min),
+				max: formatTemperature(targetRule.max)
+			})}
+			min={targetRule.min}
+			max={targetRule.max}
+			step={0.5}
+			error={targetError}
+			bind:value={target}
+		/>
+		<NumberField
+			label={t('field.hours')}
+			hint={t('field.range', { min: String(HOURS.min), max: String(HOURS.max) })}
+			min={HOURS.min}
+			max={HOURS.max}
+			step={1}
+			error={hoursError}
+			bind:value={hours}
+		/>
+	</div>
+	<StartButton
+		label={t('manual.start')}
+		mode="heat"
+		{doc}
+		disabled={stale}
+		{build}
+		doneKey="result.heat"
+	/>
+</div>
+
+<style>
+	.panel,
+	.fields {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 1rem;
+	}
+
+	.panel {
+		flex-direction: column;
+	}
+</style>

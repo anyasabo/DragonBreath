@@ -1,6 +1,7 @@
 <script lang="ts">
 	import Banners from '../components/Banners.svelte';
 	import SignInForm from '../components/SignInForm.svelte';
+	import ModeCard from '../components/ModeCard.svelte';
 	import StatusCard from '../components/StatusCard.svelte';
 	import { send } from '../api/client';
 	import { errorText } from '../lib/command.svelte';
@@ -46,9 +47,26 @@
 {/if}
 {#if snap.doc !== null && snap.receivedAt !== null}
 	<Banners doc={snap.doc} {stale} />
-	<StatusCard doc={snap.doc} receivedAt={snap.receivedAt} {stale} />
+	<div class="columns">
+		<StatusCard doc={snap.doc} receivedAt={snap.receivedAt} {stale} />
+		<ModeCard doc={snap.doc} {stale} />
+	</div>
 {:else if snap.connection.kind === 'offline'}
 	<p role="alert" class="card">{t('state.load_failed')}</p>
 {:else if snap.connection.kind === 'connecting'}
 	<p role="status" class="card">{t('state.loading')}</p>
 {/if}
+
+<style>
+	.columns {
+		display: grid;
+		gap: 1rem;
+		align-items: start;
+	}
+
+	@media (min-width: 56rem) {
+		.columns {
+			grid-template-columns: 1fr 1fr;
+		}
+	}
+</style>

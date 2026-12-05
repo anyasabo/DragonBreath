@@ -127,6 +127,11 @@ static policy_state_t s;
 // committed, so only genuinely changed keys are rewritten (flash wear).
 static pb_policy_params_t s_written;
 static bool s_written_valid;
+// Keys (bit i = kv[i] in persist_params) of a pass that failed. NVS writes each
+// set at once, so such a key can be in flash with the new value while s_written
+// has the old one. A key that is equal again in RAM (a reverted boot mode) must
+// still be written, or the next boot reads another value than the API shows.
+static uint32_t s_written_unknown;
 static TaskHandle_t s_persist_task;
 // Serializes the writers of the params: the persistence worker, and the HTTP
 // task through pb_policy_set_boot_mode(). Never taken while s_lock is held.
@@ -386,8 +391,9 @@ static esp_err_t persist_params(const pb_policy_params_t *p)
                                  s_written.auto_armed ? 1u : 0u },
     };
     const size_t n = sizeof kv / sizeof kv[0];
+    _Static_assert(sizeof kv / sizeof kv[0] <= 32, "s_written_unknown has 32 bits");
 
-    bool any = !s_written_valid;
+    bool any = !s_written_valid || s_written_unknown != 0;
     for (size_t i = 0; !any && i < n; ++i)
         if (kv[i].val != kv[i].prev) any = true;
     if (!any) return ESP_OK;   // nothing actually changed -- spare the flash
@@ -395,8 +401,12 @@ static esp_err_t persist_params(const pb_policy_params_t *p)
     nvs_handle_t h;
     esp_err_t err = nvs_open(PB_NVS_NAMESPACE, NVS_READWRITE, &h);
     if (err != ESP_OK) return err;
+    uint32_t attempted = 0;
     for (size_t i = 0; i < n; ++i) {
-        if (s_written_valid && kv[i].val == kv[i].prev) continue;
+        if (s_written_valid && kv[i].val == kv[i].prev
+                && !(s_written_unknown & (1u << i)))
+            continue;
+        attempted |= 1u << i;
         esp_err_t e = nvs_set_u32(h, kv[i].key, kv[i].val);
         if (e != ESP_OK && err == ESP_OK) err = e;
     }
@@ -405,13 +415,11 @@ static esp_err_t persist_params(const pb_policy_params_t *p)
     if (err == ESP_OK) {
         s_written = *p;
         s_written_valid = true;
+        s_written_unknown = 0;
     } else {
-        // NVS writes each set at once, so some keys of this pass can be in
-        // flash, while s_written still has the old values. Then a key that is
-        // equal again in RAM (a reverted boot mode) is never rewritten, and the
-        // next boot reads another value than the API shows. Rewrite every key
-        // on the next pass.
-        s_written_valid = false;
+        // Only the keys of this pass are unknown. The other keys keep their
+        // s_written value, so a stored target above a lowered maximum stays.
+        s_written_unknown |= attempted;
     }
     return err;
 }
@@ -529,6 +537,7 @@ void pb_policy_load_params(void)
     if (stored_follow_min) s_written.follow_min_c = stored_follow_min;
     if (stored_follow_max) s_written.follow_max_c = stored_follow_max;
     s_written_valid = true;
+    s_written_unknown = 0;
 
     if (!s_persist_task &&
         xTaskCreate(persist_task, "pb_pol_persist", 2560, NULL, 2,
@@ -620,6 +629,11 @@ pb_policy_result_t pb_policy_set_boot_mode(pb_boot_mode_t mode)
         xSemaphoreTake(s_lock, portMAX_DELAY);
         if (s.params.boot_mode == mode) s.params.boot_mode = old;
         xSemaphoreGive(s_lock);
+        // md_boot can be in flash with the rejected value (a later key
+        // failed). Write the old value at once, not at the next retry: a power
+        // loss in between would arm AUTO against what the API reported. The
+        // result does not change the answer: the save failed.
+        (void)persist_pending_locked(&attempted);
     }
     if (s_persist_lock) xSemaphoreGive(s_persist_lock);
     return err == ESP_OK ? PB_POLICY_OK : PB_POLICY_PERSIST_FAILED;
@@ -654,6 +668,7 @@ esp_err_t pb_policy_init(void)
     s_persist_retry_us = 0;
     xSemaphoreGive(s_lock);
     s_written_valid = false;   // nothing known about flash until load_params()
+    s_written_unknown = 0;
 
     // The heater was forced off before policy initialization.  Do not restore
     // a target, deadlines, or leases from storage. Only

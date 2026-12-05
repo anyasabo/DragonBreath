@@ -723,7 +723,10 @@ bool pb_heater_is_faulted(void) { return s_latched_off || s_inhibited; }
 bool pb_heater_fault_in_flash(void)
 {
     taskENTER_CRITICAL(&s_mux);
-    bool r = s_persist_code != PB_FAULT_NONE || s_persist_pending;
+    // NVS_UNREADABLE: the store could not be read, so it can hold a real latch.
+    // A failed clear keeps this code, so that case is covered too.
+    bool r = s_persist_code != PB_FAULT_NONE || s_persist_pending
+             || s_fault_code == PB_FAULT_NVS_UNREADABLE;
     taskEXIT_CRITICAL(&s_mux);
     return r;
 }
@@ -825,9 +828,16 @@ void pb_heater_load_fault(void)
                 if (e == ESP_OK) e = nvs_commit(h);
                 nvs_close(h);
             }
-            if (e != ESP_OK)
-                ESP_LOGW(TAG, "boot: could not add the legacy fault_latch key: %s",
+            if (e != ESP_OK) {
+                // The tick retry runs persist_fault(s_persist_code), which
+                // writes both keys. An OTA of an older image or a bootloader
+                // rollback does not pass the boot-inactive guard.
+                taskENTER_CRITICAL(&s_mux);
+                s_persist_pending = true;
+                taskEXIT_CRITICAL(&s_mux);
+                ESP_LOGW(TAG, "boot: could not add the legacy fault_latch key: %s (will retry)",
                          esp_err_to_name(e));
+            }
         }
     }
 }

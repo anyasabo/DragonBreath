@@ -790,6 +790,60 @@ static void t_fault_in_flash_only_for_persisted_latches(void)
     CHECK(!pb_heater_fault_in_flash());
 }
 
+// An unreadable store can hold a real latch: the rollback guard must count it.
+// That stays so after a clear that fails.
+static void t_fault_in_flash_when_unreadable(void)
+{
+    env_nvs_write("fault_code", HOST_NVS_U8, PB_FAULT_PTC_OVERTEMP);
+    env->nvs_fail_get = ESP_FAIL;
+    boot();
+    CHECK(pb_heater_fault_code() == PB_FAULT_NVS_UNREADABLE);
+    CHECK(pb_heater_fault_in_flash());
+    env->nvs_fail_set = ESP_FAIL;
+    sensors(25.0f, 25.0f);
+    CHECK(clear_fault() != ESP_OK);
+    CHECK(pb_heater_fault_in_flash());
+}
+
+// A failed backfill at boot is retried by the tick, as a failed trip write is.
+static void t_backfill_failure_is_retried(void)
+{
+    env_nvs_write("fault_code", HOST_NVS_U8, PB_FAULT_PTC_OVERTEMP);
+    env->nvs_fail_set = ESP_FAIL;
+    boot();
+    CHECK(pb_heater_is_faulted());
+    CHECK(nvs_u("fault_latch") == -1);
+    env->nvs_fail_set = ESP_OK;
+    sensors(25.0f, 25.0f);
+    advance_ms(5000);
+    tick();
+    CHECK(nvs_u("fault_latch") == 1);
+    CHECK(nvs_u("fault_code") == PB_FAULT_PTC_OVERTEMP);
+}
+
+// No backfill write when it is not needed: no latch, a legacy key of 1, or a
+// read error. An out-of-range fault_code gets it.
+static void t_backfill_only_when_needed(void)
+{
+    boot();
+    CHECK(env->nvs_sets == 0);
+    env_nvs_write("fault_latch", HOST_NVS_U8, 1);
+    env_nvs_write("fault_code", HOST_NVS_U8, PB_FAULT_PTC_OVERTEMP);
+    env->nvs_sets = 0;
+    boot();
+    CHECK(env->nvs_sets == 0);
+    env->nvs_fail_get = ESP_FAIL;
+    env->nvs_sets = 0;
+    boot();
+    CHECK(env->nvs_sets == 0);
+    env->nvs_fail_get = ESP_OK;
+    env_nvs_erase("fault_latch");
+    env_nvs_write("fault_code", HOST_NVS_U8, 250);
+    boot();
+    CHECK(pb_heater_is_faulted());
+    CHECK(nvs_u("fault_latch") == 1);
+}
+
 static void t_one_key_trip(void)
 {
     start_heating(60.0f);
@@ -1715,6 +1769,9 @@ int main(int argc, char **argv)
         RUN(t_one_key_trip);
         RUN(t_restore_backfills_legacy_key);
         RUN(t_fault_in_flash_only_for_persisted_latches);
+        RUN(t_fault_in_flash_when_unreadable);
+        RUN(t_backfill_failure_is_retried);
+        RUN(t_backfill_only_when_needed);
         RUN(t_remove_failed_is_written);
         RUN(t_legacy_zero_panic_clear_fails);
         RUN(t_deferred_persist_throttle_and_lock);

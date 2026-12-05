@@ -79,6 +79,8 @@ typedef struct {
     esp_err_t nvs_fail_get;
     esp_err_t nvs_fail_set;      // each set fails
     int nvs_fail_set_nth;        // N > 0: the Nth set on each open handle fails (ESP_FAIL)
+    esp_err_t nvs_fail_erase;    // each erase fails
+    int nvs_remove_failed_nth;   // N > 0: the Nth set writes the value, then returns REMOVE_FAILED
     esp_err_t nvs_fail_commit;   // opt-in: commit returns this, the sets are already in flash
     unsigned nvs_commits;
     unsigned nvs_sets;           // nvs_set_* calls (flash wear), failed ones included

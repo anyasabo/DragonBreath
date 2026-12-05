@@ -139,7 +139,7 @@ static void t_fh_crossed_phase1(void)
     CHECK(fh().state == PB_FH_WRONG_ROLES && fh().stored == PB_FH_STORED_WRONG_ROLES);
     CHECK(fh().ptc_rise_dc >= 30);                  // the outlet air rose: no absolute PTC limit
     CHECK(fh().ch_rise_dc >= 2 * fh().ptc_rise_dc + PB_FH_ROLES_MARGIN_DC);
-    CHECK(nvs_u("fault_latch") == 1 && nvs_u("fault_code") == PB_FAULT_SENSOR_ROLES);
+    CHECK(nvs_latch() == 1 && nvs_u("fault_code") == PB_FAULT_SENSOR_ROLES);
     CHECK(nvs_u("fh_state") == PB_FH_STORED_WRONG_ROLES);
     // Latched: cool readings do not bring heat back, a new target is refused.
     for (int i = 0; i < 10; ++i) { step(0.0f, 0.0f); CHECK(relay() == 0); }
@@ -199,7 +199,7 @@ static void t_fh_dead_phase1(void)
     CHECK(pb_heater_is_faulted() && pb_heater_fault_code() == PB_FAULT_HEATER_NO_RISE);
     CHECK(strcmp(pb_heater_fault_reason(), "heater no-rise (first-heat check)") == 0);
     CHECK(fh().state == PB_FH_NO_RISE && fh().on_ms == 30000);
-    CHECK(nvs_u("fault_latch") == 1 && nvs_u("fault_code") == PB_FAULT_HEATER_NO_RISE);
+    CHECK(nvs_latch() == 1 && nvs_u("fault_code") == PB_FAULT_HEATER_NO_RISE);
     CHECK(nvs_u("fh_state") == PB_FH_STORED_NO_RISE);
 }
 
@@ -691,11 +691,11 @@ static void t_fh_nvs_fail_no_rise(void)
     start(25.0f, 25.0f, 50.0f);
     run_window(0.0f, 0.0f, 100);
     CHECK(relay() == 0 && pb_heater_fault_code() == PB_FAULT_HEATER_NO_RISE);
-    CHECK(nvs_u("fault_latch") == -1 && nvs_u("fh_state") == -1);
+    CHECK(nvs_latch() == -1 && nvs_u("fh_state") == -1);
     for (int i = 0; i < 10; ++i) { step(0.0f, 0.0f); CHECK(relay() == 0); }
     env->nvs_fail_open_rw = 0;
     for (int i = 0; i < 5; ++i) step(0.0f, 0.0f);
-    CHECK(nvs_u("fault_latch") == 1 && nvs_u("fault_code") == PB_FAULT_HEATER_NO_RISE);
+    CHECK(nvs_latch() == 1 && nvs_u("fault_code") == PB_FAULT_HEATER_NO_RISE);
     CHECK(nvs_u("fh_state") == PB_FH_STORED_NO_RISE);
 }
 

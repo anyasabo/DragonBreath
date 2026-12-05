@@ -204,7 +204,7 @@ static void rfail(int line, const char *fmt, ...)
             "  target=%.2f (oracle %.2f) max=%.2f (oracle %.2f) method=%d (oracle %d)\n"
             "  chamber=%s %.2f (%s)  ptc=%s %.2f (%s)  rref=%d  fb_cut=%.2f  ext=%.2f\n"
             "  link_age=%.3fs comms_timeout=%ums  oracle fb=%d local=%d\n"
-            "  model te=%.2f tc=%.2f  nvs fault_latch=%d fault_code=%d write_bad=%d read_bad=%d\n"
+            "  model te=%.2f tc=%.2f  nvs latch=%d fault_code=%d write_bad=%d read_bad=%d\n"
             "  plant=%s first-heat oracle=%d fw=%d on=%.3fs rise ptc=%d ch=%d (fw %d %d) "
             "stored=%d (fw %d) nvs fh_state=%d\n",
             W->seed, W->step, W->ticks, W->action ? W->action : "-", W->seed, W->steps,
@@ -221,7 +221,7 @@ static void rfail(int line, const char *fmt, ...)
             env->rref_kohm, (double)W->exp_fb_cut, (double)W->ext_ctrl,
             (double)(env->now_us - W->last_link_us) / 1e6, (unsigned)W->exp_comms_ms,
             (int)W->fb, (int)W->local, W->te, W->tc,
-            nvs_u("fault_latch"), nvs_u("fault_code"), (int)W->nvs_write_bad, (int)W->nvs_read_bad,
+            nvs_latch(), nvs_u("fault_code"), (int)W->nvs_write_bad, (int)W->nvs_read_bad,
             k_plant_name[W->plant], W->fh, (int)fw_fh().state, (double)W->fh_on_us / 1e6,
             (int)W->fh_prise, (int)W->fh_crise, (int)fw_fh().ptc_rise_dc, (int)fw_fh().ch_rise_dc,
             W->fh_stored, (int)fw_fh().stored, nvs_u("fh_state"));
@@ -594,12 +594,12 @@ static void one_tick(void)
                (int)pb_heater_fault_code(), (int)trip);
         W->trips[trip]++;
         if (!pre_faulted && nvs_writes_work())
-            RCHECK(nvs_u("fault_latch") == 1 && nvs_u("fault_code") == (int)trip,
+            RCHECK(nvs_latch() == 1 && nvs_u("fault_code") == (int)trip,
                    "trip %d was not persisted although NVS works", (int)trip);
         // Also on top of a RAM-only latch (panic-off, inhibit, the boot
         // NVS_UNREADABLE latch), or replacing a persisted emergency_off cause.
         if (oracle_writes(trip, true) && nvs_writes_work())
-            RCHECK(nvs_u("fault_latch") == 1 && nvs_u("fault_code") == (int)trip,
+            RCHECK(nvs_latch() == 1 && nvs_u("fault_code") == (int)trip,
                    "trip %d was not persisted (NVS cause was %d)", (int)trip, W->exp_cause);
         latch_oracle(trip, true);
     } else if (fh_trip != PB_FAULT_NONE) {
@@ -607,7 +607,7 @@ static void one_tick(void)
         RCHECK(pb_heater_is_faulted() && pb_heater_fault_code() == fh_trip,
                "first-heat trip %d did not latch (code %d)", (int)fh_trip, (int)pb_heater_fault_code());
         if (nvs_writes_work())
-            RCHECK(nvs_u("fault_latch") == 1 && nvs_u("fault_code") == (int)fh_trip,
+            RCHECK(nvs_latch() == 1 && nvs_u("fault_code") == (int)fh_trip,
                    "first-heat trip %d was not persisted although NVS works", (int)fh_trip);
         W->trips[fh_trip]++;
         if (fh_trip == PB_FAULT_SENSOR_ROLES) W->fh_roles++;
@@ -702,7 +702,7 @@ static void one_tick(void)
     // Durability: a latch that must persist lands within 2 s of NVS recovery.
     if (W->expect_persist && nvs_writes_work() &&
         env->now_us - W->nvs_healthy_since_us > 2000000 &&
-        (nvs_u("fault_latch") != 1 || nvs_restored_cause() != W->exp_cause))
+        (nvs_latch() != 1 || nvs_restored_cause() != W->exp_cause))
         rfail(__LINE__, "pending fault persist did not land 2 s after NVS recovered");
     if (W->fh_pending && nvs_writes_work() && env->now_us - W->nvs_healthy_since_us > 2000000) {
         RCHECK(fh_store_landed(), "pending first-heat result %d did not land 2 s after NVS recovered",
@@ -748,7 +748,7 @@ static void act_set_target(void)
 
 static void act_clear(void)
 {
-    const bool flash_latched = nvs_u("fault_latch") == 1;
+    const bool flash_latched = nvs_latch() == 1;
     esp_err_t r = clear_fault();
     if (W->inhibited) {
         RCHECK(r == ESP_ERR_INVALID_STATE, "clear accepted while inhibited");
@@ -758,10 +758,10 @@ static void act_clear(void)
         W->clears_failed++;
         // A clear that fails part way must leave flash latched.
         if (flash_latched)
-            RCHECK(nvs_u("fault_latch") == 1, "a failed clear left flash unlatched");
+            RCHECK(nvs_latch() == 1, "a failed clear left flash unlatched");
     } else {
         RCHECK(r == ESP_OK, "clear failed with working NVS (%d)", r);
-        RCHECK(nvs_u("fault_latch") == 0, "clear did not persist");
+        RCHECK(nvs_latch() == 0, "clear did not persist");
         W->faulted = false;
         W->exp_target = 0.0f;
         W->expect_persist = false;
@@ -790,7 +790,7 @@ static void act_emergency(void)
     env_check_quiescent();
     RCHECK(relay() == 0, "emergency_off left the relay on");
     if (writes && nvs_writes_work())
-        RCHECK(nvs_u("fault_latch") == 1, "emergency_off was not persisted");
+        RCHECK(nvs_latch() == 1, "emergency_off was not persisted");
     latch_oracle(PB_FAULT_EMERGENCY, true);
 }
 
@@ -896,11 +896,11 @@ static void act_nvs_write_fault(void)
         return;
     }
     if (!chance(0.3)) return;                  // keep NVS mostly healthy
-    switch (rnd_u(4)) {
+    // One-key format: each fault write is one set, so a partial write is not possible.
+    switch (rnd_u(3)) {
     case 0: env->nvs_fail_open_rw = ESP_ERR_NVS_NOT_INITIALIZED; break;
     case 1: env->nvs_fail_set = ESP_FAIL; break;
-    case 2: env->nvs_fail_set_nth = 1; break;  // the first set of each sequence fails
-    default: env->nvs_fail_set_nth = 2; break; // a partial write: the second set fails
+    default: env->nvs_fail_set_nth = 1; break; // the first set of each sequence fails
     }
     W->nvs_write_bad = true;
 }
@@ -1079,7 +1079,10 @@ static void oracle_boot(void)
     if (env->nvs_fail_open_ro) latched = true;                 // unreadable
     else if (!env->nvs_ns_exists) latched = false;             // fresh device
     else if (env->nvs_fail_get) latched = true;                // unreadable
-    else latched = env_nvs_read("fault_latch", &v) && v != 0;
+    // One-key latch (SAFETY.md): fault_code holds the cause; the legacy
+    // fault_latch key of older firmware can only add a latch.
+    else latched = (env_nvs_read("fault_code", &v) && v != 0)
+                   || (env_nvs_read("fault_latch", &v) && v != 0);
     W->faulted = latched;
     W->inhibited = false;
     W->exp_target = 0.0f;

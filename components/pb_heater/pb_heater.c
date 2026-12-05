@@ -39,9 +39,6 @@ static int64_t     s_persist_retry_us; // guarded by s_mux — last persist-retr
 // guarded by s_mux. True after a boot restore that could not read the fault
 // keys: flash can hold a latch. Only a successful clear sets it false.
 static bool s_store_unreadable;
-// guarded by s_mux. Counts do_latch() calls. A clear that sees another value at
-// its end knows that a new latch came during its NVS writes.
-static uint32_t s_latch_seq;
 static pb_fault_reason_t s_persist_code; // guarded by s_mux — the cause of the current latch
                                          // that NVS holds or must hold (written, or pending a
                                          // retry); PB_FAULT_NONE = this latch is not for NVS
@@ -599,7 +596,6 @@ static void do_latch(pb_fault_reason_t code, const char *reason,
     // Pending from now on, not only after a failure: between the fault_code
     // write and the fault_latch write, the rollback guard must refuse.
     if (write) s_persist_pending = true;
-    s_latch_seq++;
     s_target_c = 0.0f;
     s_latched_off = true;
     if (inhibit) s_inhibited = true;
@@ -694,7 +690,6 @@ esp_err_t pb_heater_clear_fault(void)
     if (s_persist_lock) xSemaphoreTake(s_persist_lock, portMAX_DELAY);
     taskENTER_CRITICAL(&s_mux);
     pb_fault_reason_t held = s_persist_code;
-    uint32_t seq = s_latch_seq;
     taskEXIT_CRITICAL(&s_mux);
     esp_err_t err = persist_clear(held);
     if (err != ESP_OK) {
@@ -707,17 +702,10 @@ esp_err_t pb_heater_clear_fault(void)
         ESP_LOGE(TAG, "clear rejected: NVS clear failed (%s) — fault stays latched", esp_err_to_name(err));
         return err;
     }
+    // No trip can latch between persist_clear() and here: the caller holds the
+    // policy lock, and every latch that writes NVS runs in pb_policy_tick()
+    // under that lock (pb_heater.h, pb_heater_tick and pb_heater_clear_fault).
     taskENTER_CRITICAL(&s_mux);
-    if (s_latch_seq != seq) {
-        // A trip came during the NVS writes (the control task does not take
-        // the persist lock before its RAM latch). Keep it latched. Flash can
-        // now say "not latched", so the tick retry writes the cause again.
-        if (s_persist_code != PB_FAULT_NONE) s_persist_pending = true;
-        taskEXIT_CRITICAL(&s_mux);
-        if (s_persist_lock) xSemaphoreGive(s_persist_lock);
-        ESP_LOGE(TAG, "clear rejected: a new fault latched during the clear");
-        return ESP_ERR_INVALID_STATE;
-    }
     s_latched_off = false;
     s_persist_code = PB_FAULT_NONE;
     s_target_c = 0.0f;              // reset leaves the target at ZERO — a fresh
@@ -1274,8 +1262,9 @@ static void heater_tick(void)      // control-task context; sole writer of s_on
             taskEXIT_CRITICAL(&s_mux);
             esp_err_t pr = still ? persist_fault(code) : ESP_OK;  // cleared -> nothing to write
             if (pr == ESP_OK) {
+                // Only if no newer latch changed the code: its write is pending.
                 taskENTER_CRITICAL(&s_mux);
-                s_persist_pending = false;
+                if (s_persist_code == code) s_persist_pending = false;
                 taskEXIT_CRITICAL(&s_mux);
                 ESP_LOGI(TAG, "deferred fault persist committed");
             }

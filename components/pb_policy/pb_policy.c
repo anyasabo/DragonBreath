@@ -167,9 +167,9 @@ static void copy_text(char *dst, size_t dst_size, const char *src)
 // Manual override". Every mode change advances the revision, so this runs on
 // each of them. A change marks the params dirty; pb_policy_tick() then wakes
 // the persistence worker after it releases the lock.
-// The auto_armed value that the tick last woke the persistence worker for.
-// Only a change wakes it: a failed write keeps params_dirty set, and a wake on
-// "dirty" would retry the failing write on each tick (2 Hz) and fill the log.
+// The auto_armed value that the tick last woke the persistence worker for. A
+// change wakes it at once. A failed write keeps params_dirty set, and the tick
+// retries it each PB_PERSIST_RETRY_US, not on each tick (2 Hz, log spam).
 static bool s_auto_armed_notified;
 
 static void auto_memory_sync_locked(void)
@@ -354,10 +354,10 @@ static void params_notify(void)
     if (s_persist_task) xTaskNotifyGive(s_persist_task);
 }
 
-// Only the persistence worker (or the host test) reaches this, so writes are
-// serialized by construction: there is exactly one writer, and it always writes
-// the latest canonical snapshot. Concurrent HTTP/button commands therefore
-// cannot land on flash out of order.
+// Two callers write the params: the persistence worker, and the HTTP task
+// through pb_policy_set_boot_mode(). Both hold s_persist_lock, so the writes
+// are serialized, and each writes the latest canonical snapshot. Concurrent
+// HTTP/button commands therefore cannot land on flash out of order.
 static esp_err_t persist_params(const pb_policy_params_t *p)
 {
     const struct { const char *key; uint32_t val, prev; } kv[] = {
@@ -405,6 +405,13 @@ static esp_err_t persist_params(const pb_policy_params_t *p)
     if (err == ESP_OK) {
         s_written = *p;
         s_written_valid = true;
+    } else {
+        // NVS writes each set at once, so some keys of this pass can be in
+        // flash, while s_written still has the old values. Then a key that is
+        // equal again in RAM (a reverted boot mode) is never rewritten, and the
+        // next boot reads another value than the API shows. Rewrite every key
+        // on the next pass.
+        s_written_valid = false;
     }
     return err;
 }
@@ -584,6 +591,11 @@ void pb_policy_apply_boot_mode(bool clean_reset)
                  : blocked    ? "a fault is latched"
                               : "a mode is already set");
     }
+}
+
+bool pb_policy_reset_is_clean(esp_reset_reason_t reason)
+{
+    return reason == ESP_RST_POWERON || reason == ESP_RST_SW || reason == ESP_RST_EXT;
 }
 
 pb_policy_result_t pb_policy_set_boot_mode(pb_boot_mode_t mode)

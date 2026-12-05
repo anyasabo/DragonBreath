@@ -719,6 +719,14 @@ void pb_heater_inhibit(const char *reason)
 
 bool pb_heater_is_inhibited(void) { return s_inhibited; }   // atomic bool read
 bool pb_heater_is_faulted(void) { return s_latched_off || s_inhibited; }
+
+bool pb_heater_fault_in_flash(void)
+{
+    taskENTER_CRITICAL(&s_mux);
+    bool r = s_persist_code != PB_FAULT_NONE || s_persist_pending;
+    taskEXIT_CRITICAL(&s_mux);
+    return r;
+}
 bool pb_heater_is_on(void) { return s_on; }                 // atomic bool read
 
 static void heater_tick(void);
@@ -804,6 +812,23 @@ void pb_heater_load_fault(void)
         do_latch(code, NULL, /*inhibit=*/false, /*drive_ssr=*/false,
                  code == PB_FAULT_NVS_UNREADABLE ? LATCH_RAM_ONLY : LATCH_FROM_NVS);
         ESP_LOGW(TAG, "boot: restored latched fault: %s", pb_heater_fault_str(code));
+        // A latch in fault_code without fault_latch=1 (written by a6e5b0d, or a
+        // legacy key of 0 from an old clear): add the legacy key, so a rollback
+        // to older firmware still sees the latch. A failure only logs: this
+        // firmware keeps the latch in fault_code.
+        if (code != PB_FAULT_NVS_UNREADABLE && code_rd == PB_NVS_OK
+                && code_val != PB_FAULT_NONE
+                && (latch_rd == PB_NVS_NOT_FOUND || (latch_rd == PB_NVS_OK && latch_val == 0))) {
+            esp_err_t e = nvs_open(NVS_NS, NVS_READWRITE, &h);
+            if (e == ESP_OK) {
+                e = set_fault_key(h, KEY_FAULT_LATCH, 1);
+                if (e == ESP_OK) e = nvs_commit(h);
+                nvs_close(h);
+            }
+            if (e != ESP_OK)
+                ESP_LOGW(TAG, "boot: could not add the legacy fault_latch key: %s",
+                         esp_err_to_name(e));
+        }
     }
 }
 

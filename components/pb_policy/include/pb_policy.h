@@ -13,6 +13,7 @@
 #include <string.h>
 
 #include "esp_err.h"
+#include "esp_system.h"
 #include "pb_ntc.h"
 #include "pb_buttons.h"
 #include "dc_source.h"
@@ -251,6 +252,11 @@ void pb_policy_get_params(pb_policy_params_t *out);
 // the reset pin. After a panic, a watchdog reset or a brownout the device stays
 // OFF: if the cause stays, AUTO would heat, crash and re-arm in a loop.
 void pb_policy_apply_boot_mode(bool clean_reset);
+
+// The rule for clean_reset: true only for ESP_RST_POWERON, ESP_RST_SW (an
+// action of a person: OTA, settings, factory reset) and ESP_RST_EXT. Every
+// other reason (panic, watchdogs, brownout, USB host reset, unknown) is false.
+bool pb_policy_reset_is_clean(esp_reset_reason_t reason);
 
 // Set and save the boot mode in the call (not in the background worker), so a
 // failed save is reported. Returns PB_POLICY_INVALID for an unknown value and

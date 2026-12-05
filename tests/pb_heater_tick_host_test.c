@@ -752,6 +752,44 @@ static void t_legacy_clear_each_step_fails(void)
         }
 }
 
+// A latch that a6e5b0d wrote has only fault_code. The boot restore adds the
+// legacy key, so a later rollback to older firmware still sees the latch.
+static void t_restore_backfills_legacy_key(void)
+{
+    env_nvs_write("fault_code", HOST_NVS_U8, PB_FAULT_PTC_OVERTEMP);
+    boot();
+    CHECK(pb_heater_is_faulted());
+    CHECK(nvs_u("fault_latch") == 1);
+    CHECK(pb_heater_fault_in_flash());
+    // A legacy key of 0 (an old clear) with a cause in fault_code: latched,
+    // and the legacy key becomes 1.
+    env_nvs_write("fault_latch", HOST_NVS_U8, 0);
+    boot();
+    CHECK(nvs_u("fault_latch") == 1);
+}
+
+// The rollback guard needs to know whether a latch is in flash. A latch that
+// is only in RAM (the permanent inhibit) does not count: a rollback loses
+// nothing, and it can be the recovery from a bad image.
+static void t_fault_in_flash_only_for_persisted_latches(void)
+{
+    boot();
+    CHECK(!pb_heater_fault_in_flash());
+    start_heating(60.0f);
+    sensors(40.0f, 110.0f);
+    expect_trip(PB_FAULT_PTC_OVERTEMP, true);
+    CHECK(pb_heater_fault_in_flash());
+    sensors(25.0f, 25.0f);
+    CHECK(clear_fault() == ESP_OK);
+    CHECK(!pb_heater_fault_in_flash());
+    // The inhibit last: in this test environment it stays set until exit.
+    env->ctx = CTX_CONTROL;                      // control_task calls it
+    pb_heater_inhibit("task watchdog unavailable");
+    env->ctx = CTX_OTHER;
+    CHECK(pb_heater_is_faulted());
+    CHECK(!pb_heater_fault_in_flash());
+}
+
 static void t_one_key_trip(void)
 {
     start_heating(60.0f);
@@ -1675,6 +1713,8 @@ int main(int argc, char **argv)
         RUN(t_legacy_clear_erase_fails);
         RUN(t_legacy_clear_each_step_fails);
         RUN(t_one_key_trip);
+        RUN(t_restore_backfills_legacy_key);
+        RUN(t_fault_in_flash_only_for_persisted_latches);
         RUN(t_remove_failed_is_written);
         RUN(t_legacy_zero_panic_clear_fails);
         RUN(t_deferred_persist_throttle_and_lock);

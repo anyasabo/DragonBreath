@@ -21,6 +21,7 @@ void pb_heater_request_panic_off(const char *reason);
 esp_err_t pb_heater_clear_fault(void);
 bool pb_heater_is_inhibited(void);
 bool pb_heater_is_faulted(void);
+bool pb_heater_fault_in_flash(void);
 const char *pb_heater_fault_reason(void);
 bool pb_heater_is_on(void);
 bool pb_heater_heat_mode(void);

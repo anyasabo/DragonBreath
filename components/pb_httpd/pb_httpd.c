@@ -1376,8 +1376,10 @@ static esp_err_t boot_inactive_post(httpd_req_t *req)
     if (refuse_while_heating(req, "turn the heater off before switching firmware"))
         return ESP_OK;
     // Older firmware reads only the legacy key fault_latch. persist_fault()
-    // also writes it, but a write can fail. Clear the fault first.
-    if (pb_heater_is_faulted()) {
+    // also writes it, but a write can fail. Clear the fault first. A latch
+    // that is only in RAM (the permanent inhibit) does not block: a rollback
+    // loses nothing, and it can be the recovery from a bad image.
+    if (pb_heater_fault_in_flash()) {
         api_error(req, "409 Conflict", "fault_latched",
                   "clear the fault before switching firmware", NULL);
         return ESP_OK;

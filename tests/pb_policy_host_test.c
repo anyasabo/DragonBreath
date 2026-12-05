@@ -159,6 +159,9 @@ void dc_evlog_add(const char *fmt, ...)
 #define NVS_MAX_KEYS 16
 static struct { char key[20]; uint32_t val; bool set; } nvs_store[NVS_MAX_KEYS];
 static bool nvs_write_fails;
+// If set, only a write of this key fails (ESP-IDF NVS writes each key at once,
+// so the keys before it are already in flash).
+static const char *nvs_fail_key;
 static unsigned nvs_commits;
 static unsigned nvs_writes;
 
@@ -197,6 +200,7 @@ esp_err_t nvs_set_u32(nvs_handle_t h, const char *key, uint32_t value)
 {
     (void)h;
     if (nvs_write_fails) return ESP_ERR_INVALID_STATE;
+    if (nvs_fail_key && strcmp(key, nvs_fail_key) == 0) return ESP_ERR_INVALID_STATE;
     int i = nvs_slot(key, true);
     if (i < 0) return ESP_ERR_NO_MEM;
     nvs_store[i].val = value;
@@ -230,6 +234,7 @@ static void reset_nvs(void)
 {
     memset(nvs_store, 0, sizeof nvs_store);
     nvs_write_fails = false;
+    nvs_fail_key = NULL;
     nvs_commits = 0;
     nvs_writes = 0;
 }
@@ -2350,6 +2355,55 @@ static void test_set_boot_mode_reports_a_failed_save(void)
     CHECK(nvs_read("md_boot") == PB_BOOT_MODE_OFF);
 }
 
+// A save that fails after md_boot is already in flash (a later key fails)
+// must not leave flash with another boot mode than RAM and the API. The next
+// write must rewrite every key.
+static void test_partial_failed_save_is_repaired(void)
+{
+    reset_fixture();
+    pb_policy_load_params();
+    CHECK(pb_policy_set_boot_mode(PB_BOOT_MODE_OFF) == PB_POLICY_OK);
+    // AUTO armed, but the md_auto_on write fails: the params stay dirty.
+    nvs_fail_key = "md_auto_on";
+    CHECK(pb_policy_set_auto(60.0f, 100.0f, false, DB_SOURCE_WEB,
+                             PB_POLICY_REVISION_ANY) == PB_POLICY_OK);
+    pb_policy_tick();
+    CHECK(pb_policy_persist_pending());
+    // The person sets "auto". md_boot is written, md_auto_on fails again.
+    CHECK(pb_policy_set_boot_mode(PB_BOOT_MODE_AUTO) == PB_POLICY_PERSIST_FAILED);
+    pb_policy_params_t p;
+    pb_policy_get_params(&p);
+    CHECK(p.boot_mode == PB_BOOT_MODE_OFF);
+    // NVS works again. The retry must bring flash back to RAM.
+    nvs_fail_key = NULL;
+    fake_now_us += 31LL * 1000000;
+    pb_policy_tick();
+    CHECK(pb_policy_persist_pending());
+    CHECK(nvs_read("md_boot") == PB_BOOT_MODE_OFF);
+    CHECK(nvs_read("md_auto_on") == 1);
+    // The next boot agrees with what the API showed: OFF.
+    reboot_and_apply_boot_mode();
+    CHECK(snapshot().mode == PB_MODE_OFF);
+}
+
+// Only a power-on, a software restart (a person: OTA, settings) or the reset
+// pin is clean. Panic, watchdogs, brownout, USB host resets and unknown
+// causes are not.
+static void test_reset_reason_rule(void)
+{
+    CHECK(pb_policy_reset_is_clean(ESP_RST_POWERON));
+    CHECK(pb_policy_reset_is_clean(ESP_RST_SW));
+    CHECK(pb_policy_reset_is_clean(ESP_RST_EXT));
+    const esp_reset_reason_t unclean[] = {
+        ESP_RST_UNKNOWN, ESP_RST_PANIC, ESP_RST_INT_WDT, ESP_RST_TASK_WDT,
+        ESP_RST_WDT, ESP_RST_DEEPSLEEP, ESP_RST_BROWNOUT, ESP_RST_SDIO,
+        ESP_RST_USB, ESP_RST_JTAG, ESP_RST_EFUSE, ESP_RST_PWR_GLITCH,
+        ESP_RST_CPU_LOCKUP,
+    };
+    for (size_t i = 0; i < sizeof unclean / sizeof unclean[0]; i++)
+        CHECK(!pb_policy_reset_is_clean(unclean[i]));
+}
+
 int main(void)
 {
     test_boot_is_off();
@@ -2419,6 +2473,8 @@ int main(void)
     test_auto_memory_change_marks_params_dirty();
     test_boot_mode_needs_a_clean_reset();
     test_set_boot_mode_reports_a_failed_save();
+    test_partial_failed_save_is_repaired();
+    test_reset_reason_rule();
     test_boot_mode_auto_heats_when_the_printer_asks();
     test_boot_mode_last_follows_printer_chamber_after_power_loss();
     puts("pb_policy host tests: PASS");

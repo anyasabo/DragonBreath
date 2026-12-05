@@ -559,6 +559,11 @@ bool pb_heater_is_inhibited(void);
 // True if a safety trip has latched the heater off (needs an explicit clear).
 bool pb_heater_is_faulted(void);
 
+// True if the current latch is in flash, or a write of it is still pending.
+// A latch that is only in RAM (panic-off, the permanent inhibit, an unreadable
+// store) gives false: a rollback to older firmware loses nothing then.
+bool pb_heater_fault_in_flash(void);
+
 // Read the metrics counters (any task).
 void pb_heater_get_counters(pb_heater_counters_t *out);
 

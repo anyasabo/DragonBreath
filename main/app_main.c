@@ -549,11 +549,7 @@ void app_main(void)
     // brownout the cause can stay, and AUTO would heat, crash and re-arm in a
     // loop. The software restarts (OTA, settings, factory reset, provisioning)
     // are actions of a person.
-    {
-        esp_reset_reason_t rr = esp_reset_reason();
-        pb_policy_apply_boot_mode(rr == ESP_RST_POWERON || rr == ESP_RST_SW
-                                  || rr == ESP_RST_EXT);
-    }
+    pb_policy_apply_boot_mode(pb_policy_reset_is_clean(esp_reset_reason()));
     s_src = dc_source_get();                 // persisted, stable until restart
     pb_policy_set_control_source(s_src);
 

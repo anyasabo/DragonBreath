@@ -97,7 +97,8 @@ build_one() {
         debug-devboard-native) sh tests/check_devboard_compileout.sh "$bdir" ;;
     esac
     # A build that wrote an image keeps a margin of 10 % in the app partition (roadmap B7).
-    if [ -f "$bdir/dragonbreath.bin" ] && [ -f "$bdir/partition_table/partition-table.bin" ]; then
+    # check_app_size.py fails if the partition table is missing.
+    if [ -f "$bdir/dragonbreath.bin" ]; then
         python3 tools/check_app_size.py "$bdir"
     fi
 }

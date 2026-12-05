@@ -28,6 +28,8 @@ export default defineConfig(({ command }) => ({
 		gzipPagePlugin()
 	],
 	build: {
+		// One file has no module to preload. The polyfill is code of Vite that the SBOM does not list.
+		modulePreload: { polyfill: false },
 		// The output is deterministic: no file name hashes in a single file, no source map.
 		sourcemap: false,
 		reportCompressedSize: false

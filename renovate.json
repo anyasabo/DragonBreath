@@ -111,11 +111,11 @@
       "groupName": "Svelte"
     },
     {
-      "description": "TypeScript 7 crashes svelte2tsx and svelte-check (https://github.com/sveltejs/language-tools/issues/3063), and the typescript-eslint parser needs <6.1.0 (https://github.com/typescript-eslint/typescript-eslint/issues/10940). When both close, remove this rule (docs/ui-roadmap.md, the version table).",
+      "description": "Stay on TypeScript 6.0: the typescript-eslint parser needs <6.1.0 (https://github.com/typescript-eslint/typescript-eslint/issues/10940), and TypeScript 7 crashes svelte2tsx and svelte-check (https://github.com/sveltejs/language-tools/issues/3063). When both close, remove this rule (docs/ui-roadmap.md, the version table).",
       "matchPackageNames": [
         "typescript"
       ],
-      "allowedVersions": "<7"
+      "allowedVersions": "<6.1.0"
     }
   ]
 }

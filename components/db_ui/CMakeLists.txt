@@ -14,36 +14,20 @@ idf_component_register(
     PRIV_REQUIRES esp_app_format
 )
 
-# A build for a target needs the UI. The CMake scan of the component list (no target) does not.
-if(NOT CMAKE_BUILD_EARLY_EXPANSION)
-    foreach(file IN ITEMS "${DB_UI_PAGE}" "${DB_UI_HEADERS}" "${DB_UI_PACKAGES}")
-        if(NOT EXISTS "${file}")
-            message(FATAL_ERROR "db_ui: ${file} is missing. Run: mise run build:ui")
-        endif()
-    endforeach()
-endif()
-
+include("${CMAKE_CURRENT_LIST_DIR}/ui_dist.cmake")
+db_ui_check_dist("${DB_UI_DIST}")
 # A new headers.json runs CMake again, which writes the header again.
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${DB_UI_HEADERS}")
-file(READ "${DB_UI_HEADERS}" headers_json)
-set(defines "")
-foreach(name IN ITEMS Content-Security-Policy X-Content-Type-Options Referrer-Policy Permissions-Policy)
-    string(JSON value ERROR_VARIABLE json_error GET "${headers_json}" "${name}")
-    if(json_error)
-        message(FATAL_ERROR "db_ui: ${DB_UI_HEADERS} has no ${name}. Run: mise run build:ui")
-    endif()
-    string(REPLACE "\\" "\\\\" value "${value}")
-    string(REPLACE "\"" "\\\"" value "${value}")
-    string(TOUPPER "${name}" macro)
-    string(REPLACE "-" "_" macro "${macro}")
-    string(APPEND defines "#define DB_UI_${macro} \"${value}\"\n")
-endforeach()
-file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/db_ui_headers.h"
-     CONTENT "// Generated from web/dist/headers.json by components/db_ui/CMakeLists.txt.\n#pragma once\n${defines}")
+db_ui_write_headers("${DB_UI_HEADERS}" "${CMAKE_CURRENT_BINARY_DIR}/db_ui_headers.h")
 
 # The npm packages of the page in the image SBOM (B9): esp-idf-sbom manifests in this directory,
 # not in git. A license that tools/sbom/license-policy.json does not allow stops the build.
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${DB_UI_PACKAGES}")
+# A new list, policy or script runs CMake again, so the check runs again.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    "${DB_UI_PACKAGES}"
+    "${PROJECT_DIR}/tools/sbom/ui_manifests.py"
+    "${PROJECT_DIR}/tools/sbom/license_check.py"
+    "${PROJECT_DIR}/tools/sbom/license-policy.json")
 idf_build_get_property(python PYTHON)
 execute_process(
     COMMAND "${python}" "${PROJECT_DIR}/tools/sbom/ui_manifests.py" "${DB_UI_PACKAGES}" "${COMPONENT_DIR}"

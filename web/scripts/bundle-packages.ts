@@ -100,12 +100,19 @@ function supplier(m: Manifest, name: string): string {
 	return `Organization: ${owner ?? `npm package ${name}`}`;
 }
 
-/** The lock keys of the packages of the module IDs. */
+/**
+ * The lock keys of the packages of the module IDs. A module of the app (src/) is our code. A
+ * module that is neither ours nor in node_modules (a virtual module of a plugin) throws: its
+ * code would be in the page with no SBOM entry.
+ */
 function packageKeys(moduleIds: Iterable<string>, root: string): Set<string> {
 	const keys = new Set<string>();
 	for (const id of moduleIds) {
 		const key = lockKey(id, root);
 		if (key !== null) keys.add(key);
+		else if (!(id.split('?')[0] ?? '').startsWith(`${root}/src/`)) {
+			throw new Error(`${id}: code in the page from no package of the lock`);
+		}
 	}
 	return keys;
 }

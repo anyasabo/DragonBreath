@@ -1,7 +1,7 @@
 # The esptool of tools/ci/release-package.sh and its dependencies, with hashes.
 # esptool has only a source package, and the pipx backend of mise installs only wheels.
-# To update, run in the repo root:
-#   echo 'esptool==VERSION' | uv pip compile - --universal --generate-hashes --python-version 3.12 --no-header -o tools/ci/esptool-requirements.txt
+# To update, run in the repo root, with PYTHON = ESPTOOL_PYTHON of release-package.sh:
+#   echo 'esptool==VERSION' | uv pip compile - --universal --generate-hashes --python-version PYTHON --no-header -o tools/ci/esptool-requirements.txt
 # Then add this comment again.
 cffi==2.1.1 ; platform_python_implementation != 'PyPy' \
     --hash=sha256:046bfc24911b37851ee1b51aab8bffe713d89c68c6a057b09484ce9fd5f69b4e \

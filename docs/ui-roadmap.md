@@ -429,11 +429,13 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
   - One ETag covers the UI. A changed firmware gives a new ETag, and an unchanged one gives a 304.
   - The CSP hashes the inline script and style, so the device serves no script file that an attacker can replace.
   - Done: a Vite plugin (`web/scripts/gzip.ts`) writes `dist/index.html.gz` with zlib at level 9, in place of `gzip -9 -n`. zlib writes no file name and a zero time. Thus `npm run build` and `mise run build:ui` give the same file, and a firmware build never embeds an old gzip file.
-  - Done: CMake generates `db_ui_headers.h` from `dist/headers.json` with `string(JSON)`. It needs no Python.
+  - Done: `components/db_ui/ui_dist.cmake` has the `web/dist` check and generates `db_ui_headers.h` from `dist/headers.json` with `string(JSON)`. It needs no Python. `tests/test_ui_cmake.py` runs it in CMake script mode: a missing `web/dist` fails with the fix (the test of B6).
   - Done: `/next` uses `httpd_register_uri_handler()`, not `pb_httpd_register_route()`. Thus `read_auth` does not gate the page: the page has no data, and it must load to show the sign-in. The route count is 64 of 80 handlers.
   - Done: the build runs `tests/check_ui_budget.sh` at each change of the gzip file. `tools/build-firmware.sh` runs `tools/check_app_size.py` after each profile: the release image is 69.7 % of `app0`.
   - Done: `tests/check_ui_reproducible.sh` builds the UI two times. `mise run test:ui` runs it.
   - Open: the `curl /next` check on a dev board. Anya does it, because agents do not flash.
+  - Open: no host test serves `/next`. The fuzz target `fuzz_httpd` does not register the routes of `db_portal`. The dev board check covers it.
+  - Open: a local firmware build checks only that `web/dist` exists. If `web/src` is newer, the build embeds an old page. `mise run build` and CI always run `build:ui` first.
 - **Acceptance:** `idf.py build` gives an image with the UI at `/next`. On a dev board, `curl /next` gives the file with the B5 headers.
 - **Test first:** `tests/check_ui_budget.sh` with a fixture file of 70 KiB. It must fail.
 - **Depends on:** B5, B6. **Size:** M.
@@ -441,7 +443,7 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
 ### B8. The list of packages in the bundle
 
 - **Change:** A Rollup plugin reads the module IDs of the output chunk and maps each `node_modules` ID to its package in `package-lock.json`. It writes `dist/bundle-packages.json` with the name, the version, the license, the purl and the URL. `npm sbom --omit dev` cannot give this list, because `svelte` is a dev dependency.
-  - Done: `web/scripts/bundle-packages.ts` reads the modules with output code (`renderedLength > 0`) before `vite-plugin-singlefile` removes the chunks. The URL is the `homepage`, else the repository of the `package.json` of the package. A package with no license in the lock fails the build. Today the list has only `svelte`.
+  - Done: `web/scripts/bundle-packages.ts` reads the modules with output code (`renderedLength > 0`) before `vite-plugin-singlefile` removes the chunks. A module with output code that is not in `src/` and not in a package of the lock fails the build. Thus `vite.config.ts` turns off the module preload polyfill of Vite: a single file preloads nothing. The URL is the `homepage`, else the repository of the `package.json` of the package. A package with no license in the lock fails the build. Today the list has only `svelte`.
 - **Acceptance:** The list has `svelte` and no compiler package such as `acorn`.
 - **Test first:** A unit test with a fixture module graph expects `svelte` and not `acorn`.
 - **Depends on:** B1. **Size:** S.
@@ -475,7 +477,7 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
 - **Change:**
   - `config:best-practices` ([preset][renovate-preset]) already turns on npm, pins dev dependencies, waits a minimum release age and maintains lock files. Do not repeat these.
   - Group the non-major updates of `web/` dev dependencies. Group `@playwright/test` with `@axe-core/playwright`. Group `svelte` with `svelte-check`, `prettier-plugin-svelte` and `eslint-plugin-svelte`.
-  - `allowedVersions: "<7"` for `typescript`, with the two issues of the version table in `description`.
+  - `allowedVersions: "<6.1.0"` for `typescript`, with the two issues of the version table in `description`. The `typescript-eslint` parser needs `<6.1.0`, so `<7` is not enough.
   - Renovate reads `mise.toml` with its `mise` manager. Check that the dry run lists each tool of `mise.toml`.
   - Done: before the change, a dry run of Renovate 45.15.5 proposed `typescript` 7.0.2. After the change, it proposes no update. The dry run lists `web/package.json` (26 dependencies), the 7 tools of `mise.toml` and `tools/ci/esptool-requirements.txt` (`pip_requirements`).
   - Done: the regex manager for `gcovr==` and `esp-idf-sbom==` in the workflows is gone: no workflow has these pins now. The `mise` manager updates gcovr.

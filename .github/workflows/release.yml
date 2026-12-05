@@ -21,6 +21,8 @@ concurrency:
 jobs:
   release:
     runs-on: ubuntu-latest
+    env:
+      MISE_TASK_RUN_AUTO_INSTALL: 'false'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -35,7 +37,7 @@ jobs:
 
       - uses: ./.github/actions/setup-mise
         with:
-          install_args: uv node
+          install_args: uv node aqua:anchore/grype
 
       - name: Run host tests
         run: mise run test:host

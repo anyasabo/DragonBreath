@@ -40,14 +40,15 @@ fi
 audit_rc=0
 (cd "$ui" && npm audit --package-lock-only --json) > "$out/npm-audit.json" 2> "$out/npm-audit.err" || audit_rc=$?
 # npm audit exits 1 when it finds an advisory. Its JSON then has "vulnerabilities".
-python3 -I - "$out/npm-audit.json" "$audit_rc" >> "$summary" <<'PY'
+python3 -I - "$out/npm-audit.json" "$audit_rc" "$out/npm-audit.err" >> "$summary" <<'PY'
 import json, sys
-path, rc = sys.argv[1], int(sys.argv[2])
+path, rc, err = sys.argv[1], int(sys.argv[2]), sys.argv[3]
 try:
     report = json.load(open(path))
     vulns = report["vulnerabilities"]
 except (OSError, ValueError, KeyError):
-    print(f"- npm audit: not run (exit {rc}).")
+    lines = [l.strip() for l in open(err, errors="replace") if l.strip()]
+    print(f"- npm audit: not run (exit {rc}: {lines[-1] if lines else 'no error text'}).")
     sys.exit(0)
 print(f"- npm audit: {len(vulns)} packages with an advisory.")
 for name, v in sorted(vulns.items()):

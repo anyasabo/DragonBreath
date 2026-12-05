@@ -36,15 +36,14 @@ const read: PackageReader = {
 
 describe('bundlePackages', () => {
 	test('lists the packages of the output modules, not the build tools', () => {
-		// The module graph of a build: the app, the Svelte runtime, a scoped package with a nested
-		// dependency, and a Vite virtual module. acorn is a compiler package: no output module.
+		// The module graph of a build: the app, the Svelte runtime, and a scoped package with a
+		// nested dependency. acorn is a compiler package: no output module.
 		const ids = [
 			`${ROOT}/src/main.ts`,
 			`${ROOT}/node_modules/svelte/src/internal/client/index.js`,
 			`${ROOT}/node_modules/svelte/src/index-client.js?v=1`,
 			`${ROOT}/node_modules/@scope/lib/index.js`,
-			`${ROOT}/node_modules/@scope/lib/node_modules/inner/x.js`,
-			'\0vite/modulepreload-polyfill.js'
+			`${ROOT}/node_modules/@scope/lib/node_modules/inner/x.js`
 		];
 		const list = bundlePackages(ids, ROOT, lock, read);
 		expect(list.map((p) => p.name)).toEqual(['@scope/lib', 'inner', 'svelte']);
@@ -71,6 +70,12 @@ describe('bundlePackages', () => {
 			packages: { 'node_modules/@scope/lib/node_modules/inner': { version: '2.0.0' } }
 		};
 		expect(() => bundlePackages(ids, ROOT, bad, read)).toThrow(/inner.*license/);
+	});
+
+	test('a virtual module with code in the page fails: it is in no package', () => {
+		expect(() => bundlePackages(['\0vite/modulepreload-polyfill.js'], ROOT, lock, read)).toThrow(
+			/modulepreload-polyfill/
+		);
 	});
 
 	test('a module that is not in the lock fails', () => {

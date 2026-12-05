@@ -5,10 +5,13 @@
 #   VERSION=v1.2.3 SOURCE_SHA=... sh tools/ci/release-package.sh BUILD_DIR
 # tools/package_release.sh needs esptool. uv installs it and each dependency with the hashes of
 # tools/ci/esptool-requirements.txt, in a venv out of the repo.
+# ESPTOOL_PYTHON is the Python of the lock (esptool-requirements.txt was compiled for it). It is
+# not the Python 3.15 of mise.toml, because cffi and cryptography have no 3.15 wheels in the lock.
 set -eu
+ESPTOOL_PYTHON=3.12
 bdir=$1
 venv="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/esptool-venv"
-uv venv --quiet --python 3.12 "$venv"
+uv venv --quiet --clear --python "$ESPTOOL_PYTHON" "$venv"
 uv pip install --quiet --python "$venv" --require-hashes -r tools/ci/esptool-requirements.txt
 PATH="$venv/bin:$PATH"
 export PATH

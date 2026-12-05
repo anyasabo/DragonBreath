@@ -11,8 +11,9 @@ DIR/KIND/NAME.json is checked against components.schemas[SCHEMAS[KIND]]. A docum
 of a kind in INVALID must fail its schema: the bodies that the firmware rejects, so
 that the parser and the schema agree. The check
 also fails if an object schema of /api/v3 (all schemas whose name does not start
-with "V1") allows other properties: each one must have additionalProperties: false,
-so that a field that the document does not list fails the check.
+with "V1") allows other properties: each one must have additionalProperties: false
+(or unevaluatedProperties: false around a oneOf), so that a field that the document
+does not list fails the check.
 """
 
 import json
@@ -46,13 +47,17 @@ INVALID = {
 
 
 def open_objects(node, where):
-    """Yield the paths of object schemas that do not set additionalProperties: false."""
+    """Yield the paths of object schemas that do not set additionalProperties: false or
+    unevaluatedProperties: false. if, then and else are conditions: they add rules to
+    the object around them, which has the shape."""
     if isinstance(node, dict):
         is_object = node.get("type") == "object" or "properties" in node
-        if is_object and node.get("additionalProperties") is not False:
+        closed = (node.get("additionalProperties") is False
+                  or node.get("unevaluatedProperties") is False)
+        if is_object and not closed:
             yield where
         for k, v in node.items():
-            if k == "if":   # a condition, not the shape of a document
+            if k in ("if", "then", "else"):
                 continue
             yield from open_objects(v, f"{where}.{k}")
     elif isinstance(node, list):

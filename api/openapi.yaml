@@ -1146,6 +1146,11 @@ components:
         - `clear_fault`: clear a latched fault.
       type: string
       enum: ['off', auto, heat, dry, filter, clear_fault]
+    ExpectedRevision:
+      type: integer
+      minimum: 0
+      maximum: 4294967294
+      description: The `revision` of the state that the client saw. `auto`, `heat`, `dry` and `clear_fault` need it. `off` and `filter` ignore it.
     BedPreheat:
       type: object
       additionalProperties: false
@@ -1167,13 +1172,11 @@ components:
                 anyOf: [{const: 'off'}, {const: filter}]
       else:
         required: [expected_revision]
+        properties:
+          expected_revision: {$ref: '#/components/schemas/ExpectedRevision'}
       properties:
         request_id: {type: string, minLength: 1, maxLength: 64}
-        expected_revision:
-          type: integer
-          minimum: 0
-          maximum: 4294967294
-          description: The `revision` of the state that the client saw. `auto`, `heat`, `dry` and `clear_fault` need it. `off` and `filter` ignore it.
+        expected_revision: {$ref: '#/components/schemas/ExpectedRevision'}
         actor:
           type: object
           additionalProperties: false
@@ -1182,6 +1185,11 @@ components:
             kind: {$ref: '#/components/schemas/ActorKind'}
             id: {type: string, minLength: 1, maxLength: 31}
         command:
+          type: object
+          required: [name]
+          unevaluatedProperties: false
+          properties:
+            name: {$ref: '#/components/schemas/CommandName'}
           oneOf:
             - type: object
               additionalProperties: false

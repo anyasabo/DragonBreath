@@ -3,7 +3,8 @@
 #   sh tests/check_openapi.sh
 # 1. The routes of the source against the document, and the handler budget
 #    (tests/check_openapi_routes.py). It needs uv.
-# 2. The lint of @redocly/cli. It needs npx (Node).
+# 2. The lint of @redocly/cli with redocly.yaml (recommended-strict: a warning fails). It needs
+#    npx (Node).
 # 3. oasdiff breaking: the document against the document of the last release tag that has
 #    one. A breaking change fails, unless info.version has a new major number. It needs
 #    oasdiff (tools/ci/install-oasdiff.sh) and the git tags.
@@ -57,7 +58,7 @@ fi
 
 echo "== redocly lint"
 if command -v npx >/dev/null 2>&1; then
-    npx --yes "@redocly/cli@$redocly_ver" lint --format=stylish "$doc" || status=1
+    npx --yes "@redocly/cli@$redocly_ver" lint --config "$root/redocly.yaml" --format=stylish "$doc" || status=1
 else
     missing npx "the lint"
 fi

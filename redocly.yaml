@@ -1,0 +1,4 @@
+# The Redocly lint of api/openapi.yaml (tests/check_openapi.sh). recommended-strict is the
+# recommended rule set with each warning as an error, so a warning fails the check.
+extends:
+  - recommended-strict

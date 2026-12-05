@@ -6,6 +6,7 @@ on:
     branches: [main, fork]
     paths:
       - 'api/**'
+      - 'redocly.yaml'
       - 'components/**'
       - 'main/**'
       - 'tests/**'
@@ -27,6 +28,7 @@ on:
   pull_request:
     paths:
       - 'api/**'
+      - 'redocly.yaml'
       - 'components/**'
       - 'main/**'
       - 'tests/**'

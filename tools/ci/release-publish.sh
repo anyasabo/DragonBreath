@@ -47,7 +47,7 @@ case "$VERSION" in *alpha*|*beta*|*rc*) flags+=(--prerelease);; esac
 assets=("dragonbreath-${VERSION}.bin" manifest.json "dragonbreath-${VERSION}.spdx" \
         "dragonbreath-${VERSION}.cdx.json" "dragonbreath-${VERSION}.vex.json" \
         "dragonbreath-${VERSION}.esp-idf.vex.json" "dragonbreath-${VERSION}-licenses.txt" \
-        dependencies.lock)
+        dependencies.lock "dragonbreath-${VERSION}-ui.html" "dragonbreath-${VERSION}-ui-headers.json")
 ( cd dist && sha256sum "${assets[@]}" > SHA256SUMS.txt )
 gh release create "$VERSION" "${flags[@]}" \
   "${assets[@]/#/dist/}" \

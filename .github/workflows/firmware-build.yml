@@ -243,6 +243,8 @@ jobs:
   build:
     needs: [host-tests]
     runs-on: ubuntu-26.04
+    env:
+      MISE_TASK_RUN_AUTO_INSTALL: 'false'
     steps:
       # SHA-pinned (supply-chain); trailing comment tracks the human version.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -264,7 +266,12 @@ jobs:
 
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
-          install: false
+          install_args: node
+
+      # The UI build (D3): Node runs on the runner, and the ESP-IDF container reads
+      # web/dist from the workspace. The firmware build fails with no web/dist.
+      - name: Build UI
+        run: mise run build:ui
 
       # E1 warnings-as-errors: enforced inside the build itself — the top-level
       # CMakeLists applies `-Wall -Wextra -Werror` PRIVATE to every first-party pb_*
@@ -393,6 +400,7 @@ jobs:
             build-hil-devboard-uart/dragonbreath.bin
             build-debug-devboard-native/dragonbreath.bin
             build-release/ram-treemap.svg
+            web/dist/
           if-no-files-found: warn
 
   # Fork-only: the fork builds with the ESP-IDF in .idf-version (v6.1.x). This
@@ -401,8 +409,17 @@ jobs:
   # main build and its artifact upload.
   build-idf5:
     runs-on: ubuntu-latest
+    env:
+      MISE_TASK_RUN_AUTO_INSTALL: 'false'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          install_args: node
+
+      - name: Build UI
+        run: mise run build:ui
 
       # CMakeLists.txt keeps the lock of another ESP-IDF version in the build
       # directory, so this build does not use the v6.1 dependencies.lock.

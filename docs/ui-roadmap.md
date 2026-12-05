@@ -403,6 +403,8 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
 ### B6. The UI build in the firmware CI jobs
 
 - **Change:** In each firmware job of `firmware-build.yml` and `release.yml`, run `mise run build:ui` on the runner before the ESP-IDF step. The ESP-IDF step reads `web/dist` from the workspace. The ESP-IDF container needs no Node, so the jobs keep `espressif/esp-idf-ci-action` ([firmware-build.yml:255-270][db-ci-build]) and the ccache settings. Upload `web/dist` with the firmware artifacts and attach it to each release.
+  - Done: the jobs `build` and `build-idf5` and the release job run `mise run build:ui` before the ESP-IDF steps. The artifact `dragonbreath-firmware` has `web/dist/`. A release attaches `dragonbreath-VERSION-ui.html` and `dragonbreath-VERSION-ui-headers.json`.
+  - Done: the test of B6 comes with B7, because B7 adds the CMake check for `web/dist`.
 - **Acceptance:** All firmware jobs pass. The firmware artifact has the UI of the same commit.
 - **Test first:** A firmware build with no `web/dist`. It must fail with a message that tells to run `mise run build:ui` (B7).
 - **Depends on:** B0, B1. **Size:** S.

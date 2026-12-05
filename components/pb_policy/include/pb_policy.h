@@ -56,6 +56,18 @@ typedef struct {
     char id[PB_POLICY_LEASE_ID_LEN + 1];
 } pb_policy_lease_t;
 
+// What the device does after a reboot, like the power-on behavior of a smart
+// plug (Hue, Tapo, Zigbee StartUpOnOff). Only AUTO can come back: a Manual or
+// Dry run has a time limit that a person started, so it never restarts with
+// nobody present. A fault latch restored from flash blocks the arm. An inhibit
+// (task watchdog) is set only after the boot apply, by the control task: its
+// first tick then forces OFF before any heat, as for any other fault.
+typedef enum {
+    PB_BOOT_MODE_OFF = 0,    // always boot OFF (default)
+    PB_BOOT_MODE_AUTO = 1,   // always arm AUTO at boot
+    PB_BOOT_MODE_LAST = 2,   // arm AUTO only if AUTO was armed at the power loss
+} pb_boot_mode_t;
+
 // Remembered mode parameters: the values a mode is re-armed with when the
 // caller does not supply its own (front-panel buttons) and the values the UI
 // pre-fills from.  These are the ONLY policy state that survives a reboot --
@@ -63,16 +75,6 @@ typedef struct {
 // auto_armed, and only pb_policy_apply_boot_mode() reads it.  See
 // pb_policy_load_params(). Target parameters are clamped to the heater's live
 // runtime-configured maximum when loaded.
-// What the device does after a reboot, like the power-on behavior of a smart
-// plug (Hue, Tapo, Zigbee StartUpOnOff). Only AUTO can come back: a Manual or
-// Dry run has a time limit that a person started, so it never restarts with
-// nobody present. A latched fault or an inhibit always blocks the arm.
-typedef enum {
-    PB_BOOT_MODE_OFF = 0,    // always boot OFF (default)
-    PB_BOOT_MODE_AUTO = 1,   // always arm AUTO at boot
-    PB_BOOT_MODE_LAST = 2,   // arm AUTO only if AUTO was armed at the power loss
-} pb_boot_mode_t;
-
 typedef struct {
     float manual_target_c;        // last accepted POWER_ON target
     float auto_target_c;          // last accepted AUTO target
@@ -150,8 +152,9 @@ void pb_policy_get_params(pb_policy_params_t *out);
 // Apply the persisted boot mode once, after pb_policy_load_params() and
 // pb_heater_load_fault(), and before the control task starts. It arms AUTO from
 // the remembered AUTO parameters (waiting, no heat until AUTO engages) when the
-// boot mode asks for it and no fault is latched and the heater is not
-// inhibited. Else the device stays OFF.
+// boot mode asks for it and no fault is latched. Else the device stays OFF.
+// A safety trip in AUTO (including an inhibit on the first tick) forgets AUTO,
+// so with PB_BOOT_MODE_LAST the next boot stays OFF until a person arms AUTO.
 void pb_policy_apply_boot_mode(void);
 
 // Persist the boot mode. Returns PB_POLICY_INVALID for an unknown value.

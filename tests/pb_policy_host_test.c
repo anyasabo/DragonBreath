@@ -1608,11 +1608,52 @@ static void test_boot_mode_blocked_by_fault_or_inhibit(void)
     CHECK(snap.mode == PB_MODE_OFF);
     CHECK(snap.source == DB_SOURCE_BOOT);
 
-    // Boot mode AUTO while inhibited: stay OFF.
+    // A restored fault latch, then a printer that asks for heat: no heat.
+    pb_policy_set_env(110.0f, 110.0f, true, 60.0f, NAN);
+    pb_policy_tick();
+    snap = snapshot();
+    CHECK(snap.mode == PB_MODE_OFF);
+    CHECK(snap.effective_target_c == 0.0f);
+    CHECK(!heater_on);
+
+    // The real order for an inhibit: the boot arms AUTO, then the control task
+    // sets the inhibit (task watchdog), then its first tick forces OFF before
+    // any heat, and AUTO is forgotten.
     heater_fault = false;
-    heater_inhibited = true;
     reboot_and_apply_boot_mode();
-    CHECK(snapshot().mode == PB_MODE_OFF);
+    CHECK(snapshot().mode == PB_MODE_AUTO);
+    heater_inhibited = true;
+    pb_policy_set_env(110.0f, 110.0f, true, 60.0f, NAN);
+    pb_policy_tick();
+    snap = snapshot();
+    CHECK(snap.mode == PB_MODE_OFF);
+    CHECK(snap.effective_target_c == 0.0f);
+    CHECK(!heater_on);
+    CHECK(pb_policy_persist_pending());
+    CHECK(!nvs_has("md_auto_on") || nvs_read("md_auto_on") == 0);
+}
+
+// The purpose of the feature: after a power loss during a print, AUTO comes
+// back and heats to the printer's chamber target.
+static void test_boot_mode_auto_heats_when_the_printer_asks(void)
+{
+    reset_fixture();
+    pb_policy_load_params();
+    CHECK(pb_policy_set_boot_mode(PB_BOOT_MODE_LAST) == PB_POLICY_OK);
+    CHECK(pb_policy_set_auto(60.0f, 100.0f, false, DB_SOURCE_WEB,
+                             PB_POLICY_REVISION_ANY) == PB_POLICY_OK);
+    pb_policy_tick();
+    CHECK(pb_policy_persist_pending());
+
+    reboot_and_apply_boot_mode();
+    pb_policy_tick();                               // no printer data yet
+    CHECK(snapshot().effective_target_c == 0.0f);
+    pb_policy_set_env(110.0f, 110.0f, true, 55.0f, NAN);
+    pb_policy_tick();
+    pb_policy_snapshot_t snap = snapshot();
+    CHECK(snap.mode == PB_MODE_AUTO);
+    CHECK(snap.auto_engaged);
+    CHECK(snap.effective_target_c == 55.0f);
 }
 
 static void test_boot_mode_corrupt_value_is_off_and_set_rejects_unknown(void)
@@ -1671,11 +1712,27 @@ static void test_auto_memory_change_marks_params_dirty(void)
     pb_policy_tick();
     CHECK(pb_policy_persist_pending());
     CHECK(nvs_read("md_auto_on") == 1);
-    // Arming again with no change writes nothing.
+    // A tick with no change of the AUTO memory writes nothing.
     unsigned before = nvs_writes;
     pb_policy_tick();
     CHECK(!pb_policy_persist_pending());
     CHECK(nvs_writes == before);
+
+    // A write that fails keeps the params dirty. The tick must not wake the
+    // worker again on each tick for the same value (2 Hz retries, log spam).
+    nvs_write_fails = true;
+    pb_policy_set_mode_off(DB_SOURCE_WEB);          // OFF does not wake the worker
+    persist_wakes = 0;
+    pb_policy_tick();
+    CHECK(persist_wakes == 1);
+    CHECK(pb_policy_persist_pending());             // the write fails
+    for (int i = 0; i < 10; i++) pb_policy_tick();
+    CHECK(persist_wakes == 1);
+    // The next change (or command) retries, and then the write succeeds.
+    nvs_write_fails = false;
+    pb_policy_on_button(PB_BUTTON_AUTO, PB_BUTTON_SHORT);
+    CHECK(pb_policy_persist_pending());
+    CHECK(nvs_read("md_auto_on") == 1);
 }
 
 int main(void)
@@ -1730,6 +1787,7 @@ int main(void)
     test_boot_mode_blocked_by_fault_or_inhibit();
     test_boot_mode_corrupt_value_is_off_and_set_rejects_unknown();
     test_auto_memory_change_marks_params_dirty();
+    test_boot_mode_auto_heats_when_the_printer_asks();
     puts("pb_policy host tests: PASS");
     return 0;
 }

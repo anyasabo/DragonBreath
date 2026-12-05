@@ -97,7 +97,9 @@ The complete snapshot, not locally remembered intent, is the source of truth:
     "dry_target_c": 60.0,
     "dry_hours": 12,
     "filter_temp_c": 30.0,
-    "filter_auto_enable": true
+    "filter_auto_enable": true,
+    "auto_follow_bed": false,
+    "boot_mode": "off"
   },
   "control": {
     "lease": {
@@ -172,8 +174,12 @@ mode (it runs even while idle). AUTO heat engagement is separate: every source
 `params` reports the *remembered* mode parameters — the values most recently
 accepted for each mode, used to pre-fill the UI and to re-arm a mode when the
 caller supplies no values of its own (the front-panel buttons). These are the
-only policy values that survive a reboot; the active mode, target, deadline, and
-lease deliberately do not. Updating them is a side effect of an accepted
+only policy values that survive a reboot; the active target, deadline, and
+lease deliberately do not. The one exception is the boot mode
+(`params.boot_mode`, set in `/settings`): with `auto`, or with `last` when AUTO
+was armed at the power loss, the device boots into AUTO "waiting" with these
+remembered AUTO values. A Manual or Dry run never comes back, and a latched
+fault blocks the arm. Updating them is a side effect of an accepted
 `power_on` / `auto` / `drying_start` command, and the value recorded is always
 the clamped one the device actually applied — there is no separate write path.
 
@@ -270,7 +276,7 @@ These predate/sit beside the versioned control surface and are stable:
   `"cool_release","cool_release_min","cool_release_max",`
   `"fb_cut","fb_cut_default","fb_cut_min","fb_cut_max",`
   `"filter_temp","filter_temp_min","filter_temp_max","filter_auto","leds_enabled",`
-  `"swap_thermistors","swap_thermistors_active"}`.
+  `"boot_mode","swap_thermistors","swap_thermistors_active"}`.
   Open (read-only, no side effects). `cool_release` is the cooldown-fan "cool down
   to" temperature (30–65 °C, default 40). `fb_cut` is the element-foldback cut
   (90–104 °C; `0` = auto → the per-Rref `fb_cut_default`). `filter_temp` (20–60 °C,
@@ -278,11 +284,15 @@ These predate/sit beside the versioned control surface and are stable:
   filtration band (standing — runs whenever enabled + Moonraker connected + bed
   setpoint ≥ `filter_temp`, independent of mode).
   `leds_enabled` is the status-LED master enable (bool, default `true`).
+  `boot_mode` is what the device does after a reboot or a power loss: `off`
+  (default) boots OFF, `auto` arms AUTO, `last` arms AUTO only if AUTO was armed
+  at the power loss. AUTO comes back armed and waiting. A Manual or Dry run never
+  restarts, and a latched fault blocks the arm.
 - `swap_thermistors` is the requested chamber/PTC input mapping for crossed JST
   connector assignments (bool, default
   `false`); `swap_thermistors_active` reports the mapping latched at boot. A
   changed selection is saved but requires a reboot to take effect.
-- `POST /settings?max=<°C>&comms_ms=<ms>&cool_release=<°C>&fb_cut=<°C>&filter_temp=<°C>&filter_auto=<0|1>&leds_enabled=<0|1>&swap_thermistors=<0|1>` — update any subset.
+- `POST /settings?max=<°C>&comms_ms=<ms>&cool_release=<°C>&fb_cut=<°C>&filter_temp=<°C>&filter_auto=<0|1>&leds_enabled=<0|1>&boot_mode=<off|auto|last>&swap_thermistors=<0|1>` — update any subset.
   Auth-gated (`X-DragonBreath-Auth`). Safety values are clamped to the safe
   envelope server-side (the max-target ceiling can never exceed the absolute cap,
   the comms watchdog stays within its min/max) and the clamped effective values

@@ -145,6 +145,11 @@ static void copy_text(char *dst, size_t dst_size, const char *src)
 // Manual override". Every mode change advances the revision, so this runs on
 // each of them. A change marks the params dirty; pb_policy_tick() then wakes
 // the persistence worker after it releases the lock.
+// The auto_armed value that the tick last woke the persistence worker for.
+// Only a change wakes it: a failed write keeps params_dirty set, and a wake on
+// "dirty" would retry the failing write on each tick (2 Hz) and fill the log.
+static bool s_auto_armed_notified;
+
 static void auto_memory_sync_locked(void)
 {
     bool armed = s.mode == PB_MODE_AUTO || s.resume_mode == PB_MODE_AUTO;
@@ -451,6 +456,7 @@ void pb_policy_load_params(void)
     // until pb_policy_apply_boot_mode() runs.
     xSemaphoreTake(s_lock, portMAX_DELAY);
     s.params = p;
+    s_auto_armed_notified = p.auto_armed;
     s.params_dirty = false;
     xSemaphoreGive(s_lock);
 
@@ -511,8 +517,7 @@ void pb_policy_apply_boot_mode(void)
         ESP_LOGI(TAG, "boot mode %s: AUTO armed", bm == PB_BOOT_MODE_AUTO ? "auto" : "last");
     } else if (want) {
         ESP_LOGW(TAG, "boot mode asks for AUTO, but %s: staying OFF",
-                 blocked ? "a fault is latched or the heater is inhibited"
-                         : "a mode is already set");
+                 blocked ? "a fault is latched" : "a mode is already set");
     }
 }
 
@@ -573,11 +578,13 @@ esp_err_t pb_policy_init(void)
     s.auto_bed_threshold_c = PB_DEFAULT_AUTO_BED_C;
     s.last_faulted = pb_heater_is_faulted();
     params_defaults_locked();
+    s_auto_armed_notified = false;
     xSemaphoreGive(s_lock);
     s_written_valid = false;   // nothing known about flash until load_params()
 
     // The heater was forced off before policy initialization.  Do not restore
-    // mode, target, deadlines, or leases from storage.
+    // a target, deadlines, or leases from storage. Only
+    // pb_policy_apply_boot_mode() can arm AUTO, later in the boot.
     (void)pb_heater_set_target_c(0.0f);
     ESP_LOGI(TAG, "authoritative state initialized: OFF revision=1");
     return ESP_OK;
@@ -1344,10 +1351,12 @@ void pb_policy_tick(void)
         ESP_LOGW(TAG, "local POWER_ON limit expired; mode set OFF");
     if (on_button_clicks != 0)
         on_button_click_revision = s.revision;
-    // A mode change of this tick, or of a command since the last tick, can
-    // change the remembered AUTO state (auto_memory_sync_locked). Wake the
-    // persistence worker outside the lock, as the command paths do.
-    bool persist = s.params_dirty;
+    // A mode change of this tick, or of a command since the last tick (OFF and
+    // the button paths do not wake the worker), can change the remembered AUTO
+    // state (auto_memory_sync_locked). Wake the persistence worker once for each
+    // change, outside the lock, as the command paths do.
+    bool persist = s.params.auto_armed != s_auto_armed_notified;
+    s_auto_armed_notified = s.params.auto_armed;
     xSemaphoreGive(s_lock);
     if (persist) params_notify();
 

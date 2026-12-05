@@ -497,6 +497,7 @@ void app_main(void)
     // The boot mode (Settings: off | auto | last) can arm AUTO "waiting" from the
     // remembered params. It runs after pb_heater_load_fault(), so a restored fault
     // latch blocks it, and before the control task, so the first tick sees it.
+    // An inhibit comes later (control_task); its first tick then forces OFF.
     pb_policy_apply_boot_mode();
     s_src = dc_source_get();                 // persisted, stable until restart
     pb_policy_set_control_source(s_src);

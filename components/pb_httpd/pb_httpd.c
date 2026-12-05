@@ -823,8 +823,15 @@ static esp_err_t settings_post(httpd_req_t *req)
 {
     if (auth_reject(req)) return ESP_OK;
 
-    char q[128];
-    if (httpd_req_get_url_query_str(req, q, sizeof q) != ESP_OK) {
+    // All fields set is about 135 bytes. A longer request is an error, not a
+    // silent cut: a cut can drop the last field or leave a half value.
+    char q[256];
+    esp_err_t qe = httpd_req_get_url_query_str(req, q, sizeof q);
+    if (qe == ESP_ERR_HTTPD_RESULT_TRUNC || req->content_len >= sizeof q) {
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "settings request too long");
+        return ESP_FAIL;
+    }
+    if (qe != ESP_OK) {
         // Fall back to a query-style body ("max=60&comms_ms=30000").
         int r = httpd_req_recv(req, q, sizeof q - 1);
         if (r <= 0) { httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "no settings given"); return ESP_FAIL; }

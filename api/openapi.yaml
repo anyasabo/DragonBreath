@@ -217,7 +217,7 @@ paths:
       operationId: postSession
       summary: Start a session with the control token.
       description: |
-        The response sets the cookie `db_session` (`HttpOnly`, `SameSite=Strict`, `Path=/`). The device keeps at most 4 sessions in RAM: a fifth session ends the oldest. A reboot or a token change ends all sessions. A write with a session also needs the header `X-DragonBreath-Auth` with any value. A wrong token counts for the lockout. The cookie is clear text on the LAN.
+        The response sets the cookie `db_session` (`HttpOnly`, `SameSite=Strict`, `Path=/`). It is also `Secure` if a TLS proxy sends `X-Forwarded-Proto: https`, or if the build option `DB_SESSION_COOKIE_SECURE` is on. The device keeps at most 4 sessions in RAM: a fifth session ends the oldest. A reboot or a token change ends all sessions. A write with a session also needs the header `X-DragonBreath-Auth` with any value. A wrong token counts for the lockout. The cookie is clear text on the LAN.
       security:
         - {}
       requestBody:

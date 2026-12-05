@@ -2,6 +2,7 @@
 #include "pb_auth.h"
 
 #include <string.h>
+#include <strings.h>
 
 pb_auth_result_t pb_auth_decide(const pb_auth_input_t *in)
 {
@@ -182,4 +183,9 @@ bool pb_auth_bearer(const char *h, char *out, size_t outsz)
     if (n == 0 || n > PB_AUTH_TOKEN_MAX || strchr(tok, ' ')) return false;
     memcpy(out, tok, n + 1);
     return true;
+}
+
+bool pb_auth_cookie_secure(bool tls, bool always, const char *forwarded_proto)
+{
+    return tls || always || (forwarded_proto && strcasecmp(forwarded_proto, "https") == 0);
 }

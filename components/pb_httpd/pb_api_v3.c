@@ -624,6 +624,23 @@ esp_err_t pb_v3_put_zones(httpd_req_t *req)
 
 #define SESSION_COOKIE_ATTRS "; HttpOnly; SameSite=Strict; Path=/"
 
+#ifdef CONFIG_DB_SESSION_COOKIE_SECURE
+#define COOKIE_SECURE_ALWAYS true
+#else
+#define COOKIE_SECURE_ALWAYS false
+#endif
+
+// The device serves plain HTTP (esp_http_server), so tls is false. With
+// esp_https_server, pass true for a request on the TLS server.
+static bool session_cookie_secure(httpd_req_t *req)
+{
+    char proto[8] = {0};
+    size_t n = httpd_req_get_hdr_value_len(req, "X-Forwarded-Proto");
+    bool has = n > 0 && n < sizeof proto
+        && httpd_req_get_hdr_value_str(req, "X-Forwarded-Proto", proto, sizeof proto) == ESP_OK;
+    return pb_auth_cookie_secure(false, COOKIE_SECURE_ALWAYS, has ? proto : NULL);
+}
+
 esp_err_t pb_v3_post_session(httpd_req_t *req)
 {
     cJSON *body = pb_httpd_recv_json(req);
@@ -642,8 +659,10 @@ esp_err_t pb_v3_post_session(httpd_req_t *req)
     if (r != PB_AUTH_OK)
         return v3_error(req, "403 Forbidden", PB_V3_ERROR_CODE_AUTH_FAILED);
     // The header value must live until the response is sent.
-    char cookie[sizeof PB_AUTH_SESSION_COOKIE "=" + sizeof id + sizeof SESSION_COOKIE_ATTRS];
-    snprintf(cookie, sizeof cookie, PB_AUTH_SESSION_COOKIE "=%s" SESSION_COOKIE_ATTRS, id);
+    char cookie[sizeof PB_AUTH_SESSION_COOKIE "=" + sizeof id + sizeof SESSION_COOKIE_ATTRS
+                + sizeof "; Secure"];
+    snprintf(cookie, sizeof cookie, PB_AUTH_SESSION_COOKIE "=%s" SESSION_COOKIE_ATTRS "%s", id,
+             session_cookie_secure(req) ? "; Secure" : "");
     httpd_resp_set_status(req, "204 No Content");
     httpd_resp_set_hdr(req, "Set-Cookie", cookie);
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
@@ -655,7 +674,9 @@ esp_err_t pb_v3_delete_session(httpd_req_t *req)
     if (req->content_len > 0) return v3_error(req, "400 Bad Request", PB_V3_ERROR_CODE_INVALID_COMMAND);
     pb_httpd_logout(req);
     httpd_resp_set_status(req, "204 No Content");
-    httpd_resp_set_hdr(req, "Set-Cookie", PB_AUTH_SESSION_COOKIE "=; Max-Age=0" SESSION_COOKIE_ATTRS);
+    httpd_resp_set_hdr(req, "Set-Cookie", session_cookie_secure(req)
+        ? PB_AUTH_SESSION_COOKIE "=; Max-Age=0" SESSION_COOKIE_ATTRS "; Secure"
+        : PB_AUTH_SESSION_COOKIE "=; Max-Age=0" SESSION_COOKIE_ATTRS);
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
     return httpd_resp_send(req, NULL, 0);
 }

@@ -317,6 +317,19 @@ static void test_sessions(void)
     for (int i = 0; i < 5; i++) CHECK(!pb_auth_session_find(&t, id[i]));
 }
 
+// TLS rule: the session cookie gets Secure if the request came over HTTPS,
+// the device serves HTTPS, or a TLS proxy in front tells so.
+static void test_cookie_secure(void)
+{
+    CHECK(!pb_auth_cookie_secure(false, false, NULL));
+    CHECK(!pb_auth_cookie_secure(false, false, "http"));
+    CHECK(pb_auth_cookie_secure(false, false, "https"));
+    CHECK(pb_auth_cookie_secure(false, false, "HTTPS"));
+    CHECK(!pb_auth_cookie_secure(false, false, "httpsx"));
+    CHECK(pb_auth_cookie_secure(true, false, NULL));    // the request came over TLS
+    CHECK(pb_auth_cookie_secure(false, true, NULL));    // the setting: always
+}
+
 static void test_cookie_and_bearer(void)
 {
     uint8_t id[PB_AUTH_SESSION_ID_LEN];
@@ -356,6 +369,7 @@ int main(void)
     test_decide_writes_with_session();
     test_sessions();
     test_cookie_and_bearer();
+    test_cookie_secure();
     test_token_equal();
     test_token_valid();
     test_local_addr();

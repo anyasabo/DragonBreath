@@ -16,6 +16,16 @@ menu "DragonBreath HTTP API security"
             A person in radio range with the setup AP password can also set
             the first token, so change the AP password.
 
+    config DB_SESSION_COOKIE_SECURE
+        bool "Always mark the session cookie Secure"
+        default n
+        help
+            If y, the cookie db_session of POST /api/v3/session always has the
+            attribute Secure. Set it if a TLS proxy serves the device and does
+            not send X-Forwarded-Proto: https. With n, the cookie is Secure
+            only if a proxy sends that header. The device serves plain HTTP,
+            so a browser that connects directly drops a Secure cookie.
+
     config DB_AUTH_LOCKOUT
         bool "Lock out auth after repeated wrong tokens"
         default n

@@ -78,6 +78,12 @@ void pb_auth_session_hex(const uint8_t id[PB_AUTH_SESSION_ID_LEN],
 // TOKEN is empty, has a space or is longer than PB_AUTH_TOKEN_MAX.
 bool pb_auth_bearer(const char *authorization, char *out, size_t outsz);
 
+// True if the session cookie needs the attribute Secure: the request came over
+// TLS (tls), the build always sets it (always), or a TLS proxy sent the header
+// X-Forwarded-Proto: https (forwarded_proto, NULL if absent). Secure only
+// limits where the browser sends the cookie, so a forged header does no harm.
+bool pb_auth_cookie_secure(bool tls, bool always, const char *forwarded_proto);
+
 // True if token is 1..PB_AUTH_TOKEN_MAX characters, each printable ASCII
 // without space (0x21-0x7E). Use it before a token is stored.
 bool pb_auth_token_valid(const char *token);

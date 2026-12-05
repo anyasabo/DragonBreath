@@ -298,7 +298,9 @@ slicer-issued heater commands:
    clear **Activate temperature control**. Leave **Support controlling chamber
    temperature** enabled. Verify that sliced G-code contains no `M141` or `M191`.
 5. Arm **AUTO** from the DragonBreath dashboard or front-panel Auto button.
-   DragonBreath always boots OFF, so AUTO must be armed again after a reboot.
+   By default DragonBreath boots OFF, so AUTO must be armed again after a reboot.
+   Set `boot_mode` to `last` (Settings, `POST /settings?boot_mode=last`) to arm
+   AUTO again after a power loss when it was armed before.
 
 During an active print, DragonBreath reads the loaded material from Moonraker and
 applies its matching filament-zone target. With no active print, no material, no

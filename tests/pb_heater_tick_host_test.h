@@ -17,6 +17,7 @@ void sensors(float chamber_c, float ptc_c);   // both channels OK
 esp_err_t set_target(float c);
 void link_alive(void);
 esp_err_t clear_fault(void);
+int nvs_latch(void);       // one-key latch: -1 absent, 0 clear, 1 latched
 int nvs_u(const char *key);      // committed NVS value, or -1 if absent
 extern bool g_fh_seed_pass;      // boot() stores a first-heat pass first (default true)
 uint32_t fh_cfg_expected(void);  // the first-heat mapping fingerprint for env

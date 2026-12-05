@@ -820,8 +820,10 @@ static void test_params_persist_only_changed_keys(void)
     CHECK(pb_policy_persist_pending());
     CHECK(nvs_read("md_auto_tgt") == 5500);
     CHECK(nvs_read("md_auto_bed") == 9000);
-    // Only the two AUTO keys changed -- md_last must not be rewritten.
-    CHECK(nvs_writes - before == 2);
+    CHECK(nvs_read("md_auto_on") == 1);
+    // Only the two AUTO keys and the armed-AUTO memory changed -- md_last must
+    // not be rewritten.
+    CHECK(nvs_writes - before == 3);
 
     CHECK(pb_policy_start_drying(
         50.0f, 3, DB_SOURCE_WEB, PB_POLICY_REVISION_ANY) == PB_POLICY_OK);
@@ -1974,6 +1976,324 @@ static void test_manual_override_safety_off_no_revert(void)
     CHECK(snap.fault_latched);
 }
 
+// --- Boot mode: what the device does after a reboot (Off, AUTO, or last) ------
+// Like the power-on behavior of a smart plug or bulb (Hue, Tapo, Zigbee
+// StartUpOnOff). Only AUTO can come back: a Manual or Dry run has a time limit
+// that a person started, so it never restarts with nobody present. A latched
+// fault or an inhibit always blocks the arm.
+
+// Reboot the policy with the fake flash kept, then run the boot sequence of
+// app_main: load the remembered parameters, then apply the boot mode.
+static void reboot_and_apply_boot_mode(void)
+{
+    CHECK(pb_policy_init() == ESP_OK);
+    pb_policy_load_params();
+    pb_policy_apply_boot_mode();
+}
+
+static void test_boot_mode_default_is_off(void)
+{
+    reset_fixture();
+    pb_policy_load_params();
+    pb_policy_params_t p;
+    pb_policy_get_params(&p);
+    CHECK(p.boot_mode == PB_BOOT_MODE_OFF);
+
+    // AUTO was armed at the power loss, but the default boot mode is Off.
+    CHECK(pb_policy_set_auto(55.0f, 90.0f, false, DB_SOURCE_WEB,
+                             PB_POLICY_REVISION_ANY) == PB_POLICY_OK);
+    pb_policy_tick();
+    CHECK(pb_policy_persist_pending());
+    reboot_and_apply_boot_mode();
+    pb_policy_snapshot_t snap = snapshot();
+    CHECK(snap.mode == PB_MODE_OFF);
+    CHECK(snap.source == DB_SOURCE_BOOT);
+    CHECK(snap.effective_target_c == 0.0f);
+}
+
+static void test_boot_mode_auto_arms_auto_from_remembered_params(void)
+{
+    reset_fixture();
+    pb_policy_load_params();
+    CHECK(pb_policy_set_boot_mode(PB_BOOT_MODE_AUTO) == PB_POLICY_OK);
+    CHECK(pb_policy_set_auto(55.0f, 90.0f, true, DB_SOURCE_WEB,
+                             PB_POLICY_REVISION_ANY) == PB_POLICY_OK);
+    pb_policy_set_mode_off(DB_SOURCE_WEB);    // OFF at the power loss
+    pb_policy_tick();
+    CHECK(pb_policy_persist_pending());
+    CHECK(nvs_read("md_boot") == PB_BOOT_MODE_AUTO);
+
+    reboot_and_apply_boot_mode();
+    pb_policy_snapshot_t snap = snapshot();
+    CHECK(snap.mode == PB_MODE_AUTO);
+    CHECK(snap.source == DB_SOURCE_BOOT);
+    CHECK(!snap.auto_engaged);                 // armed and waiting, no heat
+    CHECK(snap.effective_target_c == 0.0f);
+    CHECK(snap.auto_bed_threshold_c == 90.0f);
+    CHECK(snap.requested_target_c == 55.0f);
+    CHECK(snap.params.auto_follow_bed);
+    CHECK(!snap.lease_active);
+    CHECK(snap.state_revision > 1);            // clients see the change
+}
+
+static void test_boot_mode_last_restores_only_armed_auto(void)
+{
+    // AUTO armed at the power loss -> AUTO.
+    reset_fixture();
+    pb_policy_load_params();
+    CHECK(pb_policy_set_boot_mode(PB_BOOT_MODE_LAST) == PB_POLICY_OK);
+    CHECK(pb_policy_set_auto(60.0f, 100.0f, false, DB_SOURCE_WEB,
+                             PB_POLICY_REVISION_ANY) == PB_POLICY_OK);
+    pb_policy_tick();
+    CHECK(pb_policy_persist_pending());
+    CHECK(nvs_read("md_auto_on") == 1);
+    reboot_and_apply_boot_mode();
+    CHECK(snapshot().mode == PB_MODE_AUTO);
+
+    // AUTO turned off before the power loss -> Off.
+    pb_policy_set_mode_off(DB_SOURCE_WEB);
+    pb_policy_tick();
+    CHECK(pb_policy_persist_pending());
+    CHECK(nvs_read("md_auto_on") == 0);
+    reboot_and_apply_boot_mode();
+    CHECK(snapshot().mode == PB_MODE_OFF);
+}
+
+static void test_boot_mode_last_never_restores_manual_or_dry(void)
+{
+    // Drying from AUTO: drying is not resumable, so AUTO is forgotten.
+    reset_fixture();
+    pb_policy_load_params();
+    CHECK(pb_policy_set_boot_mode(PB_BOOT_MODE_LAST) == PB_POLICY_OK);
+    CHECK(pb_policy_set_auto(60.0f, 100.0f, false, DB_SOURCE_WEB,
+                             PB_POLICY_REVISION_ANY) == PB_POLICY_OK);
+    CHECK(pb_policy_start_drying(50.0f, 3, DB_SOURCE_WEB,
+                                 PB_POLICY_REVISION_ANY) == PB_POLICY_OK);
+    pb_policy_tick();
+    CHECK(pb_policy_persist_pending());
+    reboot_and_apply_boot_mode();
+    pb_policy_snapshot_t snap = snapshot();
+    CHECK(snap.mode == PB_MODE_OFF);
+    CHECK(!snap.drying);
+
+    // Manual from OFF -> Off after the reboot, never a Manual run.
+    reset_fixture();
+    pb_policy_load_params();
+    CHECK(pb_policy_set_boot_mode(PB_BOOT_MODE_LAST) == PB_POLICY_OK);
+    CHECK(pb_policy_set_power_on(45.0f, DB_SOURCE_WEB, "tab",
+                                 PB_POLICY_REVISION_ANY, NULL) == PB_POLICY_OK);
+    pb_policy_tick();
+    CHECK(pb_policy_persist_pending());
+    reboot_and_apply_boot_mode();
+    snap = snapshot();
+    CHECK(snap.mode == PB_MODE_OFF);
+    CHECK(snap.effective_target_c == 0.0f);
+
+    // Manual that overrides AUTO: the run would return to AUTO at its end
+    // (#72), so the reboot returns to AUTO, never to the Manual run.
+    reset_fixture();
+    pb_policy_load_params();
+    CHECK(pb_policy_set_boot_mode(PB_BOOT_MODE_LAST) == PB_POLICY_OK);
+    CHECK(pb_policy_set_auto(60.0f, 100.0f, false, DB_SOURCE_WEB,
+                             PB_POLICY_REVISION_ANY) == PB_POLICY_OK);
+    CHECK(pb_policy_set_power_on(45.0f, DB_SOURCE_BUTTON, "panel",
+                                 PB_POLICY_REVISION_ANY, NULL) == PB_POLICY_OK);
+    pb_policy_tick();
+    CHECK(pb_policy_persist_pending());
+    reboot_and_apply_boot_mode();
+    snap = snapshot();
+    CHECK(snap.mode == PB_MODE_AUTO);
+    CHECK(!snap.auto_engaged);
+    CHECK(snap.effective_target_c == 0.0f);
+}
+
+static void test_boot_mode_blocked_by_fault_or_inhibit(void)
+{
+    // A safety trip in AUTO forgets AUTO (the trip forces OFF).
+    reset_fixture();
+    pb_policy_load_params();
+    CHECK(pb_policy_set_boot_mode(PB_BOOT_MODE_LAST) == PB_POLICY_OK);
+    CHECK(pb_policy_set_auto(60.0f, 100.0f, false, DB_SOURCE_WEB,
+                             PB_POLICY_REVISION_ANY) == PB_POLICY_OK);
+    pb_policy_tick();
+    CHECK(pb_policy_persist_pending());
+    CHECK(nvs_read("md_auto_on") == 1);
+    pb_heater_emergency_off("external trip");
+    pb_policy_tick();
+    CHECK(pb_policy_persist_pending());
+    CHECK(nvs_read("md_auto_on") == 0);
+
+    // Boot mode AUTO with a fault latch restored from flash: stay OFF.
+    reset_fixture();
+    pb_policy_load_params();
+    CHECK(pb_policy_set_boot_mode(PB_BOOT_MODE_AUTO) == PB_POLICY_OK);
+    CHECK(pb_policy_persist_pending());
+    heater_fault = true;
+    reboot_and_apply_boot_mode();
+    pb_policy_snapshot_t snap = snapshot();
+    CHECK(snap.mode == PB_MODE_OFF);
+    CHECK(snap.source == DB_SOURCE_BOOT);
+
+    // A restored fault latch, then a printer that asks for heat: no heat.
+    pb_policy_set_env(110.0f, 110.0f, true, 60.0f, NAN);
+    pb_policy_tick();
+    snap = snapshot();
+    CHECK(snap.mode == PB_MODE_OFF);
+    CHECK(snap.effective_target_c == 0.0f);
+    CHECK(!heater_on);
+
+    // The real order for an inhibit: the boot arms AUTO, then the control task
+    // sets the inhibit (task watchdog), then its first tick forces OFF before
+    // any heat, and AUTO is forgotten.
+    heater_fault = false;
+    reboot_and_apply_boot_mode();
+    CHECK(snapshot().mode == PB_MODE_AUTO);
+    heater_inhibited = true;
+    pb_policy_set_env(110.0f, 110.0f, true, 60.0f, NAN);
+    pb_policy_tick();
+    snap = snapshot();
+    CHECK(snap.mode == PB_MODE_OFF);
+    CHECK(snap.effective_target_c == 0.0f);
+    CHECK(!heater_on);
+    CHECK(pb_policy_persist_pending());
+    CHECK(!nvs_has("md_auto_on") || nvs_read("md_auto_on") == 0);
+}
+
+// The purpose of the feature: after a power loss during a print, AUTO comes
+// back and heats to the printer's chamber target.
+static void test_boot_mode_auto_heats_when_the_printer_asks(void)
+{
+    reset_fixture();
+    pb_policy_load_params();
+    CHECK(pb_policy_set_boot_mode(PB_BOOT_MODE_LAST) == PB_POLICY_OK);
+    CHECK(pb_policy_set_auto(60.0f, 100.0f, false, DB_SOURCE_WEB,
+                             PB_POLICY_REVISION_ANY) == PB_POLICY_OK);
+    pb_policy_tick();
+    CHECK(pb_policy_persist_pending());
+
+    reboot_and_apply_boot_mode();
+    pb_policy_tick();                               // no printer data yet
+    CHECK(snapshot().effective_target_c == 0.0f);
+    pb_policy_set_env(110.0f, 110.0f, true, 55.0f, NAN);
+    pb_policy_tick();
+    pb_policy_snapshot_t snap = snapshot();
+    CHECK(snap.mode == PB_MODE_AUTO);
+    CHECK(snap.auto_engaged);
+    CHECK(snap.effective_target_c == 55.0f);
+}
+
+// The setup of the incident of 2026-12-04: a Prusa printer that reports its own
+// chamber target (PrusaLink target_chamber). After a power loss in a print with
+// boot mode last, AUTO comes back and follows the printer target.
+static void test_boot_mode_last_follows_printer_chamber_after_power_loss(void)
+{
+    reset_fixture();
+    pb_policy_load_params();
+    CHECK(pb_policy_set_boot_mode(PB_BOOT_MODE_LAST) == PB_POLICY_OK);
+    CHECK(pb_policy_set_auto(60.0f, 100.0f, true, DB_SOURCE_WEB,
+                             PB_POLICY_REVISION_ANY) == PB_POLICY_OK);
+    pb_policy_set_env_target(110.0f, 110.0f, true, 60.0f, PB_SRC_TARGET_PRINTER_CHAMBER, 50.0f);
+    pb_policy_tick();
+    CHECK(snapshot().auto_engaged);
+    CHECK(pb_policy_persist_pending());
+
+    reboot_and_apply_boot_mode();
+    pb_policy_snapshot_t snap = snapshot();
+    CHECK(snap.mode == PB_MODE_AUTO);
+    CHECK(snap.source == DB_SOURCE_BOOT);
+    CHECK(snap.effective_target_c == 0.0f);         // waiting until the printer data
+    pb_policy_set_env_target(110.0f, 110.0f, true, 60.0f, PB_SRC_TARGET_PRINTER_CHAMBER, 31.0f);
+    pb_policy_tick();
+    snap = snapshot();
+    CHECK(snap.auto_engaged);
+    CHECK(snap.effective_target_c == 60.0f);
+    CHECK(snap.target_source == PB_TARGET_SOURCE_PRINTER_CHAMBER);
+
+    // A printer target of 0 (no print) after the boot: no heat.
+    pb_policy_set_env_target(25.0f, 0.0f, true, 0.0f, PB_SRC_TARGET_PRINTER_CHAMBER, 31.0f);
+    pb_policy_tick();
+    CHECK(snapshot().effective_target_c == 0.0f);
+}
+
+static void test_boot_mode_corrupt_value_is_off_and_set_rejects_unknown(void)
+{
+    reset_fixture();
+    CHECK(nvs_set_u32(1, "md_boot", 7) == ESP_OK);
+    CHECK(nvs_set_u32(1, "md_auto_on", 1) == ESP_OK);
+    pb_policy_load_params();
+    pb_policy_params_t p;
+    pb_policy_get_params(&p);
+    CHECK(p.boot_mode == PB_BOOT_MODE_OFF);
+    pb_policy_apply_boot_mode();
+    CHECK(snapshot().mode == PB_MODE_OFF);
+
+    CHECK(pb_policy_set_boot_mode((pb_boot_mode_t)3) == PB_POLICY_INVALID);
+    pb_boot_mode_t bm;
+    CHECK(pb_policy_boot_mode_parse("last", &bm) && bm == PB_BOOT_MODE_LAST);
+    CHECK(pb_policy_boot_mode_parse("auto", &bm) && bm == PB_BOOT_MODE_AUTO);
+    CHECK(pb_policy_boot_mode_parse("off", &bm) && bm == PB_BOOT_MODE_OFF);
+    CHECK(!pb_policy_boot_mode_parse("on", &bm));
+    CHECK(!pb_policy_boot_mode_parse("", &bm));
+    CHECK(strcmp(pb_policy_boot_mode_str(PB_BOOT_MODE_LAST), "last") == 0);
+    CHECK(strcmp(pb_policy_boot_mode_str((pb_boot_mode_t)9), "off") == 0);
+    pb_policy_get_params(&p);
+    CHECK(p.boot_mode == PB_BOOT_MODE_OFF);
+}
+
+// The memory of armed AUTO must reach flash without an explicit persist call:
+// a mode change wakes the persistence worker on the next tick.
+#include "freertos/task.h"
+static unsigned persist_wakes;
+void stub_task_notify_hook(TaskHandle_t task) { (void)task; persist_wakes++; }
+
+static void test_auto_memory_change_marks_params_dirty(void)
+{
+    reset_fixture();
+    pb_policy_load_params();
+    CHECK(pb_policy_set_boot_mode(PB_BOOT_MODE_LAST) == PB_POLICY_OK);
+    CHECK(pb_policy_persist_pending());
+    // A safety trip changes the mode only inside the tick, with no command
+    // path to wake the worker: the tick itself must wake it.
+    CHECK(pb_policy_set_auto(60.0f, 100.0f, false, DB_SOURCE_WEB,
+                             PB_POLICY_REVISION_ANY) == PB_POLICY_OK);
+    pb_policy_tick();
+    CHECK(pb_policy_persist_pending());
+    pb_heater_emergency_off("external trip");
+    persist_wakes = 0;
+    pb_policy_tick();
+    CHECK(persist_wakes >= 1);
+    CHECK(pb_policy_persist_pending());
+    CHECK(nvs_read("md_auto_on") == 0);
+    heater_fault = false;
+
+    pb_policy_on_button(PB_BUTTON_AUTO, PB_BUTTON_SHORT);   // arm from the panel
+    CHECK(snapshot().mode == PB_MODE_AUTO);
+    pb_policy_tick();
+    CHECK(pb_policy_persist_pending());
+    CHECK(nvs_read("md_auto_on") == 1);
+    // A tick with no change of the AUTO memory writes nothing.
+    unsigned before = nvs_writes;
+    pb_policy_tick();
+    CHECK(!pb_policy_persist_pending());
+    CHECK(nvs_writes == before);
+
+    // A write that fails keeps the params dirty. The tick must not wake the
+    // worker again on each tick for the same value (2 Hz retries, log spam).
+    nvs_write_fails = true;
+    pb_policy_set_mode_off(DB_SOURCE_WEB);          // OFF does not wake the worker
+    persist_wakes = 0;
+    pb_policy_tick();
+    CHECK(persist_wakes == 1);
+    CHECK(pb_policy_persist_pending());             // the write fails
+    for (int i = 0; i < 10; i++) pb_policy_tick();
+    CHECK(persist_wakes == 1);
+    // The next change (or command) retries, and then the write succeeds.
+    nvs_write_fails = false;
+    pb_policy_on_button(PB_BUTTON_AUTO, PB_BUTTON_SHORT);
+    CHECK(pb_policy_persist_pending());
+    CHECK(nvs_read("md_auto_on") == 1);
+}
+
 int main(void)
 {
     test_boot_is_off();
@@ -2034,6 +2354,15 @@ int main(void)
     test_timed_remote_power_on_rejects_bad_hours();
     test_power_on_remaining_time_by_kind();
     test_timed_remote_override_of_auto_reverts_at_deadline();
+    test_boot_mode_default_is_off();
+    test_boot_mode_auto_arms_auto_from_remembered_params();
+    test_boot_mode_last_restores_only_armed_auto();
+    test_boot_mode_last_never_restores_manual_or_dry();
+    test_boot_mode_blocked_by_fault_or_inhibit();
+    test_boot_mode_corrupt_value_is_off_and_set_rejects_unknown();
+    test_auto_memory_change_marks_params_dirty();
+    test_boot_mode_auto_heats_when_the_printer_asks();
+    test_boot_mode_last_follows_printer_chamber_after_power_loss();
     puts("pb_policy host tests: PASS");
     return 0;
 }

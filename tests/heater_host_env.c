@@ -297,6 +297,22 @@ static esp_err_t nvs_set(nvs_handle_t h, const char *key, host_nvs_type_t type, 
     if (env->nvs_fail_set) return env->nvs_fail_set;
     if (env->nvs_fail_set_nth > 0 && hh->n_sets == env->nvs_fail_set_nth) return ESP_FAIL;
     env_nvs_write(key, type, v);         // write-through, as in ESP-IDF
+    // ESP-IDF writes the new entry, then erases the old one. If only the erase
+    // fails, the new value is in flash and wins at the next init.
+    if (env->nvs_remove_failed_nth > 0 && hh->n_sets == env->nvs_remove_failed_nth)
+        return ESP_ERR_NVS_REMOVE_FAILED;
+    return ESP_OK;
+}
+
+esp_err_t nvs_erase_key(nvs_handle_t h, const char *key)
+{
+    ENV_REQUIRE(env->crit_depth == 0, "nvs_erase_key inside a critical section");
+    host_nvs_handle_t *hh = handle_get(h);
+    ENV_REQUIRE(hh->writable, "nvs_erase_key on a read-only handle");
+    if (env->nvs_fail_set) return env->nvs_fail_set;
+    if (env->nvs_fail_erase) return env->nvs_fail_erase;
+    if (!store_find(key)) return ESP_ERR_NVS_NOT_FOUND;
+    env_nvs_erase(key);
     return ESP_OK;
 }
 

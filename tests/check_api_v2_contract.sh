@@ -102,6 +102,16 @@ for field in manual_target_c auto_target_c auto_bed_threshold_c dry_target_c dry
         exit 1
     }
 done
+# The boot mode is readable in the state params and settable in /settings.
+grep -q '"boot_mode", pb_policy_boot_mode_str' "$httpd" || {
+    echo "state document is missing params.boot_mode" >&2
+    exit 1
+}
+# The fork parses the /settings query in a pure header (host-tested).
+grep -q 'httpd_query_key_value(q, "boot_mode"' "$root/components/pb_httpd/pb_httpd_input.h" || {
+    echo "POST /settings no longer accepts boot_mode" >&2
+    exit 1
+}
 grep -q 's->params.manual_target_c' "$httpd" || {
     echo "state document no longer uses the lock-consistent params snapshot" >&2
     exit 1

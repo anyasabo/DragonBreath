@@ -47,6 +47,8 @@ static const char *TAG = "pb_policy";
 #define PB_NVS_KEY_FOLLOW_MIN       "md_fol_min"
 #define PB_NVS_KEY_FOLLOW_MAX       "md_fol_max"
 #define PB_NVS_KEY_FOLLOW_IGNORE    "md_fol_ign"
+#define PB_NVS_KEY_BOOT_MODE        "md_boot"
+#define PB_NVS_KEY_AUTO_ARMED       "md_auto_on"
 
 #define PB_AUTO_BED_MIN_C           40.0f
 #define PB_AUTO_BED_MAX_C          120.0f
@@ -154,6 +156,24 @@ static void copy_text(char *dst, size_t dst_size, const char *src)
     dst[n] = '\0';
 }
 
+// Keep params.auto_armed equal to "AUTO is armed, or is the resume mode of a
+// Manual override". Every mode change advances the revision, so this runs on
+// each of them. A change marks the params dirty; pb_policy_tick() then wakes
+// the persistence worker after it releases the lock.
+// The auto_armed value that the tick last woke the persistence worker for.
+// Only a change wakes it: a failed write keeps params_dirty set, and a wake on
+// "dirty" would retry the failing write on each tick (2 Hz) and fill the log.
+static bool s_auto_armed_notified;
+
+static void auto_memory_sync_locked(void)
+{
+    bool armed = s.mode == PB_MODE_AUTO || s.resume_mode == PB_MODE_AUTO;
+    if (armed != s.params.auto_armed) {
+        s.params.auto_armed = armed;
+        s.params_dirty = true;
+    }
+}
+
 static void revision_advance_locked(db_source_t source)
 {
     // Reserve zero as "no snapshot received".  Natural uint32 rollover remains
@@ -161,6 +181,7 @@ static void revision_advance_locked(db_source_t source)
     s.revision++;
     if (s.revision == 0) s.revision = 1;
     s.source = source;
+    auto_memory_sync_locked();
 }
 
 static void cancel_on_button_selection_locked(void)
@@ -256,8 +277,9 @@ static void restore_or_off_locked(db_source_t source)
 }
 
 // --- Remembered mode parameters ---------------------------------------------
-// Parameters are the ONLY policy state that survives a reboot. Mode, target,
-// deadlines, and leases deliberately do not: the device always boots OFF.
+// Parameters are the ONLY policy state that survives a reboot. Target,
+// deadlines, and leases deliberately do not. The device boots OFF, and only the
+// boot mode (pb_policy_apply_boot_mode) can then arm AUTO "waiting".
 
 static uint32_t c_to_centi(float c) { return (uint32_t)lroundf(c * 100.0f); }
 static float centi_to_c(uint32_t centi) { return (float)centi / 100.0f; }
@@ -314,6 +336,8 @@ static void params_defaults_locked(void)
     s.params.follow_min_c = PB_POLICY_FOLLOW_MIN_DEFAULT_C;
     s.params.follow_max_c = PB_POLICY_FOLLOW_MAX_DEFAULT_C;
     s.params.follow_ignore_above = false;
+    s.params.boot_mode = PB_BOOT_MODE_OFF;
+    s.params.auto_armed = false;
 }
 
 // Wake the persistence worker. Call AFTER releasing s_lock: NVS writes must
@@ -349,6 +373,10 @@ static esp_err_t persist_params(const pb_policy_params_t *p)
         { PB_NVS_KEY_FOLLOW_MAX, p->follow_max_c, s_written.follow_max_c },
         { PB_NVS_KEY_FOLLOW_IGNORE, p->follow_ignore_above ? 1u : 0u,
                                     s_written.follow_ignore_above ? 1u : 0u },
+        { PB_NVS_KEY_BOOT_MODE, (uint32_t)p->boot_mode,
+                                (uint32_t)s_written.boot_mode },
+        { PB_NVS_KEY_AUTO_ARMED, p->auto_armed ? 1u : 0u,
+                                 s_written.auto_armed ? 1u : 0u },
     };
     const size_t n = sizeof kv / sizeof kv[0];
 
@@ -444,6 +472,12 @@ void pb_policy_load_params(void)
             p.follow_max_c = stored_follow_max = v > UINT8_MAX ? UINT8_MAX : (uint8_t)v;
         if (nvs_get_u32(h, PB_NVS_KEY_FOLLOW_IGNORE, &v) == ESP_OK)
             p.follow_ignore_above = (v != 0);
+        // An unknown value (corrupt flash, or a newer firmware) boots OFF.
+        if (nvs_get_u32(h, PB_NVS_KEY_BOOT_MODE, &v) == ESP_OK)
+            p.boot_mode = (v == PB_BOOT_MODE_AUTO || v == PB_BOOT_MODE_LAST)
+                ? (pb_boot_mode_t)v : PB_BOOT_MODE_OFF;
+        if (nvs_get_u32(h, PB_NVS_KEY_AUTO_ARMED, &v) == ESP_OK)
+            p.auto_armed = (v != 0);
         nvs_close(h);
     }
     params_clamp(&p);
@@ -457,9 +491,11 @@ void pb_policy_load_params(void)
         (stored_follow_max && stored_follow_max != p.follow_max_c);
 
     // Parameters only. Mode, target, deadlines, and leases are untouched, so
-    // this cannot arm heat -- the device stays OFF exactly as init left it.
+    // this cannot arm heat -- the device stays OFF exactly as init left it,
+    // until pb_policy_apply_boot_mode() runs.
     xSemaphoreTake(s_lock, portMAX_DELAY);
     s.params = p;
+    s_auto_armed_notified = p.auto_armed;
     s.params_dirty = follow_rewrite;
     xSemaphoreGive(s_lock);
 
@@ -491,6 +527,66 @@ void pb_policy_get_params(pb_policy_params_t *out)
     xSemaphoreGive(s_lock);
 }
 
+void pb_policy_apply_boot_mode(void)
+{
+    if (!s_lock) return;
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    pb_boot_mode_t bm = s.params.boot_mode;
+    bool want = bm == PB_BOOT_MODE_AUTO
+                || (bm == PB_BOOT_MODE_LAST && s.params.auto_armed);
+    bool blocked = pb_heater_is_faulted() || pb_heater_is_inhibited();
+    bool armed = false;
+    if (want && !blocked && s.mode == PB_MODE_OFF) {
+        // The same AUTO "waiting" state as a run that returns to AUTO (#72):
+        // remembered parameters, no target until AUTO engages, no lease.
+        (void)pb_heater_set_target_c(0.0f);
+        lease_invalidate_locked();
+        cancel_on_button_selection_locked();
+        s.mode = PB_MODE_AUTO;
+        s.resume_mode = PB_MODE_OFF;
+        s.requested_target_c = s.params.auto_target_c;     // clamped on load
+        s.auto_bed_threshold_c = s.params.auto_bed_threshold_c;
+        s.auto_engaged = false;
+        s.auto_filtering = false;
+        s.drying_deadline_us = 0;
+        s.local_power_deadline_us = 0;
+        revision_advance_locked(DB_SOURCE_BOOT);
+        armed = true;
+    }
+    xSemaphoreGive(s_lock);
+    if (armed) {
+        wake_control_task();
+        ESP_LOGI(TAG, "boot mode %s: AUTO armed", bm == PB_BOOT_MODE_AUTO ? "auto" : "last");
+    } else if (want) {
+        ESP_LOGW(TAG, "boot mode asks for AUTO, but %s: staying OFF",
+                 blocked ? "a fault is latched" : "a mode is already set");
+    }
+}
+
+pb_policy_result_t pb_policy_set_boot_mode(pb_boot_mode_t mode)
+{
+    if (!s_lock || (mode != PB_BOOT_MODE_OFF && mode != PB_BOOT_MODE_AUTO
+                    && mode != PB_BOOT_MODE_LAST))
+        return PB_POLICY_INVALID;
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    if (s.params.boot_mode != mode) {
+        s.params.boot_mode = mode;
+        s.params_dirty = true;
+    }
+    xSemaphoreGive(s_lock);
+    params_notify();
+    return PB_POLICY_OK;
+}
+
+pb_boot_mode_t pb_policy_get_boot_mode(void)
+{
+    if (!s_lock) return PB_BOOT_MODE_OFF;
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    pb_boot_mode_t m = s.params.boot_mode;
+    xSemaphoreGive(s_lock);
+    return m;
+}
+
 esp_err_t pb_policy_init(void)
 {
     if (!s_lock) s_lock = xSemaphoreCreateMutex();
@@ -505,11 +601,13 @@ esp_err_t pb_policy_init(void)
     s.auto_bed_threshold_c = PB_DEFAULT_AUTO_BED_C;
     s.last_faulted = pb_heater_is_faulted();
     params_defaults_locked();
+    s_auto_armed_notified = false;
     xSemaphoreGive(s_lock);
     s_written_valid = false;   // nothing known about flash until load_params()
 
     // The heater was forced off before policy initialization.  Do not restore
-    // mode, target, deadlines, or leases from storage.
+    // a target, deadlines, or leases from storage. Only
+    // pb_policy_apply_boot_mode() can arm AUTO, later in the boot.
     (void)pb_heater_set_target_c(0.0f);
     ESP_LOGI(TAG, "authoritative state initialized: OFF revision=1");
     return ESP_OK;
@@ -733,7 +831,7 @@ static void pb_policy_stop_power_on(db_source_t source)
 // does not change s.mode, so it can filter/purge air "out of band" while OFF, or
 // add airflow on top of any heat mode (whichever wants more air wins in the tick).
 // Fan-only has no heat path, so it is safe even while faulted (extra cooling) and
-// needs no revision gate. It never persists: the device always boots OFF, fan 0.
+// needs no revision gate. It never persists: the device always boots with fan 0.
 pb_policy_result_t pb_policy_set_fan(uint8_t percent, db_source_t source)
 {
     if (!s_lock) return PB_POLICY_INVALID;
@@ -1415,7 +1513,14 @@ void pb_policy_tick(void)
         ESP_LOGW(TAG, "local POWER_ON limit expired; mode set OFF");
     if (on_button_clicks != 0)
         on_button_click_revision = s.revision;
+    // A mode change of this tick, or of a command since the last tick (OFF and
+    // the button paths do not wake the worker), can change the remembered AUTO
+    // state (auto_memory_sync_locked). Wake the persistence worker once for each
+    // change, outside the lock, as the command paths do.
+    bool persist = s.params.auto_armed != s_auto_armed_notified;
+    s_auto_armed_notified = s.params.auto_armed;
     xSemaphoreGive(s_lock);
+    if (persist) params_notify();
 
     if (on_button_clicks != 0) {
         pb_policy_params_t params;

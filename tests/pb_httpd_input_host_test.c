@@ -52,6 +52,16 @@ int main(void)
     CHECK(s.has_cool_release && s.has_fb_cut && s.fb_cut == 0.0f);
     CHECK(s.has_filter_temp && s.filter_temp == 35.0f && s.has_filter_auto && s.filter_auto);
     CHECK(s.has_leds_enabled && !s.leds_enabled && s.has_swap && s.swap);
+    CHECK(!s.has_boot_mode);
+
+    // boot_mode: only the three wire names; anything else changes nothing.
+    CHECK(pb_httpd_settings_parse("boot_mode=last", &s) == NULL);
+    CHECK(s.has_boot_mode && s.boot_mode == PB_BOOT_MODE_LAST);
+    CHECK(pb_httpd_settings_parse("boot_mode=auto", &s) == NULL && s.boot_mode == PB_BOOT_MODE_AUTO);
+    CHECK(pb_httpd_settings_parse("boot_mode=off", &s) == NULL && s.boot_mode == PB_BOOT_MODE_OFF);
+    CHECK(strcmp(pb_httpd_settings_parse("max=60&boot_mode=on", &s), "bad boot_mode (off, auto, last)") == 0);
+    CHECK(strcmp(pb_httpd_settings_parse("boot_mode=", &s), "bad boot_mode (off, auto, last)") == 0);
+    CHECK(strcmp(pb_httpd_settings_parse("boot_mode=lastx", &s), "bad boot_mode (off, auto, last)") == 0);
 
     // A bad field after a good one: the parse fails, so the handler applies
     // nothing. Before the fix, max=60 was applied and the response was 400.

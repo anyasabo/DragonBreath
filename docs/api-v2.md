@@ -169,9 +169,11 @@ The complete snapshot, not locally remembered intent, is the source of truth:
     "dry_hours": 12,
     "filter_temp_c": 30.0,
     "filter_auto_enable": true,
+    "auto_follow_bed": false,
     "follow_min_c": 40,
     "follow_max_c": 70,
-    "follow_above_max": "clamp"
+    "follow_above_max": "clamp",
+    "boot_mode": "off"
   },
   "control": {
     "lease": {
@@ -332,8 +334,12 @@ The maximum is the lower value of `follow_max_c` and the `max` setting. The devi
 `params` reports the *remembered* mode parameters — the values most recently
 accepted for each mode, used to pre-fill the UI and to re-arm a mode when the
 caller supplies no values of its own (the front-panel buttons). These are the
-only policy values that survive a reboot; the active mode, target, deadline, and
-lease deliberately do not. Updating them is a side effect of an accepted
+only policy values that survive a reboot; the active target, deadline, and
+lease deliberately do not. The one exception is the boot mode
+(`params.boot_mode`, set in `/settings`): with `auto`, or with `last` when AUTO
+was armed at the power loss, the device boots into AUTO "waiting" with these
+remembered AUTO values. A Manual or Dry run never comes back, and a latched
+fault blocks the arm. Updating them is a side effect of an accepted
 `power_on` / `auto` / `drying_start` command, and the value recorded is always
 the clamped one the device actually applied — there is no separate write path.
 
@@ -623,7 +629,7 @@ These predate/sit beside the versioned control surface and are stable:
   `"cool_release","cool_release_min","cool_release_max",`
   `"fb_cut","fb_cut_default","fb_cut_min","fb_cut_max",`
   `"filter_temp","filter_temp_min","filter_temp_max","filter_auto",`
-  `"follow_min","follow_max","follow_above","follow_lowest","leds_enabled",`
+  `"follow_min","follow_max","follow_above","follow_lowest","leds_enabled","boot_mode",`
   `"swap_thermistors","swap_thermistors_active","first_heat_stored","first_heat_stock_hint"}`.
   Open (read-only, no side effects). `cool_release` is the cooldown-fan "cool down
   to" temperature (30–65 °C, default 40). `fb_cut` is the element-foldback cut
@@ -633,13 +639,17 @@ These predate/sit beside the versioned control surface and are stable:
   setpoint ≥ `filter_temp`, independent of mode).
   `leds_enabled` is the status-LED master enable (bool, default `true`).
   `follow_min`, `follow_max` and `follow_above` are the follow range of a printer chamber target (see "Follow range of a printer chamber target"). `follow_lowest` is the lowest permitted `follow_min` (30).
+  `boot_mode` is what the device does after a reboot or a power loss: `off`
+  (default) boots OFF, `auto` arms AUTO, `last` arms AUTO only if AUTO was armed
+  at the power loss. AUTO comes back armed and waiting. A Manual or Dry run never
+  restarts, and a latched fault blocks the arm.
 - `swap_thermistors` is the requested chamber/PTC input mapping for crossed JST
   connector assignments (bool, default
   `false`); `swap_thermistors_active` reports the mapping latched at boot. A
   changed selection is saved but requires a reboot to take effect.
   `first_heat_stored` and `first_heat_stock_hint` are the same values as
   `first_heat.stored` and `first_heat.stock_hint` in the state document.
-- `POST /settings?max=<°C>&comms_ms=<ms>&cool_release=<°C>&fb_cut=<°C>&filter_temp=<°C>&filter_auto=<0|1>&leds_enabled=<0|1>&swap_thermistors=<0|1>&first_heat_rerun=1&first_heat_apply_swap=1` — update any subset.
+- `POST /settings?max=<°C>&comms_ms=<ms>&cool_release=<°C>&fb_cut=<°C>&filter_temp=<°C>&filter_auto=<0|1>&leds_enabled=<0|1>&boot_mode=<off|auto|last>&swap_thermistors=<0|1>&first_heat_rerun=1&first_heat_apply_swap=1` — update any subset.
   If one field is bad, the response is HTTP 400 and no field changes.
   An HTTP 500 comes after a failed save of the filtration band, the LED setting,
   the thermistor mapping or the first-heat re-run. Then the fields before it can

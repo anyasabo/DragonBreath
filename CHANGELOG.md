@@ -8,6 +8,15 @@ below into the GitHub Release notes.
 ## [Unreleased]
 
 ### Added
+- **Boot mode setting: what the heater does after a reboot or power loss.**
+  `off` (default, the old behaviour) stays OFF. `auto` always arms AUTO.
+  `last` arms AUTO only if AUTO was armed at the power loss, like the
+  "power-on behavior" of a smart plug. AUTO comes back armed and waiting,
+  with the remembered AUTO parameters, and heats only when AUTO engages.
+  Manual and Dry runs never restart, and no lease or deadline is restored.
+  A fault latch restored from flash blocks the arm. Set it with
+  `POST /settings?boot_mode=off|auto|last`. `GET /settings` and
+  `params.boot_mode` in the state document report it.
 - **Timed Manual run from the API.** `power_on` takes an optional `hours` (a whole number from 1 to 24). Such a run has no lease and needs no heartbeat. It stops at the deadline, as a run from the On button does: the mode goes to OFF. A run that replaced AUTO goes back to AUTO. Without `hours`, `power_on` keeps the lease, so Klipper, Home Assistant and old clients do not change. `/api/v2/info` advertises `timed_power_on`. `/api/v2/state` gives `power_on.remaining_seconds`.
 - **AUTO follows the chamber target of the printer (PrusaLink).** Some printer firmware sends `printer.target_chamber` in `/api/v1/status`. During a print (`PRINTING` or `PAUSED`), AUTO then heats to that target, and 0 stops the heat. In other states AUTO does not heat. The reason: a menu preheat or a filament load also sets the target, and with no print the printer does not clear it. The filament zone and the bed preheat do not apply. If the printer sends `printer.temp_chamber`, AUTO regulates from it. Else the local chamber NTC regulates. All safety checks stay on the local sensors. Stock printer firmware does not send the field, so AUTO operates as before.
 - **Follow range for the printer chamber target.** The printer presets have low "cooling" targets (PETG 30 °C, PLA 20 °C). AUTO now heats for a printer target only from `follow_min` (default 40 °C) to `follow_max` (default 70 °C). Above the range, AUTO heats to `follow_max` (`clamp`, default) or does not heat (`ignore`). Set it with `POST /settings` (`follow_min`, `follow_max`, `follow_above`). A lower `max` also lowers the range. The range is in `params`. `target.follow` in `/api/v2/state` shows the printer target, the applied target and a warning status. `/api/v2/info` advertises `auto_follow_range`.
@@ -154,11 +163,15 @@ below into the GitHub Release notes.
   write failed, a clear and then a panic-off landed before the retry, the retry
   wrote the cleared cause to NVS again. The retry now writes only a latch that
   belongs in NVS.
-- **A failed fault clear sometimes left flash unlatched.** NVS writes each key to
-  flash at once. The clear wrote the latch key first, so a failure on the code
-  key left flash unlatched while RAM stayed latched (HTTP 500). The clear now
-  writes the latch key last, so a partial failure leaves flash latched. The
-  next control tick writes the cause again.
+- **A failed fault clear sometimes left flash unlatched.** The latch was two NVS
+  keys, and NVS makes only one key-value pair atomic. The clear wrote the latch
+  key first, so a failure on the code key left flash unlatched while RAM stayed
+  latched (HTTP 500). The latch is now one key, `fault_code` (`none` = not
+  latched), so a latch is one write. A clear is also one write, except the
+  first clear on a device that still has the old `fault_latch` key. That key
+  can only add a latch, and the clear erases it in steps that each leave flash
+  latched. After a rollback to older firmware, that firmware does not see a
+  latch that this firmware wrote.
 - **The `approach_limit` constraint was never reported.** The PID derivative
   kept the duty just below the cap, so the old threshold did not match. The
   constraint is now reported while the soft approach cap is active.

@@ -48,10 +48,11 @@ static inline bool pb_httpd_parse_u32(const char *s, uint32_t *out)
 typedef struct {
     bool has_max, has_comms_ms, has_cool_release, has_fb_cut;
     bool has_filter_temp, has_filter_auto, has_leds_enabled, has_swap;
-    bool has_first_heat_rerun, has_first_heat_apply_swap;
+    bool has_first_heat_rerun, has_first_heat_apply_swap, has_boot_mode;
     float max, cool_release, fb_cut, filter_temp;
     uint32_t comms_ms;
     bool filter_auto, leds_enabled, swap;
+    pb_boot_mode_t boot_mode;
 } pb_httpd_settings_t;
 
 // Parse and check every field of a /settings query. Return NULL if all fields
@@ -95,6 +96,10 @@ static inline const char *pb_httpd_settings_parse(const char *q, pb_httpd_settin
         if (!pb_httpd_parse_u32(v, &u)) return "bad leds_enabled";
         s->leds_enabled = u != 0;
         s->has_leds_enabled = true;
+    }
+    if (httpd_query_key_value(q, "boot_mode", v, sizeof v) == ESP_OK) {
+        if (!pb_policy_boot_mode_parse(v, &s->boot_mode)) return "bad boot_mode (off, auto, last)";
+        s->has_boot_mode = true;
     }
     if (httpd_query_key_value(q, "swap_thermistors", v, sizeof v) == ESP_OK) {
         if (!pb_httpd_parse_u32(v, &u) || u > 1) return "bad swap_thermistors";

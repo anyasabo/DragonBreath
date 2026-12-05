@@ -119,6 +119,12 @@ esp_err_t clear_fault(void)
     return r;
 }
 
+int nvs_latch(void)
+{
+    int c = nvs_u("fault_code");
+    return c < 0 ? -1 : (c != 0);
+}
+
 int nvs_u(const char *key)
 {
     uint32_t v;
@@ -145,7 +151,7 @@ static void expect_trip(pb_fault_reason_t code, bool persisted)
     CHECK(pb_heater_get_target_c() == 0.0f);
     CHECK(!pb_heater_heat_mode());
     if (persisted) {
-        CHECK(nvs_u("fault_latch") == 1);
+        CHECK(nvs_latch() == 1);
         CHECK(nvs_u("fault_code") == (int)code);
     }
 }
@@ -568,7 +574,7 @@ static void t_restore_phase2_latched(void)
     for (int i = 0; i < 10; ++i) { advance_ms(500); tick(); CHECK(relay() == 0); }
     // Explicit clear after recovery, then a fresh target heats again.
     CHECK(clear_fault() == ESP_OK);
-    CHECK(nvs_u("fault_latch") == 0);
+    CHECK(nvs_latch() == 0);
     tick(); CHECK(relay() == 0);                     // target was reset to 0
     CHECK(set_target(40.0f) == ESP_OK);
     tick(); CHECK(relay() == 1);
@@ -640,6 +646,174 @@ static void t_restore_latch_code_none(void)
     CHECK(pb_heater_fault_code() == PB_FAULT_EMERGENCY);
 }
 
+static void t_legacy_latched_then_clear(void)
+{
+    env_nvs_write("fault_latch", HOST_NVS_U8, 1);
+    env_nvs_write("fault_code", HOST_NVS_U8, PB_FAULT_CHAMBER_OVERTEMP);
+    boot();
+    CHECK(pb_heater_fault_code() == PB_FAULT_CHAMBER_OVERTEMP);
+    sensors(30.0f, 40.0f);
+    CHECK(clear_fault() == ESP_OK);
+    CHECK(nvs_u("fault_latch") == -1);           // the clear erases the legacy key
+    CHECK(nvs_u("fault_code") == PB_FAULT_NONE);
+    boot();
+    CHECK(!pb_heater_is_faulted());
+}
+
+static void t_legacy_latch_without_code(void)
+{
+    env_nvs_write("fault_latch", HOST_NVS_U8, 1);  // a legacy latch write that stopped early
+    boot();
+    CHECK(pb_heater_fault_code() == PB_FAULT_EMERGENCY);
+    boot();
+    CHECK(pb_heater_fault_code() == PB_FAULT_EMERGENCY);
+}
+
+static void t_legacy_cleared_with_stale_code(void)
+{
+    // A legacy clear that stopped part way: latch 0, the cause still in the code.
+    env_nvs_write("fault_latch", HOST_NVS_U8, 0);
+    env_nvs_write("fault_code", HOST_NVS_U8, PB_FAULT_PTC_OVERTEMP);
+    boot();
+    CHECK(pb_heater_fault_code() == PB_FAULT_PTC_OVERTEMP);
+}
+
+static void t_legacy_zero_key_cannot_hide_trip(void)
+{
+    // An old device that cleared once keeps fault_latch = 0. A trip of this
+    // firmware writes only fault_code. The legacy 0 must not hide it at boot.
+    env_nvs_write("fault_latch", HOST_NVS_U8, 0);
+    env_nvs_write("fault_code", HOST_NVS_U8, PB_FAULT_NONE);
+    boot();
+    CHECK(!pb_heater_is_faulted());
+    start_heating(60.0f);
+    sensors(40.0f, 110.0f);
+    expect_trip(PB_FAULT_PTC_OVERTEMP, true);
+    boot();
+    CHECK(pb_heater_fault_code() == PB_FAULT_PTC_OVERTEMP);
+}
+
+static void t_legacy_clear_erase_fails(void)
+{
+    env_nvs_write("fault_latch", HOST_NVS_U8, 1);
+    env_nvs_write("fault_code", HOST_NVS_U8, PB_FAULT_PTC_OVERTEMP);
+    boot();
+    sensors(30.0f, 40.0f);
+    env->nvs_fail_erase = ESP_FAIL;
+    CHECK(clear_fault() != ESP_OK);              // the clear reports the failure
+    CHECK(pb_heater_is_faulted());
+    env->nvs_fail_erase = 0;
+    advance_ms(2500);
+    tick();                                      // the retry writes the cause again
+    CHECK(nvs_u("fault_code") == PB_FAULT_PTC_OVERTEMP);
+    boot();
+    CHECK(pb_heater_fault_code() == PB_FAULT_PTC_OVERTEMP);
+}
+
+// Each step of a clear on a device with the legacy key must leave flash latched:
+// make the Nth NVS write or the erase fail, then reboot and check the latch.
+static void legacy_clear_step_fails(int legacy, bool code_present, int fail_set_nth, bool fail_erase)
+{
+    env_nvs_write("fault_latch", HOST_NVS_U8, (uint32_t)legacy);
+    if (code_present) env_nvs_write("fault_code", HOST_NVS_U8, PB_FAULT_PTC_OVERTEMP);
+    else env_nvs_erase("fault_code");
+    boot();
+    if (!pb_heater_is_faulted()) {               // legacy 0 with no cause: start a latch
+        start_heating(60.0f);
+        sensors(40.0f, 110.0f);
+        expect_trip(PB_FAULT_PTC_OVERTEMP, true);
+    }
+    sensors(30.0f, 40.0f);
+    env->nvs_fail_set_nth = fail_set_nth;
+    env->nvs_fail_erase = fail_erase ? ESP_FAIL : 0;
+    CHECKF(clear_fault() != ESP_OK, "clear succeeded (legacy=%d code=%d nth=%d erase=%d)",
+           legacy, code_present, fail_set_nth, fail_erase);
+    env->nvs_fail_set_nth = 0;
+    env->nvs_fail_erase = 0;
+    boot();                                      // a power loss before any retry
+    CHECKF(pb_heater_is_faulted(), "flash unlatched after a failed clear "
+           "(legacy=%d code=%d nth=%d erase=%d)", legacy, code_present, fail_set_nth, fail_erase);
+}
+
+static void t_legacy_clear_each_step_fails(void)
+{
+    for (int legacy = 0; legacy <= 1; ++legacy)
+        for (int code = 0; code <= 1; ++code) {
+            legacy_clear_step_fails(legacy, code, 0, true);    // the erase fails
+            for (int nth = 1; nth <= 2; ++nth) {
+                env_nvs_erase("fault_latch");
+                env_nvs_erase("fault_code");
+                // A set that the clear does not do cannot fail: skip those.
+                if (legacy == 0 && !code && nth == 2) continue;
+                legacy_clear_step_fails(legacy, code, nth, false);
+            }
+            env_nvs_erase("fault_latch");
+            env_nvs_erase("fault_code");
+        }
+}
+
+static void t_one_key_trip(void)
+{
+    start_heating(60.0f);
+    sensors(40.0f, 110.0f);
+    expect_trip(PB_FAULT_PTC_OVERTEMP, true);
+    CHECK(nvs_u("fault_latch") == -1);           // only the one key is written
+    CHECK(nvs_u("fault_code") == PB_FAULT_PTC_OVERTEMP);
+    boot();
+    CHECK(pb_heater_fault_code() == PB_FAULT_PTC_OVERTEMP);
+}
+
+// ESP_ERR_NVS_REMOVE_FAILED: the new value is in flash, only the erase of the
+// old entry failed. The new value wins at the next init. Thus the write worked:
+// a clear must succeed, and RAM must agree with flash.
+static void t_remove_failed_is_written(void)
+{
+    start_heating(60.0f);
+    sensors(40.0f, 110.0f);
+    env->nvs_remove_failed_nth = 1;
+    expect_trip(PB_FAULT_PTC_OVERTEMP, true);
+    CHECK(nvs_u("fault_code") == PB_FAULT_PTC_OVERTEMP);
+    sensors(30.0f, 40.0f);
+    CHECK(clear_fault() == ESP_OK);              // the NONE write reached flash
+    CHECK(!pb_heater_is_faulted());
+    CHECK(nvs_u("fault_code") == PB_FAULT_NONE);
+    env->nvs_remove_failed_nth = 0;
+    boot();
+    CHECK(!pb_heater_is_faulted());
+
+    // Legacy key: REMOVE_FAILED on each of the two sets.
+    for (int nth = 1; nth <= 2; ++nth) {
+        env_nvs_write("fault_latch", HOST_NVS_U8, 1);
+        env_nvs_write("fault_code", HOST_NVS_U8, PB_FAULT_PTC_OVERTEMP);
+        boot();
+        env->nvs_remove_failed_nth = nth;
+        CHECKF(clear_fault() == ESP_OK, "legacy clear failed (nth=%d)", nth);
+        env->nvs_remove_failed_nth = 0;
+        boot();
+        CHECKF(!pb_heater_is_faulted(), "latched after a clear (nth=%d)", nth);
+    }
+}
+
+// A clear of a RAM-only latch (panic-off) on a device with the legacy key
+// fault_latch = 0. Flash holds no latch. A failed clear or a power loss must not
+// create a persisted latch.
+static void t_legacy_zero_panic_clear_fails(void)
+{
+    env_nvs_write("fault_latch", HOST_NVS_U8, 0);
+    env_nvs_write("fault_code", HOST_NVS_U8, PB_FAULT_NONE);
+    boot();
+    CHECK(!pb_heater_is_faulted());
+    pb_heater_request_panic_off("test");
+    tick();
+    CHECK(pb_heater_is_faulted());
+    env->nvs_fail_erase = ESP_FAIL;
+    CHECK(clear_fault() != ESP_OK);
+    env->nvs_fail_erase = 0;
+    CHECK(nvs_u("fault_code") == PB_FAULT_NONE);   // no latch was created
+    boot();
+    CHECK(!pb_heater_is_faulted());
+}
+
 static void t_restore_each_code(void)
 {
     for (int code = PB_FAULT_PTC_OVERTEMP; code < PB_FAULT__COUNT; ++code) {
@@ -667,7 +841,7 @@ static void t_panic_phase1(void)
     CHECK(relay() == 0);
     CHECK(pb_heater_fault_code() == PB_FAULT_PANIC_OFF);
     CHECK(strcmp(pb_heater_fault_reason(), "button long-press") == 0);
-    CHECK(nvs_u("fault_latch") == -1);         // panic-off is RAM only
+    CHECK(nvs_latch() == -1);         // panic-off is RAM only
     CHECK(set_target(50.0f) == ESP_ERR_INVALID_STATE);
 }
 
@@ -696,7 +870,7 @@ static void t_clear_fault_still_hot_relatches(void)
     expect_trip(PB_FAULT_PTC_OVERTEMP, true);
     CHECK(clear_fault() == ESP_OK);
     CHECK(!pb_heater_is_faulted());
-    CHECK(nvs_u("fault_latch") == 0);
+    CHECK(nvs_latch() == 0);
     expect_trip(PB_FAULT_PTC_OVERTEMP, true);   // still hot: re-latch and re-persist
     // The same for the chamber.
     sensors(90.0f, 50.0f);
@@ -733,7 +907,7 @@ static void t_clear_fault_nvs_fails(void)
     env->nvs_fail_set = ESP_FAIL;
     CHECK(clear_fault() == ESP_FAIL);
     CHECK(pb_heater_is_faulted());              // persist-first: stays latched
-    CHECK(nvs_u("fault_latch") == 1);
+    CHECK(nvs_latch() == 1);
     env->nvs_fail_set = 0;
     CHECK(clear_fault() == ESP_OK);
     CHECK(!pb_heater_is_faulted());
@@ -743,7 +917,7 @@ static void t_clear_fault_when_not_faulted(void)
 {
     boot();
     CHECK(clear_fault() == ESP_OK);
-    CHECK(nvs_u("fault_latch") == 0);
+    CHECK(nvs_latch() == 0);
 }
 
 static void t_inhibit(void)
@@ -756,7 +930,7 @@ static void t_inhibit(void)
     CHECK(relay() == 0);
     CHECK(pb_heater_is_inhibited() && pb_heater_is_faulted());
     CHECK(pb_heater_fault_code() == PB_FAULT_INHIBITED);
-    CHECK(nvs_u("fault_latch") == -1);          // not persisted
+    CHECK(nvs_latch() == -1);          // not persisted
     CHECK(clear_fault() == ESP_ERR_INVALID_STATE);
     CHECK(set_target(50.0f) == ESP_ERR_INVALID_STATE);
     for (int i = 0; i < 5; ++i) { link_alive(); tick(); CHECK(relay() == 0); }
@@ -770,7 +944,7 @@ static void t_emergency_off(void)
     env->ctx = CTX_OTHER;
     CHECK(relay() == 0);
     CHECK(pb_heater_fault_code() == PB_FAULT_EMERGENCY);
-    CHECK(nvs_u("fault_latch") == 1);
+    CHECK(nvs_latch() == 1);
     CHECK(nvs_u("fault_code") == PB_FAULT_EMERGENCY);
     env->ctx = CTX_CONTROL;
     pb_heater_emergency_off(NULL);
@@ -784,16 +958,16 @@ static void t_deferred_persist(void)
     env->nvs_fail_open_rw = ESP_ERR_NVS_NOT_INITIALIZED;
     sensors(40.0f, 108.0f);
     expect_trip(PB_FAULT_PTC_OVERTEMP, false);
-    CHECK(nvs_u("fault_latch") == -1);          // the write failed
+    CHECK(nvs_latch() == -1);          // the write failed
     // The tick retries. NVS stays down: nothing lands.
     for (int i = 0; i < 8; ++i) { advance_ms(500); tick(); }
-    CHECK(nvs_u("fault_latch") == -1);
+    CHECK(nvs_latch() == -1);
     env->nvs_fail_open_rw = 0;
     // The next retry is at most 2 s after the last attempt.
     sensors(30.0f, 40.0f);
     advance_ms(2000);
     tick();
-    CHECK(nvs_u("fault_latch") == 1);
+    CHECK(nvs_latch() == 1);
     CHECK(nvs_u("fault_code") == PB_FAULT_PTC_OVERTEMP);
     unsigned sets = env->nvs_sets;
     for (int i = 0; i < 8; ++i) { advance_ms(500); tick(); }
@@ -802,13 +976,11 @@ static void t_deferred_persist(void)
 
 static void t_deferred_persist_partial(void)
 {
-    // The latch key lands, the code key fails: flash is latched (fail-safe)
-    // and the retry writes the code later.
+    // One key: the single write fails, nothing lands, and the retry writes it.
     start_heating(60.0f);
-    env->nvs_fail_set_nth = 2;
+    env->nvs_fail_set_nth = 1;
     sensors(40.0f, 107.0f);
     expect_trip(PB_FAULT_PTC_OVERTEMP, false);
-    CHECK(nvs_u("fault_latch") == 1);
     CHECK(nvs_u("fault_code") == -1);
     env->nvs_fail_set_nth = 0;
     advance_ms(2500);
@@ -830,14 +1002,14 @@ static void t_deferred_persist_throttle_and_lock(void)
     advance_ms(1000);
     tick();                                     // < 2 s since the retry: throttled
     CHECK(env->nvs_sets == sets);
-    CHECK(nvs_u("fault_latch") == -1);
+    CHECK(nvs_latch() == -1);
     advance_ms(1000);
     env->sem_contended = true;                  // a clear in another task holds the lock
     tick();
-    CHECK(nvs_u("fault_latch") == -1);
+    CHECK(nvs_latch() == -1);
     env->sem_contended = false;
     tick();
-    CHECK(nvs_u("fault_latch") == 1);
+    CHECK(nvs_latch() == 1);
 }
 
 static void race_clear_hook(void)
@@ -861,10 +1033,10 @@ static void t_deferred_persist_clear_race(void)
     pb_heater_emergency_off("race");
     env->ctx = CTX_OTHER;
     CHECK(!pb_heater_is_faulted());
-    CHECK(nvs_u("fault_latch") == 0);
+    CHECK(nvs_latch() == 0);
     advance_ms(3000);
     tick();
-    CHECK(nvs_u("fault_latch") == 0);
+    CHECK(nvs_latch() == 0);
     unsigned sets = env->nvs_sets;
     advance_ms(3000);
     tick();
@@ -882,7 +1054,7 @@ static void t_deferred_persist_then_clear(void)
     CHECK(clear_fault() == ESP_OK);             // clears the pending retry too
     advance_ms(5000);
     tick();
-    CHECK(nvs_u("fault_latch") == 0);
+    CHECK(nvs_latch() == 0);
 }
 
 static void t_pid_heats_and_obeys_safety(void)
@@ -979,9 +1151,9 @@ static void t_before_init(void)
     // Calls before pb_heater_init() (no persist mutex yet) still persist.
     env->ctx = CTX_BOOT;
     pb_heater_emergency_off("early");
-    CHECK(nvs_u("fault_latch") == 1);
+    CHECK(nvs_latch() == 1);
     CHECK(pb_heater_clear_fault() == ESP_OK);
-    CHECK(nvs_u("fault_latch") == 0);
+    CHECK(nvs_latch() == 0);
     env->nvs_fail_set = ESP_FAIL;
     pb_heater_emergency_off("early, NVS down");
     CHECK(pb_heater_clear_fault() == ESP_FAIL);
@@ -989,7 +1161,7 @@ static void t_before_init(void)
     advance_ms(5000);
     env->ctx = CTX_CONTROL;
     pb_heater_tick();                           // no mutex: the retry waits
-    CHECK(nvs_u("fault_latch") == 0);
+    CHECK(nvs_latch() == 0);
     env_check_quiescent();
     env->nvs_fail_set = 0;
     boot();
@@ -1018,7 +1190,7 @@ static void t_hazard_during_panic_persisted_phase1(void)
     start_heating(60.0f);
     pb_heater_request_panic_off("button");
     tick();
-    CHECK(nvs_u("fault_latch") == -1);         // panic-off alone stays RAM-only
+    CHECK(nvs_latch() == -1);         // panic-off alone stays RAM-only
     sensors(40.0f, 120.0f);                    // element over-temp while panic-latched
     expect_trip(PB_FAULT_PTC_OVERTEMP, true);
     // While it stays hot, the repeated trips do not write NVS again.
@@ -1044,7 +1216,7 @@ static void t_hazard_during_inhibit_persisted(void)
     env->ctx = CTX_CONTROL;
     pb_heater_inhibit("watchdog");
     env->ctx = CTX_OTHER;
-    CHECK(nvs_u("fault_latch") == -1);
+    CHECK(nvs_latch() == -1);
     sensors(90.0f, 60.0f);
     expect_trip(PB_FAULT_CHAMBER_OVERTEMP, true);
 }
@@ -1085,7 +1257,7 @@ static void t_hazard_during_panic_deferred(void)
     sensors(30.0f, 40.0f);
     advance_ms(3000);
     tick();
-    CHECK(nvs_u("fault_latch") == 1);
+    CHECK(nvs_latch() == 1);
     CHECK(nvs_u("fault_code") == PB_FAULT_PTC_OVERTEMP);
 }
 
@@ -1110,10 +1282,10 @@ static void t_retry_after_clear_and_panic(void)
     sensors(40.0f, 107.0f);
     tick();
     CHECK(pb_heater_is_faulted() && pb_heater_fault_code() == PB_FAULT_PANIC_OFF);
-    CHECK(nvs_u("fault_latch") == 0);
+    CHECK(nvs_latch() == 0);
     sensors(30.0f, 40.0f);
     for (int i = 0; i < 10; ++i) { advance_ms(1000); tick(); }
-    CHECK(nvs_u("fault_latch") == 0);
+    CHECK(nvs_latch() == 0);
 }
 
 static void t_hazard_replaces_emergency_once(void)
@@ -1186,36 +1358,16 @@ static void partial_clear_case(int nth)
     env->nvs_fail_set_nth = nth;
     CHECK(clear_fault() != ESP_OK);
     CHECK(pb_heater_is_faulted());
-    CHECKF(nvs_u("fault_latch") == 1,
+    CHECKF(nvs_latch() == 1,
            "failed clear left flash unlatched (fault_latch=%d) while RAM is latched",
-           nvs_u("fault_latch"));
+           nvs_latch());
 }
 
 static void t_partial_clear_first_set_fails(void)  { partial_clear_case(1); }
-static void t_partial_clear_second_set_fails(void)
-{
-    partial_clear_case(2);
-    // The code key is already cleared: the next boot restores a generic latch.
-    env->nvs_fail_set_nth = 0;
-    CHECK(nvs_u("fault_code") == PB_FAULT_NONE);
-}
-
-static void t_partial_clear_retry_restores_cause(void)
-{
-    partial_clear_case(2);
-    env->nvs_fail_set_nth = 0;
-    advance_ms(2500);
-    tick();                                    // the retry writes the cause again
-    CHECK(nvs_u("fault_latch") == 1);
-    CHECK(nvs_u("fault_code") == PB_FAULT_PTC_OVERTEMP);
-}
-
-static void t_partial_clear_phase2(void)
-{
-    boot();
-    CHECK(pb_heater_is_faulted());
-    CHECK(pb_heater_fault_code() == PB_FAULT_EMERGENCY);
-}
+// The fork's two-key clear tests (second set fails, retry restores the cause,
+// generic latch at the next boot) tested the order of two key writes. With one
+// key, a clear without the legacy key is one write; the multi-step clear of a
+// device with the legacy key is in t_legacy_clear_each_step_fails.
 
 // --- metrics counters (pb_heater_get_counters) ---------------------------------
 
@@ -1507,6 +1659,15 @@ int main(int argc, char **argv)
         RUN(t_emergency_off);
         RUN(t_deferred_persist);
         RUN(t_deferred_persist_partial);
+        RUN(t_legacy_latched_then_clear);
+        RUN(t_legacy_latch_without_code);
+        RUN(t_legacy_cleared_with_stale_code);
+        RUN(t_legacy_zero_key_cannot_hide_trip);
+        RUN(t_legacy_clear_erase_fails);
+        RUN(t_legacy_clear_each_step_fails);
+        RUN(t_one_key_trip);
+        RUN(t_remove_failed_is_written);
+        RUN(t_legacy_zero_panic_clear_fails);
         RUN(t_deferred_persist_throttle_and_lock);
         RUN(t_deferred_persist_clear_race);
         RUN(t_deferred_persist_then_clear);
@@ -1527,9 +1688,6 @@ int main(int argc, char **argv)
         RUN(t_hazard_replaces_restored_emergency);
         RUN(t_approach_limit_label);
         RUN(t_partial_clear_first_set_fails);
-        RUN(t_partial_clear_retry_restores_cause);
-        RUN(t_partial_clear_second_set_fails);
-        RUN_KEEP(t_partial_clear_phase2);
         RUN(t_counters_held_trip_phase1);
         RUN_KEEP(t_counters_restore_phase2);
         RUN(t_counters_new_cause_during_latch);

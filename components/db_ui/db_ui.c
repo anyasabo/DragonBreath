@@ -1,0 +1,58 @@
+#include "db_ui.h"
+
+#include <stdio.h>
+#include <string.h>
+
+#include "db_ui_headers.h"
+#include "esp_app_desc.h"
+
+// The page of web/dist, embedded by target_add_binary_data() in CMakeLists.txt.
+extern const uint8_t index_html_gz_start[] asm("_binary_index_html_gz_start");
+extern const uint8_t index_html_gz_end[] asm("_binary_index_html_gz_end");
+
+// The ETag of the old page (dc_portal.c spa_get): the first 8 bytes of the ELF SHA-256. A new
+// firmware gives a new ETag. "no-cache" lets the browser keep the page and ask each time, and
+// an unchanged firmware answers 304 with no body.
+static void page_etag(char etag[19])
+{
+    const esp_app_desc_t *desc = esp_app_get_description();
+    etag[0] = '"';
+    for (int i = 0; i < 8; i++) snprintf(etag + 1 + i * 2, 3, "%02x", desc->app_elf_sha256[i]);
+    etag[17] = '"';
+    etag[18] = '\0';
+}
+
+static void security_headers(httpd_req_t *req)
+{
+    httpd_resp_set_hdr(req, "Content-Security-Policy", DB_UI_CONTENT_SECURITY_POLICY);
+    httpd_resp_set_hdr(req, "X-Content-Type-Options", DB_UI_X_CONTENT_TYPE_OPTIONS);
+    httpd_resp_set_hdr(req, "Referrer-Policy", DB_UI_REFERRER_POLICY);
+    httpd_resp_set_hdr(req, "Permissions-Policy", DB_UI_PERMISSIONS_POLICY);
+}
+
+static esp_err_t next_get(httpd_req_t *req)
+{
+    char etag[19];
+    page_etag(etag);
+    httpd_resp_set_hdr(req, "ETag", etag);
+    httpd_resp_set_hdr(req, "Cache-Control", "no-cache");
+    char inm[24] = { 0 };
+    if (httpd_req_get_hdr_value_str(req, "If-None-Match", inm, sizeof inm) == ESP_OK
+            && strcmp(inm, etag) == 0) {
+        httpd_resp_set_status(req, "304 Not Modified");
+        return httpd_resp_send(req, NULL, 0);
+    }
+    security_headers(req);
+    httpd_resp_set_type(req, "text/html; charset=utf-8");
+    httpd_resp_set_hdr(req, "Content-Encoding", "gzip");
+    // These linker labels bound one target_add_binary_data blob.
+    // cppcheck-suppress [comparePointers, subtractPointers]
+    const size_t length = (size_t)(index_html_gz_end - index_html_gz_start);
+    return httpd_resp_send(req, (const char *)index_html_gz_start, (ssize_t)length);
+}
+
+esp_err_t db_ui_register(httpd_handle_t server)
+{
+    const httpd_uri_t next = { .uri = "/next", .method = HTTP_GET, .handler = next_get };
+    return httpd_register_uri_handler(server, &next);
+}

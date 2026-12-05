@@ -412,7 +412,7 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
 ### B7. Embed the UI at `/next`
 
 - **Change:**
-  - Add `components/db_ui`. Its CMake embeds the gzip file of `web/dist` with `target_add_binary_data()`, as `db_portal` embeds the favicon. It does not run npm (D3). `mise run build:ui` writes `web/dist`, with `gzip -9 -n`.
+  - Add `components/db_ui`. Its CMake embeds the gzip file of `web/dist` with `target_add_binary_data()`, as `db_portal` embeds the favicon. It does not run npm (D3). `mise run build:ui` writes `web/dist`, with a reproducible gzip file.
   - If `web/dist` is missing, CMake fails with the fix in the message: `mise run build:ui`. `mise run build` runs the UI build, then the firmware build.
   - Generate a C header from `dist/headers.json`.
   - Register `GET /next` in `register_product_routes()`, with the ETag and `Cache-Control` of the old page ([dc_portal.c:144-174][dc-spa-get]).
@@ -425,6 +425,12 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
   - One gzip of the script and the CSS together is smaller than separate files.
   - One ETag covers the UI. A changed firmware gives a new ETag, and an unchanged one gives a 304.
   - The CSP hashes the inline script and style, so the device serves no script file that an attacker can replace.
+  - Done: a Vite plugin (`web/scripts/gzip.ts`) writes `dist/index.html.gz` with zlib at level 9, in place of `gzip -9 -n`. zlib writes no file name and a zero time. Thus `npm run build` and `mise run build:ui` give the same file, and a firmware build never embeds an old gzip file.
+  - Done: CMake generates `db_ui_headers.h` from `dist/headers.json` with `string(JSON)`. It needs no Python.
+  - Done: `/next` uses `httpd_register_uri_handler()`, not `pb_httpd_register_route()`. Thus `read_auth` does not gate the page: the page has no data, and it must load to show the sign-in. The route count is 64 of 80 handlers.
+  - Done: the build runs `tests/check_ui_budget.sh` at each change of the gzip file. `tools/build-firmware.sh` runs `tools/check_app_size.py` after each profile: the release image is 69.7 % of `app0`.
+  - Done: `tests/check_ui_reproducible.sh` builds the UI two times. `mise run test:ui` runs it.
+  - Open: the `curl /next` check on a dev board. Anya does it, because agents do not flash.
 - **Acceptance:** `idf.py build` gives an image with the UI at `/next`. On a dev board, `curl /next` gives the file with the B5 headers.
 - **Test first:** `tests/check_ui_budget.sh` with a fixture file of 70 KiB. It must fail.
 - **Depends on:** B5, B6. **Size:** M.

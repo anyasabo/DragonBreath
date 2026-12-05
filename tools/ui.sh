@@ -1,8 +1,8 @@
 #!/bin/sh
 # Build and test the web UI (web/). `mise run build:ui` and `mise run test:ui` call this script,
 # in CI and locally. mise.toml pins Node.
-#   sh tools/ui.sh build   npm ci, then npm run build: web/dist/index.html
-#   sh tools/ui.sh test    npm ci, the Playwright browser, then npm run all
+#   sh tools/ui.sh build   npm ci, then npm run build: web/dist/ (index.html, index.html.gz, headers.json)
+#   sh tools/ui.sh test    npm ci, the Playwright browser, npm run all, then the reproducible build check
 # npm ci runs only if web/node_modules is older than web/package-lock.json, so a local run
 # does not install again each time. CI always starts with no node_modules.
 # The Playwright browser: in the devspace, PLAYWRIGHT_BROWSERS_PATH is in $DEVSPACE_DEPS, so a
@@ -33,6 +33,7 @@ case "${1:-}" in
             npx playwright install --only-shell chromium
         fi
         npm run all
+        sh "$root/tests/check_ui_reproducible.sh"
         ;;
     *)
         echo "usage: sh tools/ui.sh build|test" >&2

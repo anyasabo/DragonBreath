@@ -3,6 +3,7 @@
 #include "db_portal_config.h"
 
 #include "db_klipper_mqtt.h"
+#include "db_ui.h"
 #include "dc_bambu.h"
 #include "dc_prusa.h"
 #include "dc_moonraker.h"
@@ -976,6 +977,9 @@ static esp_err_t register_product_routes(httpd_handle_t server, void *ctx)
     if (err != ESP_OK) return err;
     const httpd_uri_t diag = { .uri = "/diag", .method = HTTP_GET, .handler = diag_page };
     err = pb_httpd_register_route(server, &diag);
+    if (err != ESP_OK) return err;
+    // The new web UI (docs/ui-roadmap.md B7), next to the old page until phase R.
+    err = db_ui_register(server);
     if (err != ESP_OK) return err;
     const httpd_uri_t favicon = { .uri = "/favicon.ico", .method = HTTP_GET, .handler = favicon_get };
     return pb_httpd_register_route(server, &favicon);

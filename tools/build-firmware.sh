@@ -15,7 +15,8 @@
 # ESP-IDF: idf.py from PATH (the CI container, or a sourced export.sh). Else the devspace
 # install $DEVSPACE_DEPS/esp-idf/VERSION/env.sh, with VERSION from .idf-version.
 # The checks of a profile run after its build: the compile-out checks of the dev-board
-# profiles and the first-heat check of dev and release. tools/check-firmware.sh has the ELF checks.
+# profiles, the first-heat check of dev and release, and the app size check of each profile.
+# tools/check-firmware.sh has the ELF checks.
 # The caller takes the devspace lock: flock /workspaces/prusa/.heavy.lock nice -n 10 mise run build:firmware
 set -eu
 
@@ -95,6 +96,10 @@ build_one() {
         hil-devboard|hil-devboard-uart) sh tests/check_hil_compileout.sh "$bdir" ;;
         debug-devboard-native) sh tests/check_devboard_compileout.sh "$bdir" ;;
     esac
+    # A build that wrote an image keeps a margin of 10 % in the app partition (roadmap B7).
+    if [ -f "$bdir/dragonbreath.bin" ] && [ -f "$bdir/partition_table/partition-table.bin" ]; then
+        python3 tools/check_app_size.py "$bdir"
+    fi
 }
 
 for p in "$@"; do

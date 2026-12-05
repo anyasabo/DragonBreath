@@ -4,6 +4,7 @@ import type { Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
 import { viteSingleFile } from 'vite-plugin-singlefile';
 import { securityHeadersPlugin } from './scripts/csp.ts';
+import { gzipPagePlugin } from './scripts/gzip.ts';
 
 // The dev server starts src/mocks/dev.ts (the MSW worker, then the app) in place of
 // src/main.ts. A build never sees the mocks.
@@ -21,7 +22,8 @@ export default defineConfig(({ command }) => ({
 		svelte(),
 		...(command === 'serve' ? [msw(), devMocks()] : []),
 		viteSingleFile(),
-		securityHeadersPlugin()
+		securityHeadersPlugin(),
+		gzipPagePlugin()
 	],
 	build: {
 		// The output is deterministic: no file name hashes in a single file, no source map.

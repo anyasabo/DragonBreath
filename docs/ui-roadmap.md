@@ -357,6 +357,12 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
   - `npm run dev` starts Vite on `127.0.0.1`. `?fixture=NAME` selects the fixture.
   - Playwright uses the same handlers through `@msw/playwright`. A request to a different host fails the test.
   - A test checks that the built file does not have the text `msw`.
+  - Done: the fixture names are the state documents of `api/fixtures/state/`, `stream_stopped` and `offline`. `stream_stopped` sends one `state` event, then the next connection stays open with no event. `offline` answers 500 `internal` to each request.
+  - Done: `@msw/playwright` uses `page.route()`. A routed response goes to the page only with a complete body. Thus Playwright uses the stream mode `batch`: each connection gets a `state` and a `telemetry` event, then `retry: 2000`, and the `EventSource` connects again. The dev server uses `live`: one open stream with a `telemetry` event each 2 s.
+  - Done: the handlers write the event stream with a `ReadableStream`. The `sse()` handler of MSW needs a global `EventSource`, which Node does not have.
+  - Done: for `vite dev` only, a Vite plugin starts `src/mocks/dev.ts` in place of `src/main.ts`. Thus a build never sees the mocks, and an e2e test checks that `dist/index.html` has no text `msw`.
+  - Done: the page shows the action of one `GET /api/v3/state`, with its catalog text. S2 replaces it with the event stream.
+  - Done: `capture-fixtures.mjs` reads `info`, `state`, `settings` and `zones`, not `logs`: the log text can name a network. It writes to `captures/` (ignored by git). `scripts/redact.mjs` has the placeholders and a unit test.
 - **Acceptance:** The Chrome DevTools MCP of the project opens each fixture from `npm run dev`.
 - **Test first:** A Playwright test that loads `?fixture=fault` and expects "Fault".
 - **Depends on:** B2, C2. **Size:** M.

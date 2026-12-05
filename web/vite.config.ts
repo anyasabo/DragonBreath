@@ -1,10 +1,22 @@
 import { svelte } from '@sveltejs/vite-plugin-svelte';
+import { msw } from 'msw/vite';
+import type { Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
 import { viteSingleFile } from 'vite-plugin-singlefile';
 
+// The dev server starts src/mocks/dev.ts (the MSW worker, then the app) in place of
+// src/main.ts. A build never sees the mocks.
+function devMocks(): Plugin {
+	return {
+		name: 'dragonbreath-dev-mocks',
+		apply: 'serve',
+		transformIndexHtml: (html) => html.replace('/src/main.ts', '/src/mocks/dev.ts')
+	};
+}
+
 // One HTML file with the script and the style inline (D2). The firmware serves it gzipped.
-export default defineConfig({
-	plugins: [svelte(), viteSingleFile()],
+export default defineConfig(({ command }) => ({
+	plugins: [svelte(), ...(command === 'serve' ? [msw(), devMocks()] : []), viteSingleFile()],
 	build: {
 		// The output is deterministic: no file name hashes in a single file, no source map.
 		sourcemap: false,
@@ -15,4 +27,4 @@ export default defineConfig({
 	test: {
 		include: ['src/**/*.test.ts', 'scripts/**/*.test.ts']
 	}
-});
+}));

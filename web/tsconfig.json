@@ -12,7 +12,8 @@
 		"noEmit": true,
 		"allowJs": true,
 		"checkJs": true,
-		"skipLibCheck": true
+		"skipLibCheck": true,
+		"resolveJsonModule": true
 	},
 	"include": ["src/**/*", "e2e/**/*", "scripts/**/*", "*.config.ts", "*.config.js"]
 }

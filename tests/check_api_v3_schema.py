@@ -32,20 +32,21 @@ SCHEMAS = KINDS["valid"]
 INVALID = KINDS["invalid"]
 
 
-def open_objects(node, where):
+def open_objects(node, where, condition=False):
     """Yield the paths of object schemas that do not set additionalProperties: false or
-    unevaluatedProperties: false. if, then and else are conditions: they add rules to
-    the object around them, which has the shape."""
+    unevaluatedProperties: false. `if` is a predicate, so the check skips it. `then` and
+    `else` add rules to the object around them, which has the shape. Thus they are not
+    objects, but the check examines the schemas inside them."""
     if isinstance(node, dict):
-        is_object = node.get("type") == "object" or "properties" in node
+        is_object = not condition and (node.get("type") == "object" or "properties" in node)
         closed = (node.get("additionalProperties") is False
                   or node.get("unevaluatedProperties") is False)
         if is_object and not closed:
             yield where
         for k, v in node.items():
-            if k in ("if", "then", "else"):
+            if k == "if":  # a predicate: it matches documents, it does not give a shape
                 continue
-            yield from open_objects(v, f"{where}.{k}")
+            yield from open_objects(v, f"{where}.{k}", k in ("then", "else"))
     elif isinstance(node, list):
         for i, v in enumerate(node):
             yield from open_objects(v, f"{where}[{i}]")

@@ -308,7 +308,10 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
   - Done: `tests/check_workflows.py` (`check:workflows`) also fails on an action that is not pinned by SHA. A CI-only script (a tool install, the job summary, the release) is in `tools/ci/`.
   - Done: the container jobs install only the mise tools that they use (`install_args`), and set `MISE_TASK_RUN_AUTO_INSTALL=false`.
   - Done: `mise.toml` also pins Python, for the pipx tools and the Python tests.
-  - Done: esptool 5.7.0 has only a source package, and the pipx backend of mise installs only wheels. Thus `tools/ci/release-package.sh` has its version.
+  - Done: esptool 5.7.0 has only a source package, and the pipx backend of mise installs only wheels. Thus `tools/ci/esptool-requirements.txt` locks esptool and its dependencies with hashes, and `tools/ci/release-package.sh` installs them with `uv pip install --require-hashes`.
+  - Done: each job sets up mise with `.github/actions/setup-mise`. It reads the mise version from `min_version` of `mise.toml`. With `install_args`, `jdx/mise-action` adds `--locked`, so a tool version that `mise.lock` does not have fails CI. `mise.toml` does not set `locked = true`, because that setting also applies to the global tools of a developer.
+  - Decision: `min_version` is 2026.12.2, the version of the devspace image (apt), not 2026.12.3. Thus CI and the devspace use the same mise. When the image gets a new mise, change `min_version`.
+  - Done: `check:workflows` also rejects a command substitution, a redirection and `..` in a script path. It rejects a step `shell:` other than `bash` or `sh`, and a reusable workflow with no SHA pin. It also checks the local actions in `.github/actions/`.
 - **Acceptance:** `mise run check` and `mise run test` pass locally and in CI. No CI step has a test or build command that is not a task.
 - **Test first:** A check script reads the `run:` lines of the workflows. It fails on a line that is not `mise run` or a task script. It fails before the change.
 - **Depends on:** nothing. **Size:** M.

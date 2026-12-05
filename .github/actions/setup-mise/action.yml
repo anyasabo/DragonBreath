@@ -1,0 +1,22 @@
+name: Set up mise
+description: >-
+  jdx/mise-action with the mise version of mise.toml (min_version). The action checks the
+  signed checksums of the mise download. With install_args, it adds --locked to mise install.
+inputs:
+  install:
+    description: If false, do not run mise install.
+    default: 'true'
+  install_args:
+    description: The tools to install, for example "node uv".
+    default: ''
+runs:
+  using: composite
+  steps:
+    - id: version
+      shell: sh
+      run: sh tools/ci/mise-version.sh
+    - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+      with:
+        version: ${{ steps.version.outputs.version }}
+        install: ${{ inputs.install }}
+        install_args: ${{ inputs.install_args }}

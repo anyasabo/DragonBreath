@@ -21,8 +21,13 @@ or `python3` is optional. The command lines are the `run:` text of each step, an
 `command:` text of each step that uses espressif/esp-idf-ci-action (it runs in the
 ESP-IDF container, which has no mise). Blank lines and comments do not count.
 
-Each `uses:` must name a commit SHA (40 hex digits), not a tag or a branch. A local
-action (`./PATH`) and a Docker image with a digest are also allowed.
+A command line has no command substitution (`$(...)`, backticks) and no redirection
+(`<`, `>`). A script path has no `..`. A step `shell:` is `bash` or `sh`.
+
+Each `uses:` of a step or a job (a reusable workflow) must name a commit SHA (40 hex
+digits), not a tag or a branch. A local action (`./PATH`) and a Docker image with a digest
+are also allowed. The steps of each local composite action (.github/actions/*/action.yml)
+follow the same rules.
 """
 
 import argparse
@@ -38,6 +43,9 @@ ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 INTERPRETERS = {"sh", "bash", "python3"}
 SHA_PIN = re.compile(r"^[^@\s]+@[0-9a-f]{40}$")
 DOCKER_DIGEST = re.compile(r"^docker://[^@\s]+@sha256:[0-9a-f]{64}$")
+# ${{ ... }} is a GitHub expression, not a shell substitution.
+SUBSTITUTION_OR_REDIRECTION = re.compile(r"\$\(|`|[<>]")
+SHELLS = {None, "bash", "sh"}
 
 
 def load_tasks(mise_toml: pathlib.Path) -> tuple[set[str], set[str]]:
@@ -77,6 +85,8 @@ def command_lines(text: str) -> list[str]:
 
 def check_command(line: str, tasks: set[str], scripts: set[str]) -> str | None:
     """Return None if the command is allowed, else the reason."""
+    if SUBSTITUTION_OR_REDIRECTION.search(line):
+        return "no command substitution or redirection: put it in a task script"
     try:
         words = shlex.split(line, comments=True)
     except ValueError as e:
@@ -102,6 +112,8 @@ def check_command(line: str, tasks: set[str], scripts: set[str]) -> str | None:
     if not words:
         return "no script"
     script = words[0].removeprefix("./")
+    if ".." in pathlib.PurePosixPath(script).parts:
+        return "no '..' in the script path"
     if script in scripts:
         return None
     if script.startswith("tools/ci/"):
@@ -115,28 +127,48 @@ def check_uses(uses: str) -> str | None:
     return "pin the action by its commit SHA"
 
 
+def check_steps(where_prefix: str, steps: list, tasks: set[str], scripts: set[str]) -> list[str]:
+    errors: list[str] = []
+    for i, step in enumerate(steps):
+        where = f"{where_prefix}, step {step.get('name') or i + 1}"
+        uses = step.get("uses")
+        texts = []
+        if uses:
+            reason = check_uses(uses)
+            if reason:
+                errors.append(f"{where}: {uses}: {reason}")
+            if uses.startswith("espressif/esp-idf-ci-action@"):
+                texts.append(str((step.get("with") or {}).get("command", "")))
+        if step.get("shell") not in SHELLS:
+            errors.append(f"{where}: shell {step.get('shell')!r}: use bash or sh")
+        if "run" in step:
+            texts.append(str(step["run"]))
+        for text in texts:
+            for line in command_lines(text):
+                reason = check_command(line, tasks, scripts)
+                if reason:
+                    errors.append(f"{where}: {line!r}: {reason}")
+    return errors
+
+
 def check_workflow(path: pathlib.Path, tasks: set[str], scripts: set[str]) -> list[str]:
     doc = yaml.safe_load(path.read_text())
     errors: list[str] = []
     for job_name, job in (doc.get("jobs") or {}).items():
-        for i, step in enumerate(job.get("steps") or []):
-            where = f"{path.name}: job {job_name}, step {step.get('name') or i + 1}"
-            uses = step.get("uses")
-            texts = []
-            if uses:
-                reason = check_uses(uses)
-                if reason:
-                    errors.append(f"{where}: {uses}: {reason}")
-                if uses.startswith("espressif/esp-idf-ci-action@"):
-                    texts.append(str((step.get("with") or {}).get("command", "")))
-            if "run" in step:
-                texts.append(str(step["run"]))
-            for text in texts:
-                for line in command_lines(text):
-                    reason = check_command(line, tasks, scripts)
-                    if reason:
-                        errors.append(f"{where}: {line!r}: {reason}")
+        where = f"{path.name}: job {job_name}"
+        uses = job.get("uses")
+        if uses:
+            reason = check_uses(uses)
+            if reason:
+                errors.append(f"{where}: {uses}: {reason}")
+        errors += check_steps(where, job.get("steps") or [], tasks, scripts)
     return errors
+
+
+def check_action(path: pathlib.Path, tasks: set[str], scripts: set[str]) -> list[str]:
+    doc = yaml.safe_load(path.read_text())
+    steps = (doc.get("runs") or {}).get("steps") or []
+    return check_steps(f"{path.parent.name}/{path.name}", steps, tasks, scripts)
 
 
 def main(argv: list[str]) -> int:
@@ -149,9 +181,13 @@ def main(argv: list[str]) -> int:
     errors: list[str] = []
     for wf in workflows:
         errors += check_workflow(wf, tasks, scripts)
+    actions = sorted((args.root / ".github" / "actions").glob("*/action.y*ml"))
+    for action in actions:
+        errors += check_action(action, tasks, scripts)
     for e in errors:
         print(e)
-    print(f"workflows: {len(workflows)} files, {len(tasks)} tasks, {len(errors)} errors")
+    print(f"workflows: {len(workflows)} files, {len(actions)} local actions, {len(tasks)} tasks, "
+          f"{len(errors)} errors")
     return 1 if errors or not workflows else 0
 
 

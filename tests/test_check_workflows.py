@@ -96,6 +96,45 @@ class WorkflowCheckTest(unittest.TestCase):
         self.assert_fails("- uses: actions/checkout@v7\n", "pin the action")
         self.assert_ok(f"- uses: actions/checkout@{SHA} # v7.0.1\n")
 
+    def test_command_substitution_and_redirection(self):
+        self.assert_fails("- run: mise run test:host $(curl x)\n", "substitution or redirection")
+        self.assert_fails("- run: mise run test:host `curl x`\n", "substitution or redirection")
+        self.assert_fails("- run: mise run test:host > out.txt\n", "substitution or redirection")
+        self.assert_fails("- run: sh tools/ci/x.sh < in.txt\n", "substitution or redirection")
+
+    def test_parent_directory_in_the_script_path(self):
+        self.assert_fails("- run: sh tools/ci/../../evil.sh\n", "'..'")
+
+    def test_step_shell(self):
+        self.assert_fails("- run: mise run test:host\n  shell: python\n", "shell")
+
+    def test_reusable_workflow_pin(self):
+        r = run_check("jobs:\n  j:\n    uses: org/repo/.github/workflows/x.yml@main\n")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("pin the action", r.stdout)
+
+    def test_local_action(self):
+        """A local composite action: its steps follow the same rules."""
+        uv = shutil.which("uv")
+        if uv is None:
+            raise unittest.SkipTest("uv is not installed")
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            (root / "mise.toml").write_text(MISE)
+            wf = root / ".github" / "workflows"
+            wf.mkdir(parents=True)
+            (wf / "ci.yml").write_text(job("- uses: ./.github/actions/a\n"))
+            action = root / ".github" / "actions" / "a"
+            action.mkdir(parents=True)
+            (action / "action.yml").write_text(
+                "runs:\n  using: composite\n  steps:\n    - run: curl x\n      shell: bash\n"
+                "    - uses: actions/checkout@v7\n")
+            r = subprocess.run([uv, "run", "--quiet", "--script", str(CHECK), "--root", str(root)],
+                               capture_output=True, text=True)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("'curl x'", r.stdout)
+        self.assertIn("pin the action", r.stdout)
+
     def test_repo_workflows(self):
         """The workflows of this repo pass."""
         uv = shutil.which("uv")

@@ -4,6 +4,12 @@
 # that is not a task, a task script or a script in tools/ci/.
 # mise.lock has the URL and the SHA-256 of each tool. The npm and pipx tools also lock their
 # dependencies (.mise/locks/). After a version change here, run `mise lock` and commit both.
+# In CI, jdx/mise-action adds --locked to `mise install`: a version that mise.lock does not have
+# fails the job. mise.toml does not set `locked = true`, because the setting also applies to the
+# global tools of a developer, which are not in this lock.
+# CI uses this version of mise (.github/actions/setup-mise). It is also the minimum for a local run.
+# 2026.12.3 is the newest release. The devspace image installs mise 2026.12.2 from the apt
+# repository of mise. Thus this pin follows the image, so that CI and the devspace are the same.
 min_version = "2026.12.2"
 
 [settings]

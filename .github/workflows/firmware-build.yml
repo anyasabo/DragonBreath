@@ -32,6 +32,7 @@ on:
       - 'tools/sbom/**'
       - 'tools/ci/**'
       - '.github/workflows/firmware-build.yml'
+      - '.github/actions/**'
   pull_request:
     paths:
       - 'api/**'
@@ -60,6 +61,8 @@ on:
       - 'tools/cppcheck-defs.h'
       - 'tools/sbom/**'
       - 'tools/ci/**'
+      - '.github/workflows/firmware-build.yml'
+      - '.github/actions/**'
   workflow_dispatch:
   # Weekly: new CVEs appear with no change to the code (the SBOM scans).
   schedule:
@@ -124,7 +127,7 @@ jobs:
         if: startsWith(matrix.cc, 'clang')
         run: sh tools/ci/install-llvm.sh ${{ matrix.cc }}
 
-      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+      - uses: ./.github/actions/setup-mise
         with:
           install_args: uv
 
@@ -147,7 +150,7 @@ jobs:
         with:
           fetch-depth: 0
 
-      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+      - uses: ./.github/actions/setup-mise
 
       - name: Check the OpenAPI document
         env:
@@ -169,7 +172,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+      - uses: ./.github/actions/setup-mise
         with:
           install_args: node
 
@@ -201,7 +204,7 @@ jobs:
       - name: Install tools
         run: sh tools/ci/apt-install.sh ca-certificates curl git gcc-16 libc6-dev python3-yaml
 
-      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+      - uses: ./.github/actions/setup-mise
         with:
           install_args: uv python pipx:gcovr
 
@@ -227,7 +230,7 @@ jobs:
       - name: Install cppcheck
         run: sh tools/ci/apt-install.sh ca-certificates curl cppcheck
 
-      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+      - uses: ./.github/actions/setup-mise
         with:
           install: false
 
@@ -264,7 +267,7 @@ jobs:
           restore-keys: |
             ccache-${{ env.IDF_VERSION }}-
 
-      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+      - uses: ./.github/actions/setup-mise
         with:
           install_args: node
 
@@ -414,7 +417,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+      - uses: ./.github/actions/setup-mise
         with:
           install_args: node
 

@@ -22,7 +22,7 @@ export function banners(doc: State): Banner[] {
 	return out;
 }
 
-/** The first-heat result that needs action: the result of this boot, else the stored one. */
+/** The first-heat result that needs action: a result of this boot that needs action, else the stored result. */
 export function firstHeatAction(fh: Schemas['FirstHeat']): 'wrong_roles' | 'no_rise' | null {
 	for (const r of [fh.state, fh.stored]) {
 		if (r === 'wrong_roles' || r === 'no_rise') return r;

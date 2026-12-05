@@ -19,6 +19,8 @@
 		build,
 		doneKey,
 		extra,
+		replaceText,
+		describedby,
 		show = true
 	}: {
 		label: string;
@@ -30,6 +32,10 @@
 		doneKey: PlainKey;
 		/** More text for the dialog. */
 		extra?: Snippet;
+		/** The first line of the dialog, in place of "This ends MODE." */
+		replaceText?: string | undefined;
+		/** The id of the text that tells why the button is disabled. */
+		describedby?: string | undefined;
 		/**
 		 * false: no button, only the outcome. A panel hides its button after a start (AUTO
 		 * armed), and the outcome of the start stays.
@@ -57,6 +63,7 @@
 			type="button"
 			class="primary"
 			disabled={disabled || runner.busy}
+			aria-describedby={describedby}
 			onclick={() => void start()}
 		>
 			{label}
@@ -67,9 +74,10 @@
 
 <ConfirmDialog bind:ask title={t('confirm.title', { action: label })} confirm={label}>
 	<p>
-		{doc.mode === mode
-			? t('confirm.restart', { mode: t(MODE_KEYS[doc.mode]) })
-			: t('confirm.replace', { mode: t(MODE_KEYS[doc.mode]) })}
+		{replaceText ??
+			(doc.mode === mode
+				? t('confirm.restart', { mode: t(MODE_KEYS[doc.mode]) })
+				: t('confirm.replace', { mode: t(MODE_KEYS[doc.mode]) }))}
 	</p>
 	{@render extra?.()}
 </ConfirmDialog>

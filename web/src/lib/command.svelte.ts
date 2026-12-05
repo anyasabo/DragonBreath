@@ -19,7 +19,8 @@ export type Outcome =
 	| { kind: 'sending' }
 	/** `boot_id` and `revision`: the state after the command. A later state hides the result. */
 	| { kind: 'done'; text: string; boot_id: string; revision: number }
-	| { kind: 'error'; text: string }
+	/** `boot_id` and `revision`: the state when the error came. A later state hides the error. */
+	| { kind: 'error'; text: string; boot_id: string | null; revision: number | null }
 	/** The device needs the control token. `error` is the text of a failed sign-in. */
 	| { kind: 'sign_in'; error: string | null; busy: boolean };
 
@@ -49,6 +50,8 @@ export class CommandRunner {
 	#live: LiveState;
 	#doneKey: (command: Command) => PlainKey;
 	#pending: CommandRequest | null = null;
+	/** The number of the last send. The outcome of an older send is ignored (D32). */
+	#seq = 0;
 
 	/** `doneKey` gives the text of the result, for example "Turned off." */
 	constructor(live: LiveState, doneKey: (command: Command) => PlainKey) {
@@ -100,8 +103,14 @@ export class CommandRunner {
 	}
 
 	async #send(body: CommandRequest): Promise<void> {
+		const seq = ++this.#seq;
 		this.outcome = { kind: 'sending' };
 		const r = await send('post', '/api/v3/command', body);
+		// "Turn off" can send again while a send waits: only the newest send shows its outcome.
+		if (seq !== this.#seq) {
+			if (r.ok) this.#live.apply(r.data.state);
+			return;
+		}
 		if (r.ok) {
 			this.#pending = null;
 			const state = r.data.state;
@@ -123,6 +132,12 @@ export class CommandRunner {
 		this.#pending = null;
 		const state = r.error?.state;
 		if (state !== undefined) this.#live.apply(state);
-		this.outcome = { kind: 'error', text: errorText(r.status, code) };
+		const doc = this.#live.snapshot.doc;
+		this.outcome = {
+			kind: 'error',
+			text: errorText(r.status, code),
+			boot_id: doc?.boot_id ?? null,
+			revision: doc?.revision ?? null
+		};
 	}
 }

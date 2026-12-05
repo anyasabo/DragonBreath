@@ -77,11 +77,35 @@ export function summary(list: readonly Sample[]): Summary | null {
 	return { since: first.t, min: Math.min(...values), max: Math.max(...values), trend };
 }
 
-/** The time axis: at least 2 min wide, so that the first samples do not fill the width. */
-export function timeDomain(list: readonly Sample[]): { from: number; to: number } {
-	const last = list.at(-1)?.t ?? 0;
-	const first = list[0]?.t ?? last;
-	return { from: Math.min(first, last - 2 * 60 * 1000), to: last };
+/**
+ * The time axis: it ends now, so that old data looks old. It is at least 2 min wide, so that
+ * the first samples do not fill the width.
+ */
+export function timeDomain(list: readonly Sample[], now: number): { from: number; to: number } {
+	const to = Math.max(now, list.at(-1)?.t ?? now);
+	const first = list[0]?.t ?? to;
+	return { from: Math.min(first, to - 2 * 60 * 1000), to };
+}
+
+/** A gap longer than this breaks the chamber line: the page has no data for it. */
+export const GAP_MS = 10_000;
+
+/** The parts of the chamber line. A sample with no reading or a gap breaks the line. */
+export function chamberSegments(list: readonly Sample[]): { t: number; chamber: number }[][] {
+	const out: { t: number; chamber: number }[][] = [];
+	let cur: { t: number; chamber: number }[] = [];
+	let prevT: number | null = null;
+	for (const s of list) {
+		const gap = prevT !== null && s.t - prevT > GAP_MS;
+		prevT = s.t;
+		if (s.chamber === null || gap) {
+			if (cur.length > 0) out.push(cur);
+			cur = [];
+		}
+		if (s.chamber !== null) cur.push({ t: s.t, chamber: s.chamber });
+	}
+	if (cur.length > 0) out.push(cur);
+	return out;
 }
 
 const TICK_STEPS_MIN = [1, 2, 5, 10, 15, 30];

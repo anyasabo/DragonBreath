@@ -8,8 +8,9 @@ test('AUTO armed: the dialog tells that AUTO starts again', async ({ page, netwo
 	await page.getByRole('radio', { name: 'Manual', exact: true }).check();
 	await page.getByRole('button', { name: 'Start Manual heat' }).click();
 	const dialog = page.getByRole('dialog', { name: 'Start Manual heat?' });
-	await expect(dialog).toContainText('This ends AUTO.');
-	await expect(dialog).toContainText('AUTO starts again when the Manual run ends.');
+	await expect(dialog).toContainText(
+		'AUTO waits until the Manual run ends. Then AUTO starts again.'
+	);
 	await page.keyboard.press('Escape');
 	expect(bodies).toEqual([]);
 });

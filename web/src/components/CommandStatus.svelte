@@ -5,11 +5,13 @@
 	import SignInForm from './SignInForm.svelte';
 
 	// The progress, the result or the error of one control, next to the control (S4).
-	// A result goes away when a later state comes: then it is no longer true.
+	// A result or an error goes away after a later state: then it is no longer true (D32).
 	let { runner, doc }: { runner: CommandRunner; doc: Schemas['State'] } = $props();
 	const o = $derived(runner.outcome);
-	const resultOld = $derived(
-		o.kind === 'done' && (o.boot_id !== doc.boot_id || o.revision < doc.revision)
+	const old = $derived(
+		(o.kind === 'done' || o.kind === 'error') &&
+			o.revision !== null &&
+			(o.boot_id !== doc.boot_id || o.revision < doc.revision)
 	);
 
 	// The sign-in form takes the focus. When it closes, the focus goes back to the control that
@@ -36,11 +38,11 @@
 	<p role="status" tabindex="-1" bind:this={status}>
 		{#if o.kind === 'sending'}
 			{t('command.sending')}
-		{:else if o.kind === 'done' && !resultOld}
+		{:else if o.kind === 'done' && !old}
 			{o.text}
 		{/if}
 	</p>
-	{#if o.kind === 'error'}
+	{#if o.kind === 'error' && !old}
 		<p role="alert" class="error">{o.text}</p>
 	{:else if o.kind === 'sign_in'}
 		<SignInForm

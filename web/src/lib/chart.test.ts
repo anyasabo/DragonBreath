@@ -6,6 +6,7 @@ import {
 	HISTORY_MS,
 	summary,
 	timeDomain,
+	chamberSegments,
 	timeTicks,
 	type Sample
 } from './chart';
@@ -75,6 +76,21 @@ describe('the time axis', () => {
 	});
 
 	test('the time axis is at least 2 min wide', () => {
-		expect(timeDomain([s(0, 20)])).toEqual({ from: T0 - 120_000, to: T0 });
+		expect(timeDomain([s(0, 20)], T0)).toEqual({ from: T0 - 120_000, to: T0 });
+	});
+});
+
+describe('the chamber line', () => {
+	test('a gap of more than 10 s breaks the line', () => {
+		const list = [s(0, 30), s(1, 31), s(20, 40), s(21, null), s(22, 41)];
+		expect(chamberSegments(list).map((seg) => seg.map((p) => p.chamber))).toEqual([
+			[30, 31],
+			[40],
+			[41]
+		]);
+	});
+
+	test('the time axis ends now, so that old data looks old', () => {
+		expect(timeDomain([s(0, 20)], T0 + 600_000).to).toBe(T0 + 600_000);
 	});
 });

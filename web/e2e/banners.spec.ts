@@ -38,7 +38,7 @@ test('a restart in the last 30 min tells the time, the cause and the boot result
 	const banner = page.getByRole('region', { name: 'The heater restarted' });
 	await expect(banner).toContainText(/The heater restarted at .+ after a low supply voltage\./);
 	await expect(banner).toContainText(
-		'AUTO is not armed, because the restart was not clean. To use AUTO, select Arm AUTO.'
+		'At the start, AUTO was not armed, because the restart was not clean.'
 	);
 	await expectAccessible(page);
 	await banner.getByRole('button', { name: 'Hide' }).click();

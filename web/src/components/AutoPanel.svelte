@@ -91,6 +91,7 @@
 		mode="auto"
 		{doc}
 		disabled={stale || helper}
+		describedby={helper ? `${id}-helper` : undefined}
 		{build}
 		doneKey="result.auto"
 		show={!armed}

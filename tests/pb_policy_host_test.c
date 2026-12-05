@@ -1918,6 +1918,39 @@ static void test_manual_override_of_auto_reverts_on_run_end(void)
     CHECK(!snap.auto_engaged);
 }
 
+// v3 `run.next_mode` reads params.auto_armed of the snapshot: in a Manual run it must
+// be true exactly when the run goes back to AUTO at its end (resume_mode == AUTO).
+static void test_auto_armed_tells_the_resume_of_a_run(void)
+{
+    reset_fixture();
+    CHECK(pb_policy_set_auto(60.0f, 100.0f, false, DB_SOURCE_WEB, 1) == PB_POLICY_OK);
+    CHECK(pb_policy_set_power_on_timed(
+        45.0f, 1, DB_SOURCE_WEB, snapshot().state_revision) == PB_POLICY_OK);
+    CHECK(snapshot().mode == PB_MODE_POWER_ON);
+    CHECK(snapshot().params.auto_armed);             // Manual over AUTO: AUTO comes back
+    // Manual again keeps the resume.
+    CHECK(pb_policy_set_power_on_timed(
+        50.0f, 2, DB_SOURCE_WEB, snapshot().state_revision) == PB_POLICY_OK);
+    CHECK(snapshot().params.auto_armed);
+    // Dry cancels the resume.
+    CHECK(pb_policy_start_drying(
+        50.0f, 2, DB_SOURCE_WEB, snapshot().state_revision) == PB_POLICY_OK);
+    CHECK(snapshot().mode == PB_MODE_DRYING);
+    CHECK(!snapshot().params.auto_armed);
+    // Manual from Dry (no AUTO before): no resume.
+    CHECK(pb_policy_set_power_on_timed(
+        45.0f, 1, DB_SOURCE_WEB, snapshot().state_revision) == PB_POLICY_OK);
+    CHECK(!snapshot().params.auto_armed);
+
+    // A button run from AUTO also comes back to AUTO.
+    reset_fixture();
+    pb_policy_load_params();
+    pb_policy_on_button(PB_BUTTON_AUTO, PB_BUTTON_SHORT);
+    pb_policy_on_button(PB_BUTTON_ON, PB_BUTTON_SHORT);
+    CHECK(snapshot().mode == PB_MODE_POWER_ON);
+    CHECK(snapshot().params.auto_armed);
+}
+
 // #72: an explicit OFF (off command OR the Power button) after a manual override
 // stays OFF — only a run ending "as a run" reverts.
 static void test_manual_override_explicit_off_stays_off(void)
@@ -2571,6 +2604,7 @@ int main(void)
     test_purge_decide_session_and_hysteresis();
     test_manual_override_of_auto_reverts_on_run_end();
     test_manual_override_explicit_off_stays_off();
+    test_auto_armed_tells_the_resume_of_a_run();
     test_manual_from_off_ends_off();
     test_manual_override_safety_off_no_revert();
     test_timed_remote_power_on_uses_deadline_not_lease();

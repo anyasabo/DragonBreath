@@ -7,10 +7,10 @@ test('a preset fills in the values and sends no request', async ({ page, network
 	const bodies = commandBodies(page);
 	await page.getByRole('radio', { name: 'Dry', exact: true }).check();
 	const presets = page.getByRole('group', { name: 'Fill in the values for a filament' });
-	await presets.getByRole('button', { name: /^PETG\s*65°C, 4 hours$/ }).click();
+	await presets.getByRole('button', { name: 'PETG 65°C, 4 hours', exact: true }).click();
 	await expect(page.getByLabel('Target', { exact: true })).toHaveValue('65');
 	await expect(page.getByLabel('Hours', { exact: true })).toHaveValue('4');
-	await presets.getByRole('button', { name: /^Nylon\s*55°C, 8 hours$/ }).click();
+	await presets.getByRole('button', { name: 'Nylon 55°C, 8 hours', exact: true }).click();
 	await expect(page.getByLabel('Target', { exact: true })).toHaveValue('55');
 	await expect(page.getByLabel('Hours', { exact: true })).toHaveValue('8');
 	expect(bodies).toEqual([]);

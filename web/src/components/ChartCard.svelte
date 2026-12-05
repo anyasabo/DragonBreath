@@ -1,6 +1,15 @@
 <script lang="ts">
 	import type { Schemas } from '../api/client';
-	import { chamberAxis, summary, timeDomain, timeTicks, type Sample } from '../lib/chart';
+	import {
+		chamberAxis,
+		chamberSegments,
+		GAP_MS,
+		summary,
+		timeDomain,
+		timeTicks,
+		type Sample
+	} from '../lib/chart';
+	import { clock } from '../lib/clock.svelte';
 	import { formatClock, formatTemperature } from '../lib/format';
 	import { t } from '../lib/i18n';
 
@@ -19,7 +28,7 @@
 
 	let width = $state(0);
 	const axis = $derived(chamberAxis(samples));
-	const domain = $derived(timeDomain(samples));
+	const domain = $derived(timeDomain(samples, clock.now));
 	const plotW = $derived(Math.max(width - PAD.left - PAD.right, 1));
 	const plotH = HEIGHT - PAD.top - PAD.bottom;
 
@@ -35,27 +44,31 @@
 	});
 	const xTicks = $derived(timeTicks(domain.from, domain.to));
 
-	/** The chamber line. A sample with no reading breaks the line. */
-	const chamberPath = $derived.by(() => {
-		let d = '';
-		let open = false;
-		for (const s of samples) {
-			if (s.chamber === null) {
-				open = false;
-				continue;
-			}
-			d += `${open ? 'L' : 'M'}${x(s.t).toFixed(1)},${y(s.chamber).toFixed(1)}`;
-			open = true;
-		}
-		return d;
+	const last = $derived.by(() => {
+		const s = samples.findLast((v) => v.chamber !== null);
+		return s === undefined || s.chamber === null ? null : { t: s.t, chamber: s.chamber };
 	});
+
+	/** The chamber line. A sample with no reading or a gap in the data breaks the line. */
+	const chamberPath = $derived(
+		chamberSegments(samples)
+			.map((seg) =>
+				seg
+					.map((p, i) => `${i === 0 ? 'M' : 'L'}${x(p.t).toFixed(1)},${y(p.chamber).toFixed(1)}`)
+					.join('')
+			)
+			.join('')
+	);
 
 	/** The target as a step line: it holds its value until the next sample. */
 	const targetPath = $derived.by(() => {
 		let d = '';
 		let prev: number | null = null;
+		let prevT = -Infinity;
 		for (const s of samples) {
 			const px = x(s.t).toFixed(1);
+			if (s.t - prevT > GAP_MS) prev = null;
+			prevT = s.t;
 			if (s.target === null) {
 				prev = null;
 				continue;
@@ -115,6 +128,10 @@
 					<path class="target" d={targetPath} />
 				{/if}
 				<path class="chamber" d={chamberPath} />
+				<!-- The last value: a dot, also when the line has only one sample. -->
+				{#if last !== null}
+					<circle class="chamber" cx={x(last.t)} cy={y(last.chamber)} r="4" />
+				{/if}
 			</svg>
 		{/if}
 	</div>
@@ -159,6 +176,10 @@
 
 	path.chamber {
 		stroke: var(--chart-chamber);
+	}
+
+	circle.chamber {
+		fill: var(--chart-chamber);
 	}
 
 	path.target {

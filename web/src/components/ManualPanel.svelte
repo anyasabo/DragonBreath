@@ -87,9 +87,11 @@
 		disabled={stale}
 		{build}
 		doneKey="result.heat"
+		replaceText={doc.mode === 'auto' ? t('manual.auto_waits') : undefined}
 	>
 		{#snippet extra()}
-			{#if doc.mode === 'auto'}
+			<!-- A new Manual run keeps the AUTO resume of the run that it replaces (pb_policy.c). -->
+			{#if doc.mode !== 'auto' && doc.run.next_mode === 'auto'}
 				<p>{t('manual.auto_resumes')}</p>
 			{/if}
 		{/snippet}

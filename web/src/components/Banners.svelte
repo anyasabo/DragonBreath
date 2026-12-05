@@ -35,6 +35,40 @@
 	const restartAt = $derived(formatClock(new Date(receivedAt - doc.boot.uptime_s * 1000)));
 	const firstHeat = $derived(firstHeatAction(doc.first_heat));
 
+	const staleText = $derived(
+		connection.kind === 'offline'
+			? t('banner.offline', { time: formatClock(new Date(receivedAt)) })
+			: t('banner.stale', { time: formatClock(new Date(receivedAt)) })
+	);
+	const printText = $derived(
+		doc.printer.material === null
+			? t('banner.print', { mode: t(MODE_KEYS[doc.mode]) })
+			: t('banner.print_material', {
+					material: doc.printer.material,
+					mode: t(MODE_KEYS[doc.mode])
+				})
+	);
+	const restartText = $derived(
+		`${t('banner.restart', {
+			time: restartAt,
+			cause: t(RESET_REASON_KEYS[doc.boot.reset_reason])
+		})} ${t(BOOT_RESULT_KEYS[doc.boot.boot_mode_result])}`
+	);
+	const firstHeatText = $derived(
+		firstHeat === 'no_rise' ? t('banner.no_rise') : t('banner.wrong_roles')
+	);
+	/** The text of the banners that are not alerts, for the one live region. */
+	const announce = $derived(
+		[
+			showStale ? staleText : '',
+			list.includes('print') ? printText : '',
+			list.includes('restart') ? restartText : '',
+			list.includes('first_heat') ? firstHeatText : ''
+		]
+			.filter((x) => x !== '')
+			.join(' ')
+	);
+
 	// A cleared fault removes the banner and its button. The outcome stays after the banners,
 	// and the focus goes to it.
 	async function onClearFault(): Promise<void> {
@@ -50,16 +84,15 @@
 	}
 </script>
 
+<!-- One live region that is always in the page: a region that appears with its text is not
+	announced by many screen readers. A fault is an alert, so it is not in this region. -->
+<p class="visually-hidden" role="status">{announce}</p>
 {#if list.length > 0 || showStale}
 	<section class="banners" aria-label={t('banner.area')}>
 		{#if showStale}
 			<section class="banner notice" aria-labelledby="banner-stale">
 				<h2 id="banner-stale">{t('banner.stale_title')}</h2>
-				<p role="status">
-					{connection.kind === 'offline'
-						? t('banner.offline', { time: formatClock(new Date(receivedAt)) })
-						: t('banner.stale', { time: formatClock(new Date(receivedAt)) })}
-				</p>
+				<p>{staleText}</p>
 				<div>
 					<button
 						type="button"
@@ -95,14 +128,7 @@
 			{:else if b === 'print'}
 				<section class="banner notice" aria-labelledby="banner-print">
 					<h2 id="banner-print">{t('banner.print_title')}</h2>
-					<p role="status">
-						{doc.printer.material === null
-							? t('banner.print', { mode: t(MODE_KEYS[doc.mode]) })
-							: t('banner.print_material', {
-									material: doc.printer.material,
-									mode: t(MODE_KEYS[doc.mode])
-								})}
-					</p>
+					<p>{printText}</p>
 					<div>
 						<button type="button" onclick={() => void setUpAuto()}>
 							{t('banner.set_up_auto')}
@@ -112,13 +138,7 @@
 			{:else if b === 'restart'}
 				<section class="banner" aria-labelledby="banner-restart">
 					<h2 id="banner-restart">{t('banner.restart_title')}</h2>
-					<p role="status">
-						{t('banner.restart', {
-							time: restartAt,
-							cause: t(RESET_REASON_KEYS[doc.boot.reset_reason])
-						})}
-						{t(BOOT_RESULT_KEYS[doc.boot.boot_mode_result])}
-					</p>
+					<p>{restartText}</p>
 					<div>
 						<button
 							type="button"
@@ -133,9 +153,7 @@
 			{:else}
 				<section class="banner notice" aria-labelledby="banner-first-heat">
 					<h2 id="banner-first-heat">{t('banner.first_heat_title')}</h2>
-					<p role="status">
-						{firstHeat === 'no_rise' ? t('banner.no_rise') : t('banner.wrong_roles')}
-					</p>
+					<p>{firstHeatText}</p>
 					<p><a href="/">{t('settings.classic_link')}</a></p>
 				</section>
 			{/if}

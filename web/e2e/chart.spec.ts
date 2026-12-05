@@ -9,6 +9,8 @@ test('the chart has a summary, the PTC as a number and clock times', async ({ pa
 	await expect(chart.getByText(/^Heater element: \d+(\.\d)?°C$/)).toBeVisible();
 	await expect(chart.locator('svg .time-tick text').first()).toHaveText(/\d{1,2}:\d{2}/);
 	await expect(chart.locator('svg .target')).toHaveCount(1);
+	// One sample: the dot of the last value shows.
+	await expect(chart.locator('svg circle.chamber')).toHaveCount(1);
 	await expectAccessible(page);
 });
 

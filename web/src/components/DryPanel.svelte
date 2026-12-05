@@ -97,7 +97,14 @@
 		disabled={stale}
 		{build}
 		doneKey="result.dry"
-	/>
+	>
+		{#snippet extra()}
+			<!-- Dry clears the AUTO resume (pb_policy_start_drying). -->
+			{#if doc.mode === 'auto' || doc.run.next_mode === 'auto'}
+				<p>{t('dry.auto_ends')}</p>
+			{/if}
+		{/snippet}
+	</StartButton>
 </div>
 
 <style>

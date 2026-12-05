@@ -33,6 +33,16 @@ typedef struct {
     bool klipper_helper_present;
 } pb_v3_printer_t;
 
+// Safety and the first-heat check (pb_heater). pb_api_v3.c fills it.
+typedef struct {
+    pb_v3_fault_code_t code;
+    float limit_c;                // NAN: the code has no temperature limit
+    uint32_t timeout_s;           // 0: the code has no timeout
+    pb_v3_first_heat_state_t fh_state;
+    pb_v3_first_heat_stored_t fh_stored;
+    pb_v3_stock_hint_t fh_stock_hint;
+} pb_v3_heater_t;
+
 // Inputs of GET /api/v3/state.
 typedef struct {
     const char *device_id;
@@ -41,6 +51,7 @@ typedef struct {
     float max_target_c;           // pb_heater_get_max_target_c()
     pb_policy_snapshot_t snap;
     pb_v3_printer_t printer;
+    pb_v3_heater_t heater;
 } pb_v3_state_in_t;
 
 // Inputs of GET /api/v3/info.

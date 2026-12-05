@@ -21,6 +21,8 @@
 #include "esp_log.h"
 #include "esp_ota_ops.h"
 
+#include <math.h>
+
 #include <stdio.h>
 
 // The top CMakeLists.txt defines both: DB_BUILD_RELEASE is 1 for a build of a
@@ -110,6 +112,69 @@ void pb_api_v3_printer(pb_v3_printer_t *out, bool klipper_helper_present)
     out->klipper_helper_present = klipper_helper_present;
 }
 
+// The v3 codes have the order of the heater enums, so a cast maps them. The
+// (int) casts keep -Wenum-compare quiet: the compare of two enums is the point.
+_Static_assert((int)PB_FAULT__COUNT == (int)PB_V3_FAULT_CODE__COUNT &&
+               (int)PB_FAULT_NONE == (int)PB_V3_FAULT_CODE_NONE &&
+               (int)PB_FAULT_PTC_OVERTEMP == (int)PB_V3_FAULT_CODE_PTC_OVERTEMP &&
+               (int)PB_FAULT_CHAMBER_OVERTEMP == (int)PB_V3_FAULT_CODE_CHAMBER_OVERTEMP &&
+               (int)PB_FAULT_CHAMBER_SENSOR == (int)PB_V3_FAULT_CODE_CHAMBER_SENSOR &&
+               (int)PB_FAULT_PTC_SENSOR == (int)PB_V3_FAULT_CODE_PTC_SENSOR &&
+               (int)PB_FAULT_LINK_LOST == (int)PB_V3_FAULT_CODE_LINK_LOST &&
+               (int)PB_FAULT_PANIC_OFF == (int)PB_V3_FAULT_CODE_PANIC_OFF &&
+               (int)PB_FAULT_INHIBITED == (int)PB_V3_FAULT_CODE_INHIBITED &&
+               (int)PB_FAULT_EMERGENCY == (int)PB_V3_FAULT_CODE_EMERGENCY &&
+               (int)PB_FAULT_NVS_UNREADABLE == (int)PB_V3_FAULT_CODE_NVS_UNREADABLE &&
+               (int)PB_FAULT_HEATER_NO_RISE == (int)PB_V3_FAULT_CODE_HEATER_NO_RISE &&
+               (int)PB_FAULT_SENSOR_ROLES == (int)PB_V3_FAULT_CODE_SENSOR_ROLES,
+               "FaultCode of api/openapi.yaml has the order of pb_fault_reason_t");
+_Static_assert((int)PB_FH_IDLE == (int)PB_V3_FIRST_HEAT_STATE_IDLE &&
+               (int)PB_FH_ARMED == (int)PB_V3_FIRST_HEAT_STATE_ARMED &&
+               (int)PB_FH_EVAL == (int)PB_V3_FIRST_HEAT_STATE_EVAL &&
+               (int)PB_FH_PASS == (int)PB_V3_FIRST_HEAT_STATE_PASS &&
+               (int)PB_FH_WRONG_ROLES == (int)PB_V3_FIRST_HEAT_STATE_WRONG_ROLES &&
+               (int)PB_FH_NO_RISE == (int)PB_V3_FIRST_HEAT_STATE_NO_RISE &&
+               (int)PB_FH_UNCERTAIN == (int)PB_V3_FIRST_HEAT_STATE_UNCERTAIN &&
+               PB_V3_FIRST_HEAT_STATE__COUNT == 7,
+               "FirstHeatState of api/openapi.yaml has the order of pb_fh_state_t");
+_Static_assert((int)PB_FH_STORED_UNKNOWN == (int)PB_V3_FIRST_HEAT_STORED_UNKNOWN &&
+               (int)PB_FH_STORED_PASS == (int)PB_V3_FIRST_HEAT_STORED_PASS &&
+               (int)PB_FH_STORED_WRONG_ROLES == (int)PB_V3_FIRST_HEAT_STORED_WRONG_ROLES &&
+               (int)PB_FH_STORED_NO_RISE == (int)PB_V3_FIRST_HEAT_STORED_NO_RISE &&
+               PB_V3_FIRST_HEAT_STORED__COUNT == 4,
+               "FirstHeatStored of api/openapi.yaml has the order of pb_fh_stored_t");
+_Static_assert((int)PB_FH_STOCK_NONE == (int)PB_V3_STOCK_HINT_NONE &&
+               (int)PB_FH_STOCK_UNKNOWN == (int)PB_V3_STOCK_HINT_UNKNOWN &&
+               (int)PB_FH_STOCK_CROSSED == (int)PB_V3_STOCK_HINT_CROSSED &&
+               (int)PB_FH_STOCK_NORMAL == (int)PB_V3_STOCK_HINT_NORMAL &&
+               (int)PB_FH_STOCK_INVALID == (int)PB_V3_STOCK_HINT_INVALID &&
+               PB_V3_STOCK_HINT__COUNT == 5,
+               "StockHint of api/openapi.yaml has the order of pb_fh_stock_hint_t");
+
+// Safety and the first-heat check. A value out of range (a corrupt stored
+// code) gives the generic code: "emergency", "unknown", "invalid".
+static void heater_now(pb_v3_heater_t *out)
+{
+    pb_fault_reason_t code = pb_heater_fault_code();
+    if ((unsigned)code >= PB_FAULT__COUNT) code = PB_FAULT_EMERGENCY;
+    *out = (pb_v3_heater_t){ .code = (pb_v3_fault_code_t)code, .limit_c = NAN };
+    switch (code) {
+    case PB_FAULT_PTC_OVERTEMP:     out->limit_c = PB_HEATER_PTC_CUTOFF_C; break;
+    case PB_FAULT_CHAMBER_OVERTEMP: out->limit_c = PB_HEATER_CHAMBER_MAX_C; break;
+    case PB_FAULT_HEATER_NO_RISE:   out->limit_c = PB_FH_NO_RISE_DC / 10.0f; break;
+    case PB_FAULT_LINK_LOST:        out->timeout_s = pb_heater_get_comms_timeout_ms() / 1000u; break;
+    default: break;
+    }
+    pb_heater_first_heat_t fh;
+    pb_heater_get_first_heat(&fh);
+    out->fh_state = (unsigned)fh.state < PB_V3_FIRST_HEAT_STATE__COUNT
+        ? (pb_v3_first_heat_state_t)fh.state : PB_V3_FIRST_HEAT_STATE_IDLE;
+    out->fh_stored = (unsigned)fh.stored < PB_V3_FIRST_HEAT_STORED__COUNT
+        ? (pb_v3_first_heat_stored_t)fh.stored : PB_V3_FIRST_HEAT_STORED_UNKNOWN;
+    out->fh_stock_hint = (unsigned)fh.stock_hint < PB_V3_STOCK_HINT__COUNT
+        ? (pb_v3_stock_hint_t)fh.stock_hint : PB_V3_STOCK_HINT_INVALID;
+}
+
 esp_err_t pb_v3_get_state(httpd_req_t *req)
 {
     pb_v3_state_in_t in = {
@@ -120,6 +185,7 @@ esp_err_t pb_v3_get_state(httpd_req_t *req)
     };
     pb_policy_get_snapshot(&in.snap);
     pb_api_v3_printer(&in.printer, in.snap.klipper_helper_present);
+    heater_now(&in.heater);
     return v3_send(req, pb_v3_state_json(&in));
 }
 

@@ -201,6 +201,8 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
 
 - **Change:**
   - Add `safety`: `fault_latched`, `inhibited`, `code` and `values`. The codes are the labels of the metric `dragonbreath_fault` ([pb_metrics_fmt.c:16-29][db-metrics-causes], [pb_heater.h:24-36][db-fault-codes]). Use one table for the state and the metric.
+  - The table is the enum `FaultCode` of `api/openapi.yaml` (D25). `pb_metrics_fmt.c` takes its labels from it. Static asserts check that it has the order of `pb_fault_reason_t` and `PB_METRICS_CAUSE_*`.
+  - `values` has the limits of the code for the message of the page: `limit_c` (the cutoff of `ptc_overtemp` and `chamber_overtemp`, the smallest PTC rise of `heater_no_rise`) and `timeout_s` (`link_lost`). Else each is `null`.
   - Add `first_heat` with `state`, `stored`, `stock_hint` and `advice_code` (`check_plugs_then_swap`). v3 has no English text ([pb_httpd.c:431-446][db-safety]).
 - **Acceptance:** A host test compares the code table of the state and of the metric.
 - **Test first:** The fault fixture expects `safety.code: "ptc_overtemp"`.

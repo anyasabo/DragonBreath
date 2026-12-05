@@ -62,5 +62,20 @@
 		"bed_target_c":	0.0,
 		"material":	null,
 		"klipper_helper_present":	false
+	},
+	"safety":	{
+		"fault_latched":	true,
+		"inhibited":	true,
+		"code":	"inhibited",
+		"values":	{
+			"limit_c":	null,
+			"timeout_s":	null
+		}
+	},
+	"first_heat":	{
+		"state":	"pass",
+		"stored":	"pass",
+		"stock_hint":	"none",
+		"advice_code":	null
 	}
 }

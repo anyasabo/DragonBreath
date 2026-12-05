@@ -175,6 +175,29 @@ cJSON *pb_v3_state_json(const pb_v3_state_in_t *in)
     else
         null(&ok, printer, "material");
     boolean(&ok, printer, "klipper_helper_present", pr->klipper_helper_present);
+
+    // Codes, no text: the page has a message for each code (D6).
+    const pb_v3_heater_t *h = &in->heater;
+    cJSON *safety = obj(&ok, o, "safety");
+    boolean(&ok, safety, "fault_latched", s->fault_latched);
+    boolean(&ok, safety, "inhibited", s->inhibited);
+    str(&ok, safety, "code", pb_v3_fault_code_str(h->code));
+    cJSON *values = obj(&ok, safety, "values");
+    temp(&ok, values, "limit_c", h->limit_c);
+    if (h->timeout_s)
+        num(&ok, values, "timeout_s", h->timeout_s);
+    else
+        null(&ok, values, "timeout_s");
+
+    cJSON *fh = obj(&ok, o, "first_heat");
+    str(&ok, fh, "state", pb_v3_first_heat_state_str(h->fh_state));
+    str(&ok, fh, "stored", pb_v3_first_heat_stored_str(h->fh_stored));
+    str(&ok, fh, "stock_hint", pb_v3_stock_hint_str(h->fh_stock_hint));
+    // A stored wrong_roles result has two causes, and a swap fixes only one.
+    if (h->fh_stored == PB_V3_FIRST_HEAT_STORED_WRONG_ROLES)
+        str(&ok, fh, "advice_code", pb_v3_advice_code_str(PB_V3_ADVICE_CODE_CHECK_PLUGS_THEN_SWAP));
+    else
+        null(&ok, fh, "advice_code");
     return done(ok, o);
 }
 

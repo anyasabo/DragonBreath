@@ -51,6 +51,11 @@ static pb_v3_state_in_t base_state(void)
         .chamber_temp = 24.0f, .chamber_target = 0.0f, .printer_state = "IDLE",
     };
     pb_v3_printer_from_prusa(&ps, &in.printer);
+    in.heater = (pb_v3_heater_t){
+        .code = PB_V3_FAULT_CODE_NONE, .limit_c = NAN,
+        .fh_state = PB_V3_FIRST_HEAT_STATE_PASS, .fh_stored = PB_V3_FIRST_HEAT_STORED_PASS,
+        .fh_stock_hint = PB_V3_STOCK_HINT_NONE,
+    };
     return in;
 }
 
@@ -127,6 +132,8 @@ static void make_states(state_case_t *c, size_t *n)
     c[i].in.snap.ptc_c = 106.0f;
     c[i].in.snap.effective_fan_percent = 100;
     snprintf(c[i].in.snap.fault_reason, sizeof c[i].in.snap.fault_reason, "PTC over-temp");
+    c[i].in.heater.code = PB_V3_FAULT_CODE_PTC_OVERTEMP;
+    c[i].in.heater.limit_c = 105.0f;
     i++;
 
     c[i] = (state_case_t){ "inhibited", base_state() };
@@ -134,6 +141,7 @@ static void make_states(state_case_t *c, size_t *n)
     c[i].in.snap.fault_latched = true;
     c[i].in.snap.inhibited = true;
     c[i].in.snap.effective_fan_percent = 100;
+    c[i].in.heater.code = PB_V3_FAULT_CODE_INHIBITED;
     i++;
 
     c[i] = (state_case_t){ "setup_ap", base_state() };
@@ -308,6 +316,39 @@ static void check_infos(const info_case_t *c, size_t n)
     CHECK(str_is(o, "build", "development"));
     CHECK(str_is(o, "network_mode", "ap"));
     CHECK(cJSON_IsNull(get(o, "inactive_slot")));
+    cJSON_Delete(o);
+}
+
+// ---- safety ---------------------------------------------------------------------------------
+
+static void check_safety(const state_case_t *c, size_t n)
+{
+    for (size_t i = 0; i < n; i++) {
+        cJSON *o = state_doc(&c[i].in);
+        if (!strcmp(c[i].name, "fault")) {
+            // The test of the roadmap (C5).
+            CHECK(str_is(o, "safety.code", "ptc_overtemp"));
+            CHECK(cJSON_IsTrue(get(o, "safety.fault_latched")));
+            CHECK(num_is(o, "safety.values.limit_c", 105.0));
+            CHECK(cJSON_IsNull(get(o, "safety.values.timeout_s")));
+        } else if (!strcmp(c[i].name, "off")) {
+            CHECK(str_is(o, "safety.code", "none"));
+            CHECK(cJSON_IsNull(get(o, "safety.values.limit_c")));
+            CHECK(str_is(o, "first_heat.state", "pass"));
+            CHECK(cJSON_IsNull(get(o, "first_heat.advice_code")));
+        }
+        cJSON_Delete(o);
+    }
+    // A link loss has a timeout. A stored wrong_roles result has the advice.
+    pb_v3_state_in_t in = base_state();
+    in.snap.fault_latched = true;
+    in.heater.code = PB_V3_FAULT_CODE_LINK_LOST;
+    in.heater.timeout_s = 30;
+    in.heater.fh_stored = PB_V3_FIRST_HEAT_STORED_WRONG_ROLES;
+    cJSON *o = state_doc(&in);
+    CHECK(str_is(o, "safety.code", "link_lost"));
+    CHECK(num_is(o, "safety.values.timeout_s", 30));
+    CHECK(str_is(o, "first_heat.advice_code", "check_plugs_then_swap"));
     cJSON_Delete(o);
 }
 
@@ -518,6 +559,7 @@ int main(int argc, char **argv)
     check_states(states, ns);
     check_infos(infos, ni);
     check_printer();
+    check_safety(states, ns);
     check_low_memory(&states[2].in, &infos[0].in);
 
     if (argc == 3 && strcmp(argv[1], "--dump") == 0) {

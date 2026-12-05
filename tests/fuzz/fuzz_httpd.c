@@ -84,6 +84,12 @@ esp_err_t pb_heater_set_comms_timeout_ms(uint32_t ms)
 
 uint32_t pb_heater_get_comms_timeout_ms(void) { return H.comms_ms; }
 
+// The code of the latch: a link loss has a timeout in the v3 state.
+pb_fault_reason_t pb_heater_fault_code(void)
+{
+    return H.inhibited ? PB_FAULT_INHIBITED : H.latched ? PB_FAULT_LINK_LOST : PB_FAULT_NONE;
+}
+
 esp_err_t pb_heater_set_cool_release_c(float c)
 {
     FUZZ_CHECK(!isnan(c), "NaN cool_release");

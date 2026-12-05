@@ -340,6 +340,62 @@ components:
             - type: 'null'
             - $ref: '#/components/schemas/HeatReason'
         follow: {$ref: '#/components/schemas/FollowStatus'}
+    FaultCode:
+      description: |
+        The cause of a latched fault, `none` if no fault is latched. The same codes as the `cause` label of the metric `dragonbreath_fault`.
+      type: string
+      enum: [none, ptc_overtemp, chamber_overtemp, chamber_sensor, ptc_sensor, link_lost, panic_off, inhibited, emergency, nvs_unreadable, heater_no_rise, sensor_roles]
+    Safety:
+      type: object
+      additionalProperties: false
+      required: [fault_latched, inhibited, code, values]
+      properties:
+        fault_latched: {type: boolean}
+        inhibited:
+          type: boolean
+          description: Heat is blocked until a reboot. `clear_fault` does not clear it.
+        code: {$ref: '#/components/schemas/FaultCode'}
+        values:
+          type: object
+          additionalProperties: false
+          description: The limits of the code, for the message of the page. null if the code has no such limit.
+          required: [limit_c, timeout_s]
+          properties:
+            limit_c:
+              $ref: '#/components/schemas/NullableCelsius'
+              description: '`ptc_overtemp` and `chamber_overtemp`: the cutoff. `heater_no_rise`: the smallest PTC rise of the first-heat check.'
+            timeout_s:
+              type: [integer, 'null']
+              description: '`link_lost`: the time with no command from the controller.'
+    FirstHeatState:
+      description: The first-heat check of this boot.
+      type: string
+      enum: [idle, armed, eval, pass, wrong_roles, no_rise, uncertain]
+    FirstHeatStored:
+      description: The stored result of the first-heat check.
+      type: string
+      enum: [unknown, pass, wrong_roles, no_rise]
+    StockHint:
+      description: What the stock firmware found about the sensor roles.
+      type: string
+      enum: [none, unknown, crossed, normal, invalid]
+    AdviceCode:
+      description: |
+        `check_plugs_then_swap`: a stored `wrong_roles` result has two causes. Check the plugs first. Apply the swap only if the chamber and PTC plugs are crossed. If the PTC sensor is loose or not on the element, repair it.
+      type: string
+      enum: [check_plugs_then_swap]
+    FirstHeat:
+      type: object
+      additionalProperties: false
+      required: [state, stored, stock_hint, advice_code]
+      properties:
+        state: {$ref: '#/components/schemas/FirstHeatState'}
+        stored: {$ref: '#/components/schemas/FirstHeatStored'}
+        stock_hint: {$ref: '#/components/schemas/StockHint'}
+        advice_code:
+          oneOf:
+            - type: 'null'
+            - $ref: '#/components/schemas/AdviceCode'
     PrinterState:
       description: |
         The print state of the printer. `printing` and `paused`: a print runs (AUTO follows it). `idle`: no print. `offline`: the source is configured and not connected. `not_configured`: no source, or the source has no host. `unknown`: a source with no print state (Home Assistant, Klipper MQTT), or a state that DragonBreath does not know.
@@ -432,7 +488,7 @@ components:
     State:
       type: object
       additionalProperties: false
-      required: [api_version, device_id, boot_id, firmware, revision, mode, status, target, run, heater, sensors, fan, params, printer]
+      required: [api_version, device_id, boot_id, firmware, revision, mode, status, target, run, heater, sensors, fan, params, printer, safety, first_heat]
       properties:
         api_version: {const: 3}
         device_id: {type: string}
@@ -525,6 +581,8 @@ components:
                 target_c: {$ref: '#/components/schemas/NullableCelsius'}
                 hours: {type: integer, minimum: 0}
         printer: {$ref: '#/components/schemas/Printer'}
+        safety: {$ref: '#/components/schemas/Safety'}
+        first_heat: {$ref: '#/components/schemas/FirstHeat'}
     V1Scanning:
       type: object
       required: [ok, scanning]

@@ -11,20 +11,24 @@
 static const char *const k_ntc_status[] = { // pb_ntc_status_t
     "ok", "short", "open", "uninit",
 };
-static const char *const k_causes[PB_METRICS_FAULT_CAUSES] = {  // pb_fault_reason_t
-    [PB_METRICS_CAUSE_NONE]             = "none",
-    [PB_METRICS_CAUSE_PTC_OVERTEMP]     = "ptc_overtemp",
-    [PB_METRICS_CAUSE_CHAMBER_OVERTEMP] = "chamber_overtemp",
-    [PB_METRICS_CAUSE_CHAMBER_SENSOR]   = "chamber_sensor",
-    [PB_METRICS_CAUSE_PTC_SENSOR]       = "ptc_sensor",
-    [PB_METRICS_CAUSE_LINK_LOST]        = "link_lost",
-    [PB_METRICS_CAUSE_PANIC_OFF]        = "panic_off",
-    [PB_METRICS_CAUSE_INHIBITED]        = "inhibited",
-    [PB_METRICS_CAUSE_EMERGENCY]        = "emergency",
-    [PB_METRICS_CAUSE_NVS_UNREADABLE]   = "nvs_unreadable",
-    [PB_METRICS_CAUSE_HEATER_NO_RISE]   = "heater_no_rise",
-    [PB_METRICS_CAUSE_SENSOR_ROLES]     = "sensor_roles",
-};
+// The cause labels are the FaultCode codes of api/openapi.yaml: the v3 state
+// (safety.code) and the metric use one table. pb_httpd_metrics.c checks that
+// pb_fault_reason_t has the same order.
+_Static_assert(PB_V3_FAULT_CODE__COUNT == PB_METRICS_FAULT_CAUSES, "fault code table size");
+_Static_assert(PB_V3_FAULT_CODE_NONE == PB_METRICS_CAUSE_NONE &&
+               PB_V3_FAULT_CODE_PTC_OVERTEMP == PB_METRICS_CAUSE_PTC_OVERTEMP &&
+               PB_V3_FAULT_CODE_CHAMBER_OVERTEMP == PB_METRICS_CAUSE_CHAMBER_OVERTEMP &&
+               PB_V3_FAULT_CODE_CHAMBER_SENSOR == PB_METRICS_CAUSE_CHAMBER_SENSOR &&
+               PB_V3_FAULT_CODE_PTC_SENSOR == PB_METRICS_CAUSE_PTC_SENSOR &&
+               PB_V3_FAULT_CODE_LINK_LOST == PB_METRICS_CAUSE_LINK_LOST &&
+               PB_V3_FAULT_CODE_PANIC_OFF == PB_METRICS_CAUSE_PANIC_OFF &&
+               PB_V3_FAULT_CODE_INHIBITED == PB_METRICS_CAUSE_INHIBITED &&
+               PB_V3_FAULT_CODE_EMERGENCY == PB_METRICS_CAUSE_EMERGENCY &&
+               PB_V3_FAULT_CODE_NVS_UNREADABLE == PB_METRICS_CAUSE_NVS_UNREADABLE &&
+               PB_V3_FAULT_CODE_HEATER_NO_RISE == PB_METRICS_CAUSE_HEATER_NO_RISE &&
+               PB_V3_FAULT_CODE_SENSOR_ROLES == PB_METRICS_CAUSE_SENSOR_ROLES,
+               "fault code table order");
+static const char *k_cause(unsigned i) { return pb_v3_fault_code_str((pb_v3_fault_code_t)i); }
 static const char *const k_reset_reasons[PB_METRICS_RESET_REASONS] = {  // esp_reset_reason_t
     "unknown", "poweron", "ext", "sw", "panic", "int_wdt", "task_wdt", "wdt",
     "deepsleep", "brownout", "sdio", "usb", "jtag", "efuse", "pwr_glitch",
@@ -427,7 +431,7 @@ long pb_metrics_format(const pb_metrics_snapshot_t *s, char *buf, size_t cap,
            "Cause of the latched fault. 1 for the current cause (none if no latch), 0 for the others.");
     for (unsigned i = 0; i < PB_METRICS_FAULT_CAUSES; i++) {
         sample(&w, "dragonbreath_fault");
-        label(&w, "cause", k_causes[i]);
+        label(&w, "cause", k_cause(i));
         end_u64(&w, s->fault_code == i);
     }
     gauge_u64(&w, "dragonbreath_heater_inhibited", "1 if heat is inhibited until reboot.",
@@ -440,7 +444,7 @@ long pb_metrics_format(const pb_metrics_snapshot_t *s, char *buf, size_t cap,
     for (unsigned i = 1; i < PB_METRICS_FAULT_CAUSES; i++) {
         if (i == PB_METRICS_CAUSE_PANIC_OFF || i == PB_METRICS_CAUSE_NVS_UNREADABLE) continue;
         sample(&w, "dragonbreath_safety_trips_total");
-        label(&w, "cause", k_causes[i]);
+        label(&w, "cause", k_cause(i));
         end_u64(&w, s->trips[i]);
     }
     counter_u64(&w, "dragonbreath_panic_offs_total", "Front-panel panic-off requests since boot.",

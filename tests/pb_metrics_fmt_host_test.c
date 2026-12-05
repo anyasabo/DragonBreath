@@ -552,6 +552,14 @@ static void test_state_sets_and_ranges(void)
     CHECK(strstr(cap.data, "\ndragonbreath_heat_reason{reason=\"no_print\"} 1\n") != NULL);
     CHECK(strstr(cap.data, "\ndragonbreath_fault{cause=\"none\"} 0\n") != NULL);
     CHECK(strstr(cap.data, "\ndragonbreath_fault{cause=\"panic_off\"} 1\n") != NULL);
+    // One table for the metric and the v3 state (safety.code): each FaultCode
+    // of api/openapi.yaml is a cause label.
+    for (unsigned i = 0; i < PB_V3_FAULT_CODE__COUNT; i++) {
+        char want[96];
+        snprintf(want, sizeof want, "\ndragonbreath_fault{cause=\"%s\"} ",
+                 pb_v3_fault_code_str((pb_v3_fault_code_t)i));
+        CHECK(strstr(cap.data, want) != NULL);
+    }
     CHECK(strstr(cap.data, "dragonbreath_reset_reason_info{reason=\"unknown\"} 1\n") != NULL);
     CHECK(strcmp(pb_metrics_reset_reason_str(1), "poweron") == 0);
     CHECK(strcmp(pb_metrics_reset_reason_str(15), "cpu_lockup") == 0);

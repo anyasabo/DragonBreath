@@ -1988,7 +1988,7 @@ static void reboot_and_apply_boot_mode(void)
 {
     CHECK(pb_policy_init() == ESP_OK);
     pb_policy_load_params();
-    pb_policy_apply_boot_mode();
+    pb_policy_apply_boot_mode(true);   // a clean reset (power-on, restart)
 }
 
 static void test_boot_mode_default_is_off(void)
@@ -2127,7 +2127,7 @@ static void test_boot_mode_blocked_by_fault_or_inhibit(void)
     reset_fixture();
     pb_policy_load_params();
     CHECK(pb_policy_set_boot_mode(PB_BOOT_MODE_AUTO) == PB_POLICY_OK);
-    CHECK(pb_policy_persist_pending());
+    CHECK(!pb_policy_persist_pending());   // saved in the call
     heater_fault = true;
     reboot_and_apply_boot_mode();
     pb_policy_snapshot_t snap = snapshot();
@@ -2224,7 +2224,7 @@ static void test_boot_mode_corrupt_value_is_off_and_set_rejects_unknown(void)
     pb_policy_params_t p;
     pb_policy_get_params(&p);
     CHECK(p.boot_mode == PB_BOOT_MODE_OFF);
-    pb_policy_apply_boot_mode();
+    pb_policy_apply_boot_mode(true);
     CHECK(snapshot().mode == PB_MODE_OFF);
 
     CHECK(pb_policy_set_boot_mode((pb_boot_mode_t)3) == PB_POLICY_INVALID);
@@ -2251,7 +2251,7 @@ static void test_auto_memory_change_marks_params_dirty(void)
     reset_fixture();
     pb_policy_load_params();
     CHECK(pb_policy_set_boot_mode(PB_BOOT_MODE_LAST) == PB_POLICY_OK);
-    CHECK(pb_policy_persist_pending());
+    CHECK(!pb_policy_persist_pending());   // saved in the call
     // A safety trip changes the mode only inside the tick, with no command
     // path to wake the worker: the tick itself must wake it.
     CHECK(pb_policy_set_auto(60.0f, 100.0f, false, DB_SOURCE_WEB,
@@ -2285,13 +2285,69 @@ static void test_auto_memory_change_marks_params_dirty(void)
     pb_policy_tick();
     CHECK(persist_wakes == 1);
     CHECK(pb_policy_persist_pending());             // the write fails
-    for (int i = 0; i < 10; i++) pb_policy_tick();
+    for (int i = 0; i < 10; i++) { fake_now_us += 500000; pb_policy_tick(); }
     CHECK(persist_wakes == 1);
-    // The next change (or command) retries, and then the write succeeds.
+    // With no further change, the tick retries after the backoff (30 s). Else
+    // flash keeps md_auto_on=1, and boot mode "last" re-arms AUTO after OFF.
     nvs_write_fails = false;
-    pb_policy_on_button(PB_BUTTON_AUTO, PB_BUTTON_SHORT);
+    fake_now_us += 30LL * 1000000;
+    pb_policy_tick();
+    CHECK(persist_wakes == 2);
     CHECK(pb_policy_persist_pending());
-    CHECK(nvs_read("md_auto_on") == 1);
+    CHECK(nvs_read("md_auto_on") == 0);
+    // Nothing dirty now: no more wakes.
+    fake_now_us += 60LL * 1000000;
+    pb_policy_tick();
+    CHECK(persist_wakes == 2);
+}
+
+// A crash, a watchdog reset or a brownout must not re-arm AUTO: if the cause
+// stays, AUTO would heat, crash and re-arm for the whole print.
+static void test_boot_mode_needs_a_clean_reset(void)
+{
+    reset_fixture();
+    pb_policy_load_params();
+    CHECK(pb_policy_set_boot_mode(PB_BOOT_MODE_AUTO) == PB_POLICY_OK);
+    CHECK(!pb_policy_persist_pending());   // saved in the call
+    CHECK(pb_policy_init() == ESP_OK);
+    pb_policy_load_params();
+    pb_policy_apply_boot_mode(false);
+    CHECK(snapshot().mode == PB_MODE_OFF);
+    CHECK(snapshot().source == DB_SOURCE_BOOT);
+    // The memory of armed AUTO is kept, so the next clean boot with "last"
+    // still knows it. (With "auto" there is nothing to keep.)
+    reset_fixture();
+    pb_policy_load_params();
+    CHECK(pb_policy_set_boot_mode(PB_BOOT_MODE_LAST) == PB_POLICY_OK);
+    CHECK(pb_policy_set_auto(60.0f, 100.0f, false, DB_SOURCE_WEB,
+                             PB_POLICY_REVISION_ANY) == PB_POLICY_OK);
+    pb_policy_tick();
+    CHECK(pb_policy_persist_pending());
+    CHECK(pb_policy_init() == ESP_OK);
+    pb_policy_load_params();
+    pb_policy_apply_boot_mode(false);
+    CHECK(snapshot().mode == PB_MODE_OFF);
+    reboot_and_apply_boot_mode();
+    CHECK(snapshot().mode == PB_MODE_AUTO);
+}
+
+// A failed save of the boot mode must fail the request, not report success
+// while flash keeps the old value.
+static void test_set_boot_mode_reports_a_failed_save(void)
+{
+    reset_fixture();
+    pb_policy_load_params();
+    CHECK(pb_policy_set_boot_mode(PB_BOOT_MODE_AUTO) == PB_POLICY_OK);
+    CHECK(nvs_read("md_boot") == PB_BOOT_MODE_AUTO);   // saved in the call
+    nvs_write_fails = true;
+    CHECK(pb_policy_set_boot_mode(PB_BOOT_MODE_OFF) == PB_POLICY_PERSIST_FAILED);
+    pb_policy_params_t p;
+    pb_policy_get_params(&p);
+    CHECK(p.boot_mode == PB_BOOT_MODE_AUTO);            // RAM agrees with flash
+    CHECK(nvs_read("md_boot") == PB_BOOT_MODE_AUTO);
+    nvs_write_fails = false;
+    CHECK(pb_policy_set_boot_mode(PB_BOOT_MODE_OFF) == PB_POLICY_OK);
+    CHECK(nvs_read("md_boot") == PB_BOOT_MODE_OFF);
 }
 
 int main(void)
@@ -2361,6 +2417,8 @@ int main(void)
     test_boot_mode_blocked_by_fault_or_inhibit();
     test_boot_mode_corrupt_value_is_off_and_set_rejects_unknown();
     test_auto_memory_change_marks_params_dirty();
+    test_boot_mode_needs_a_clean_reset();
+    test_set_boot_mode_reports_a_failed_save();
     test_boot_mode_auto_heats_when_the_printer_asks();
     test_boot_mode_last_follows_printer_chamber_after_power_loss();
     puts("pb_policy host tests: PASS");

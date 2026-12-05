@@ -40,7 +40,7 @@ fh_store nvs_set_u8 2  # blocking
 persist_fault nvs_close 1  # blocking
 persist_fault nvs_commit 1  # blocking
 persist_fault nvs_open 1  # blocking
-persist_fault nvs_set_u8 1  # blocking
+persist_fault nvs_set_u8 2  # blocking: fault_code, then the legacy fault_latch=1 that older firmware reads after a rollback
 zones_load nvs_close 1  # blocking
 zones_load nvs_get_blob 1  # blocking
 zones_load nvs_get_u8 1  # blocking

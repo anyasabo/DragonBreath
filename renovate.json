@@ -75,6 +75,16 @@
         "action"
       ],
       "groupName": "GitHub Actions"
+    },
+    {
+      "description": "Keep the numeric ubuntu tag (26.10). The codename tag (stonking-...) is the same image, and Renovate proposes it as an update",
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchDepNames": [
+        "ubuntu"
+      ],
+      "allowedVersions": "/^\\d+\\.\\d+$/"
     }
   ]
 }

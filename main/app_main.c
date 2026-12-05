@@ -545,7 +545,15 @@ void app_main(void)
     // remembered params. It runs after pb_heater_load_fault(), so a restored fault
     // latch blocks it, and before the control task, so the first tick sees it.
     // An inhibit comes later (control_task); its first tick then forces OFF.
-    pb_policy_apply_boot_mode();
+    // Only a clean reset may re-arm AUTO. After a panic, a watchdog reset or a
+    // brownout the cause can stay, and AUTO would heat, crash and re-arm in a
+    // loop. The software restarts (OTA, settings, factory reset, provisioning)
+    // are actions of a person.
+    {
+        esp_reset_reason_t rr = esp_reset_reason();
+        pb_policy_apply_boot_mode(rr == ESP_RST_POWERON || rr == ESP_RST_SW
+                                  || rr == ESP_RST_EXT);
+    }
     s_src = dc_source_get();                 // persisted, stable until restart
     pb_policy_set_control_source(s_src);
 

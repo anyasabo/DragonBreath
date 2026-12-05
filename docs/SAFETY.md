@@ -191,7 +191,9 @@ of the control loop, so a firmware fault could defeat it. The Layer-1 bonded
 cutoff and Layer-2 PTC physics remain the actual emergency layer.
 The panic-off latch is RAM-only and clears on reboot (it is a manual stop, not a
 hazard trip); reboot still starts with the SSR, mode, and target OFF, and never
-restores an active heat command. Hazard-driven trips, by contrast, **persist** —
+restores an active heat command. With the opt-in boot mode `auto`, a power cycle
+after a panic-off arms AUTO "waiting" again. With `last`, the panic-off makes the
+device forget AUTO, so the next boot stays OFF. Hazard-driven trips, by contrast, **persist** —
 see below.
 
 How it stays inside the safety model:
@@ -248,16 +250,22 @@ leaves flash latched. If flash holds no latch, the clear only erases
 `fault_latch` and writes `none`. If a
 step fails, the clear reports the error, and flash does not lose a latch that it
 held.
-After a rollback to older firmware (`/api/v2/boot-inactive`), that firmware reads
-only `fault_latch`, so it does not see a latch that newer firmware wrote: clear a
-latched fault before a rollback.
+Older firmware reads only `fault_latch`. Thus a trip writes `fault_code`, then
+also `fault_latch=1`, so a rollback still sees the latch: `/api/v2/boot-inactive`,
+an OTA of an older image, or the bootloader rollback after a crash before the new
+image is marked valid. If the second write fails, only this firmware sees the
+latch. `/api/v2/boot-inactive` refuses while a fault is latched (409
+`fault_latched`): clear the fault first.
 
 This is deliberately separate from heat resume: the persisted latch is the **only**
 fault state that survives a reboot. The active target, deadline, and lease are
 never persisted, and the device boots OFF. The one exception is the opt-in boot
 mode (`boot_mode` in `/settings`, default `off`): `auto`, or `last` when AUTO was
 armed at the power loss, arms AUTO "waiting" after the fault latch is loaded. A
-restored latch blocks it. A Manual or Dry run never comes back. The permanent inhibit
+restored latch blocks it. Only a clean reset arms it: a power-on, a software
+restart (OTA, settings) or the reset pin. After a panic, a watchdog reset or a
+brownout the device stays OFF, because the cause can stay and AUTO would heat,
+crash and re-arm in a loop. A Manual or Dry run never comes back. The permanent inhibit
 (`pb_heater_inhibit`) is likewise **not** persisted, so a power cycle lifts it (a
 transient init failure must not brick the device across reboots).
 

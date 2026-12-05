@@ -1117,9 +1117,12 @@ static esp_err_t settings_post(httpd_req_t *req)
     if (s.has_leds_enabled && pb_leds_set_enabled(s.leds_enabled) != ESP_OK)   // persists; may fail
         return api_error(req, "500 Internal Server Error", "persist_failed",
                          "could not save LED setting", NULL);
-    // What the device does after a reboot (see pb_boot_mode_t). The params
-    // worker persists it.
-    if (s.has_boot_mode) (void)pb_policy_set_boot_mode(s.boot_mode);
+    // What the device does after a reboot (see pb_boot_mode_t). Saved in the
+    // call: a failed save must not report success, because flash decides the
+    // next boot.
+    if (s.has_boot_mode && pb_policy_set_boot_mode(s.boot_mode) != PB_POLICY_OK)
+        return api_error(req, "500 Internal Server Error", "persist_failed",
+                         "could not save boot mode", NULL);
     if (s.has_swap && pb_ntc_set_swap_thermistors(s.swap) != ESP_OK)
         return api_error(req, "500 Internal Server Error", "persist_failed",
                          "could not save thermistor mapping", NULL);
@@ -1372,6 +1375,13 @@ static esp_err_t boot_inactive_post(httpd_req_t *req)
     if (pb_httpd_auth_reject(req)) return ESP_FAIL;
     if (refuse_while_heating(req, "turn the heater off before switching firmware"))
         return ESP_OK;
+    // Older firmware reads only the legacy key fault_latch. persist_fault()
+    // also writes it, but a write can fail. Clear the fault first.
+    if (pb_heater_is_faulted()) {
+        api_error(req, "409 Conflict", "fault_latched",
+                  "clear the fault before switching firmware", NULL);
+        return ESP_OK;
+    }
     const esp_partition_t *inact = esp_ota_get_next_update_partition(NULL);
     esp_app_desc_t d;
     if (!inact || esp_ota_get_partition_description(inact, &d) != ESP_OK) {

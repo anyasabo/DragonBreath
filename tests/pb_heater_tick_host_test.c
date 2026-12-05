@@ -757,10 +757,19 @@ static void t_one_key_trip(void)
     start_heating(60.0f);
     sensors(40.0f, 110.0f);
     expect_trip(PB_FAULT_PTC_OVERTEMP, true);
-    CHECK(nvs_u("fault_latch") == -1);           // only the one key is written
     CHECK(nvs_u("fault_code") == PB_FAULT_PTC_OVERTEMP);
+    // Older firmware (before the one-key format) reads only fault_latch. A
+    // rollback must still see the latch, so the trip also sets it.
+    CHECK(nvs_u("fault_latch") == 1);
     boot();
     CHECK(pb_heater_fault_code() == PB_FAULT_PTC_OVERTEMP);
+    // A clear removes both keys, and the next boot is not latched.
+    sensors(25.0f, 25.0f);
+    CHECK(clear_fault() == ESP_OK);
+    CHECK(nvs_u("fault_latch") == -1);
+    CHECK(nvs_u("fault_code") == PB_FAULT_NONE);
+    boot();
+    CHECK(!pb_heater_is_faulted());
 }
 
 // ESP_ERR_NVS_REMOVE_FAILED: the new value is in flash, only the erase of the

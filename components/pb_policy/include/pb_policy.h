@@ -247,9 +247,14 @@ void pb_policy_get_params(pb_policy_params_t *out);
 // boot mode asks for it and no fault is latched. Else the device stays OFF.
 // A safety trip in AUTO (including an inhibit on the first tick) forgets AUTO,
 // so with PB_BOOT_MODE_LAST the next boot stays OFF until a person arms AUTO.
-void pb_policy_apply_boot_mode(void);
+// clean_reset: the caller gives true only for a power-on, a software restart or
+// the reset pin. After a panic, a watchdog reset or a brownout the device stays
+// OFF: if the cause stays, AUTO would heat, crash and re-arm in a loop.
+void pb_policy_apply_boot_mode(bool clean_reset);
 
-// Persist the boot mode. Returns PB_POLICY_INVALID for an unknown value.
+// Set and save the boot mode in the call (not in the background worker), so a
+// failed save is reported. Returns PB_POLICY_INVALID for an unknown value and
+// PB_POLICY_PERSIST_FAILED if the save fails. Then RAM keeps the old value.
 pb_policy_result_t pb_policy_set_boot_mode(pb_boot_mode_t mode);
 pb_boot_mode_t pb_policy_get_boot_mode(void);
 // Wire names "off", "auto", "last". parse returns false for any other text.

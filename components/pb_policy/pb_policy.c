@@ -128,6 +128,13 @@ static policy_state_t s;
 static pb_policy_params_t s_written;
 static bool s_written_valid;
 static TaskHandle_t s_persist_task;
+// Serializes the writers of the params: the persistence worker, and the HTTP
+// task through pb_policy_set_boot_mode(). Never taken while s_lock is held.
+static SemaphoreHandle_t s_persist_lock;
+// While the params stay dirty after a failed write, the tick wakes the worker
+// again at this time (a slow retry, PB_PERSIST_RETRY_US).
+static int64_t s_persist_retry_us;
+#define PB_PERSIST_RETRY_US (30LL * 1000000)
 
 static pb_policy_wake_fn s_wake_cb;
 
@@ -402,30 +409,42 @@ static esp_err_t persist_params(const pb_policy_params_t *p)
     return err;
 }
 
+static esp_err_t persist_pending_locked(bool *attempted);
+
 bool pb_policy_persist_pending(void)
 {
     if (!s_lock) return false;
+    bool attempted = false;
+    if (s_persist_lock) xSemaphoreTake(s_persist_lock, portMAX_DELAY);
+    (void)persist_pending_locked(&attempted);
+    if (s_persist_lock) xSemaphoreGive(s_persist_lock);
+    return attempted;
+}
 
+// Caller holds s_persist_lock (not s_lock).
+static esp_err_t persist_pending_locked(bool *attempted)
+{
+    *attempted = false;
     pb_policy_params_t p;
     xSemaphoreTake(s_lock, portMAX_DELAY);
     bool dirty = s.params_dirty;
     p = s.params;                 // canonical post-clamp values, never raw input
     if (dirty) s.params_dirty = false;
     xSemaphoreGive(s_lock);
-    if (!dirty) return false;
+    if (!dirty) return ESP_OK;
+    *attempted = true;
 
     esp_err_t err = persist_params(&p);
     if (err != ESP_OK) {
-        // Stay dirty so the next accepted command retries. A command that landed
-        // while we were writing may re-dirty this too; an extra no-op pass is
-        // harmless.
-        ESP_LOGE(TAG, "params persist failed (%d); will retry on next change",
-                 (int)err);
+        // Stay dirty: the next accepted command, or the tick after
+        // PB_PERSIST_RETRY_US, retries. A command that landed while we were
+        // writing may re-dirty this too; an extra no-op pass is harmless.
+        ESP_LOGE(TAG, "params persist failed (%d); will retry", (int)err);
         xSemaphoreTake(s_lock, portMAX_DELAY);
         s.params_dirty = true;
         xSemaphoreGive(s_lock);
     }
-    return true;
+    return err;
 }
 
 static void persist_task(void *arg)
@@ -527,7 +546,7 @@ void pb_policy_get_params(pb_policy_params_t *out)
     xSemaphoreGive(s_lock);
 }
 
-void pb_policy_apply_boot_mode(void)
+void pb_policy_apply_boot_mode(bool clean_reset)
 {
     if (!s_lock) return;
     xSemaphoreTake(s_lock, portMAX_DELAY);
@@ -535,8 +554,10 @@ void pb_policy_apply_boot_mode(void)
     bool want = bm == PB_BOOT_MODE_AUTO
                 || (bm == PB_BOOT_MODE_LAST && s.params.auto_armed);
     bool blocked = pb_heater_is_faulted() || pb_heater_is_inhibited();
+    // Keep auto_armed as it is after an unclean reset: the next clean boot
+    // with "last" still knows that AUTO was armed.
     bool armed = false;
-    if (want && !blocked && s.mode == PB_MODE_OFF) {
+    if (want && clean_reset && !blocked && s.mode == PB_MODE_OFF) {
         // The same AUTO "waiting" state as a run that returns to AUTO (#72):
         // remembered parameters, no target until AUTO engages, no lease.
         (void)pb_heater_set_target_c(0.0f);
@@ -559,7 +580,9 @@ void pb_policy_apply_boot_mode(void)
         ESP_LOGI(TAG, "boot mode %s: AUTO armed", bm == PB_BOOT_MODE_AUTO ? "auto" : "last");
     } else if (want) {
         ESP_LOGW(TAG, "boot mode asks for AUTO, but %s: staying OFF",
-                 blocked ? "a fault is latched" : "a mode is already set");
+                 !clean_reset ? "the reset was a crash, a watchdog or a brownout"
+                 : blocked    ? "a fault is latched"
+                              : "a mode is already set");
     }
 }
 
@@ -568,14 +591,26 @@ pb_policy_result_t pb_policy_set_boot_mode(pb_boot_mode_t mode)
     if (!s_lock || (mode != PB_BOOT_MODE_OFF && mode != PB_BOOT_MODE_AUTO
                     && mode != PB_BOOT_MODE_LAST))
         return PB_POLICY_INVALID;
+    // Save in the call: the HTTP caller must learn about a failed save. A
+    // silent failure from "auto" to "off" would re-arm AUTO at the next boot.
+    if (s_persist_lock) xSemaphoreTake(s_persist_lock, portMAX_DELAY);
     xSemaphoreTake(s_lock, portMAX_DELAY);
-    if (s.params.boot_mode != mode) {
+    pb_boot_mode_t old = s.params.boot_mode;
+    if (old != mode) {
         s.params.boot_mode = mode;
         s.params_dirty = true;
     }
     xSemaphoreGive(s_lock);
-    params_notify();
-    return PB_POLICY_OK;
+    bool attempted = false;
+    esp_err_t err = old != mode ? persist_pending_locked(&attempted) : ESP_OK;
+    if (err != ESP_OK) {
+        // Keep RAM equal to flash. The params stay dirty for the other fields.
+        xSemaphoreTake(s_lock, portMAX_DELAY);
+        if (s.params.boot_mode == mode) s.params.boot_mode = old;
+        xSemaphoreGive(s_lock);
+    }
+    if (s_persist_lock) xSemaphoreGive(s_persist_lock);
+    return err == ESP_OK ? PB_POLICY_OK : PB_POLICY_PERSIST_FAILED;
 }
 
 pb_boot_mode_t pb_policy_get_boot_mode(void)
@@ -591,6 +626,8 @@ esp_err_t pb_policy_init(void)
 {
     if (!s_lock) s_lock = xSemaphoreCreateMutex();
     if (!s_lock) return ESP_ERR_NO_MEM;
+    if (!s_persist_lock) s_persist_lock = xSemaphoreCreateMutex();
+    if (!s_persist_lock) return ESP_ERR_NO_MEM;
 
     xSemaphoreTake(s_lock, portMAX_DELAY);
     memset(&s, 0, sizeof s);
@@ -602,6 +639,7 @@ esp_err_t pb_policy_init(void)
     s.last_faulted = pb_heater_is_faulted();
     params_defaults_locked();
     s_auto_armed_notified = false;
+    s_persist_retry_us = 0;
     xSemaphoreGive(s_lock);
     s_written_valid = false;   // nothing known about flash until load_params()
 
@@ -1517,8 +1555,12 @@ void pb_policy_tick(void)
     // the button paths do not wake the worker), can change the remembered AUTO
     // state (auto_memory_sync_locked). Wake the persistence worker once for each
     // change, outside the lock, as the command paths do.
-    bool persist = s.params.auto_armed != s_auto_armed_notified;
+    // While the params stay dirty (a failed write), retry each
+    // PB_PERSIST_RETRY_US: a lost write of md_auto_on can re-arm AUTO at boot.
+    bool persist = s.params.auto_armed != s_auto_armed_notified
+                   || (s.params_dirty && now >= s_persist_retry_us);
     s_auto_armed_notified = s.params.auto_armed;
+    if (persist) s_persist_retry_us = now + PB_PERSIST_RETRY_US;
     xSemaphoreGive(s_lock);
     if (persist) params_notify();
 

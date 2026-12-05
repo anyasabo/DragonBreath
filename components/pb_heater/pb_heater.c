@@ -509,6 +509,13 @@ static esp_err_t persist_fault(pb_fault_reason_t code)
     esp_err_t err = nvs_open(NVS_NS, NVS_READWRITE, &h);
     if (err != ESP_OK) { ESP_LOGE(TAG, "fault persist: nvs_open %s", esp_err_to_name(err)); return err; }
     err = set_fault_key(h, KEY_FAULT_CODE, (uint8_t)code);
+    // Also set the legacy key. Firmware before the one-key format reads only
+    // fault_latch, and a rollback (Boot inactive slot, an OTA of an older image,
+    // or the bootloader rollback after a crash before the app is marked valid)
+    // must still see the latch. This firmware treats fault_latch=1 as "can only
+    // add a latch", and persist_clear() erases it in steps that keep flash
+    // latched. fault_code is written first: it is the truth for this firmware.
+    if (err == ESP_OK) err = set_fault_key(h, KEY_FAULT_LATCH, 1);
     if (err == ESP_OK) err = nvs_commit(h);
     nvs_close(h);
     if (err != ESP_OK) ESP_LOGE(TAG, "fault persist: %s", esp_err_to_name(err));

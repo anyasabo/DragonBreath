@@ -143,7 +143,7 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
   - The same check counts the URI handlers against `max_uri_handlers` ([db_portal.c:993][db-uri-max], 48, with 42 in use: 14 of dc_portal, 21 of pb_httpd, 7 of db_portal). If fewer than 4 are free, it fails. It also counts the product routes against `ROUTES_MAX` of `pb_httpd.c` (48, 28 in use). Raise the limit to 80 in C2 and change the grep in `check_api_v2_contract.sh`.
   - Lint with `@redocly/cli lint`.
   - In CI, compare the document with the one of the last release tag that has it, with `oasdiff breaking`. A breaking change fails CI unless `info.version` has a new major number. `api/oasdiff-levels.txt` makes a removed optional response field an error: oasdiff rates it `info`.
-  - Done: `sh tests/check_openapi.sh` runs the three checks, in CI (job `api`) and locally. `tools/ci/install-oasdiff.sh` has the oasdiff version. The tests are in `tests/test_openapi_routes.py`.
+  - Done: `mise run check:openapi` (`tests/check_openapi.sh`) runs the three checks, in CI (job `checks`) and locally. `mise.toml` has the oasdiff and Redocly versions (B0). `redocly.yaml` extends `recommended-strict`, so a lint warning fails. The tests are in `tests/test_openapi_routes.py`.
 - **Acceptance:** A v1 route in the source and not in the document fails the check, and the reverse also. A v3 route in the source fails. A removed field fails `oasdiff`.
 - **Test first:** A document without `/api/v3/state` and a source with it. The route check must fail.
 - **Depends on:** nothing. **Size:** M.
@@ -299,9 +299,14 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
   - Add `mise.toml` at the root. It pins Node, uv and the CLI tools (oasdiff, `@redocly/cli`). It defines the tasks `build`, `test` and `check`. Sub-tasks: `build:ui`, `build:firmware`, `test:host`, `test:fuzz`, `check:openapi` and `check:api-v2`.
   - Move each inline CI step of `firmware-build.yml` and `release.yml` into a task. CI installs the tools with `jdx/mise-action` (pinned by SHA) and calls the same tasks.
   - The ESP-IDF container step calls the same script as `mise run build:firmware`.
-  - Inside `web/`, the npm scripts stay, and mise calls them. `mise.toml` replaces `web/.node-version`.
+  - Inside `web/`, the npm scripts stay, and mise calls them. The Node version is only in `mise.toml`: `web/` has no `.node-version`.
   - The devspace script (`~/dotfiles/devspaces/prusa.sh`) installs the tools with `mise install`. It replaces the separate oasdiff install.
   - Write the commands in `CLAUDE.md`.
+  - Done: `mise.lock` has the URL and the SHA-256 of each tool for each platform. The npm and pipx tools also lock their dependencies in `.mise/locks/`. `mise tasks` lists the tasks, also `test:python`, `test:coverage`, `check:workflows`, `check:cppcheck` and `check:firmware`. B1 adds `build:ui` and `test:ui`.
+  - Done: `tools/build-firmware.sh PROFILE ...` builds each profile of CI, and `tools/check-firmware.sh` has the ELF checks. The ESP-IDF container steps call these scripts. The release profile builds in `build-release/`, in CI and in `release.yml`.
+  - Done: `tests/check_workflows.py` (`check:workflows`) also fails on an action that is not pinned by SHA. A CI-only script (a tool install, the job summary, the release) is in `tools/ci/`.
+  - Done: the container jobs install only the mise tools that they use (`install_args`), and set `MISE_TASK_RUN_AUTO_INSTALL=false`.
+  - Done: esptool 5.7.0 has only a source package, and the pipx backend of mise installs only wheels. Thus `tools/ci/release-package.sh` has its version.
 - **Acceptance:** `mise run check` and `mise run test` pass locally and in CI. No CI step has a test or build command that is not a task.
 - **Test first:** A check script reads the `run:` lines of the workflows. It fails on a line that is not `mise run` or a task script. It fails before the change.
 - **Depends on:** nothing. **Size:** M.

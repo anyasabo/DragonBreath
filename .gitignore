@@ -30,3 +30,7 @@ hil-results/
 
 # Heater captures written by tools/capture.py (copy one to tests/captures/ to keep it)
 captures/
+
+# Host test coverage (tests/run_coverage.sh) and the extra-warnings build log
+coverage/
+build-extra-warnings.log

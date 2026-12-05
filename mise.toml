@@ -1,0 +1,73 @@
+# The tools and the tasks of DragonBreath (docs/ui-roadmap.md, D28 and B0).
+# Local runs and CI use the same tasks: `mise run check`, `mise run test`, `mise run build`.
+# CI installs these tools with jdx/mise-action. tests/check_workflows.py fails on a CI command
+# that is not a task, a task script or a script in tools/ci/.
+# mise.lock has the URL and the SHA-256 of each tool. The npm and pipx tools also lock their
+# dependencies (.mise/locks/). After a version change here, run `mise lock` and commit both.
+min_version = "2026.12.2"
+
+[settings]
+lockfile = true
+
+[tools]
+node = "26.14.0"
+uv = "0.13.13"
+"github:oasdiff/oasdiff" = "1.42.0"
+"npm:@redocly/cli" = "2.87.0"
+"pipx:gcovr" = "8.9"
+
+[tasks.build]
+description = "Build the firmware (dev profile)"
+run = [{ task = "build:firmware" }]
+
+[tasks."build:firmware"]
+description = "Build firmware profiles: mise run build:firmware [PROFILE ...] (default dev)"
+run = "sh tools/build-firmware.sh"
+
+[tasks.test]
+description = "Run the host tests and the Python tests"
+depends = ["test:host", "test:python"]
+
+[tasks."test:host"]
+description = "Build and run the C host tests (CC and HOST_TEST_CFLAGS select the compiler)"
+run = "sh tests/run_host_tests.sh"
+
+[tasks."test:python"]
+description = "Run the Python tests of tests/"
+run = "python3 -m unittest discover -s tests -p 'test_*.py'"
+
+[tasks."test:fuzz"]
+description = "Fuzz the HTTP handlers: mise run test:fuzz [SECONDS]"
+run = "sh tests/run_fuzz.sh"
+
+[tasks."test:coverage"]
+description = "Line coverage of the host tests (report only)"
+run = "sh tests/run_coverage.sh"
+
+[tasks.check]
+description = "Run the static checks"
+depends = ["check:openapi", "check:api-v2", "check:workflows", "check:cppcheck"]
+
+[tasks."check:openapi"]
+description = "Check api/openapi.yaml: the routes, the Redocly lint and oasdiff breaking"
+run = "sh tests/check_openapi.sh"
+
+[tasks."check:api-v2"]
+description = "Check the API v2 contract and the dashboard ownership"
+run = "sh tests/check_api_v2_contract.sh"
+
+[tasks."check:workflows"]
+description = "Check that CI calls only tasks and pins each action by SHA"
+run = "uv run --quiet --script tests/check_workflows.py"
+
+[tasks."check:cppcheck"]
+description = "cppcheck over components/ and main/ (skipped if cppcheck is missing)"
+run = "sh tests/run_cppcheck.sh"
+
+[tasks."check:firmware"]
+description = "ELF and stack checks of a release build: mise run check:firmware [BUILD_DIR]"
+run = "sh tools/check-firmware.sh"
+
+[tasks.sbom]
+description = "SBOM, license check and scans: mise run sbom create BUILD_DIR OUT_DIR"
+run = "sh tools/sbom/sbom.sh"

@@ -10,6 +10,19 @@ This fork runs on the chamber heater of Anya's Prusa CORE One L. Commit to `fork
 - Use static analysis and tests where possible. If a check can find a problem earlier, add the check.
 - Define each fact in one place: a version, a command, a schema, a code. Generate the other uses from it. CI calls the same scripts as a local run.
 
+## Commands
+
+mise is the task runner and pins the tools (`mise.toml`, `mise.lock`). CI calls the same tasks. `mise tasks` lists them.
+
+- `mise install`: install the tools. The devspace script does it in each new container.
+- `mise run check`: the static checks (OpenAPI, API v2 contract, workflows, cppcheck). `check:api-v2` needs `managed_components/` from a firmware build.
+- `mise run test`: the C host tests and the Python tests.
+- `mise run build:firmware [PROFILE ...]`: build firmware profiles (`dev`, `release`, `hil-devboard`, `hil-devboard-uart`, `debug-devboard-native`, `extra-warnings`). The script `tools/build-firmware.sh` lists the build directories.
+- `mise run check:firmware [BUILD_DIR]`: the ELF and stack checks of a release build.
+- `mise run test:fuzz [SECONDS]`, `mise run test:coverage`, `mise run sbom create BUILD_DIR OUT_DIR`.
+- In the devspace, run each heavy task with the lock: `flock /workspaces/prusa/.heavy.lock nice -n 10 mise run test`.
+- A CI step runs only `mise run TASK`, a task script or a script in `tools/ci/`. `mise run check:workflows` checks it.
+
 ## Web UI
 
 The web UI (`web/`) is the control page of the heater. A person opens it on a phone next to the printer or on a desktop, on the home LAN. The plan is `docs/ui-roadmap.md`.

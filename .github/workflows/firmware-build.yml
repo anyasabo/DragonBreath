@@ -19,6 +19,11 @@ on:
       - 'sdkconfig.debug-*'
       - 'tools/*.py'
       - 'tools/idf-build.sh'
+      - 'mise.toml'
+      - 'mise.lock'
+      - '.mise/**'
+      - 'tools/build-firmware.sh'
+      - 'tools/check-firmware.sh'
       - '.idf-version'
       - 'tools/elf_check*'
       - 'tools/cppcheck-defs.h'
@@ -41,6 +46,11 @@ on:
       - 'sdkconfig.debug-*'
       - 'tools/*.py'
       - 'tools/idf-build.sh'
+      - 'mise.toml'
+      - 'mise.lock'
+      - '.mise/**'
+      - 'tools/build-firmware.sh'
+      - 'tools/check-firmware.sh'
       - '.idf-version'
       - 'tools/elf_check*'
       - 'tools/cppcheck-defs.h'
@@ -69,20 +79,25 @@ jobs:
   # the coverage job) to the new Ubuntu release at each release.
   # ASan and LSan run in the default Docker seccomp profile. If LSan fails
   # with a ptrace error, add `options: --security-opt seccomp=unconfined`.
+  # The container jobs install only the mise tools that they use (install_args),
+  # and MISE_TASK_RUN_AUTO_INSTALL=false stops `mise run` from installing the rest.
   host-tests:
     name: host-tests (${{ matrix.name }})
     runs-on: ubuntu-latest
     container: ubuntu:26.10@sha256:29ac5e68db830ab61b7d77c1ffdb78c73f0631de88a5d77bf4399868f64f38dd
+    env:
+      MISE_TASK_RUN_AUTO_INSTALL: 'false'
     strategy:
       fail-fast: false
       matrix:
         include:
           # The gcc entry also checks the API v3 documents against api/openapi.yaml
-          # (tests/run_api_v3_host_test.sh). That step needs uv.
+          # (tests/run_api_v3_host_test.sh) and parses the metrics text with
+          # prometheus-client (tests/run_metrics_fmt_host_test.sh). Both need uv.
           - name: gcc
             cc: gcc-16
             cflags: ''
-            api_schema: require
+            require: require
           - name: gcc-asan-ubsan
             cc: gcc-16
             cflags: -fsanitize=address,undefined -fno-sanitize-recover=all -g
@@ -92,131 +107,107 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # clang uses the newest GCC that has libstdc++ headers. Without
+      # libstdc++-16-dev, it selects GCC 15 and -Werror stops the build
+      # (-Wgcc-install-dir-libstdcxx). Fork-only: git is for the host tests that
+      # fetch dc_pid at a commit (tests/fetch_dc_pid.sh). python3-yaml:
+      # tools/gen_api_v3.py writes the API v3 headers (tests/gen_api_v3.sh).
       - name: Install compilers
-        # clang uses the newest GCC that has libstdc++ headers. Without
-        # libstdc++-16-dev, it selects GCC 15 and -Werror stops the build
-        # (-Wgcc-install-dir-libstdcxx). Fork-only: git is for the host tests that
-        # fetch dc_pid at a commit (tests/fetch_dc_pid.sh). Fork-only: clang-23
-        # from apt.llvm.org, the clang of the devspace (tools/ci/install-llvm.sh).
-        # python3-yaml: tools/gen_api_v3.py writes the API v3 headers (tests/gen_api_v3.sh).
-        run: |
-          apt-get update
-          apt-get install -y --no-install-recommends ca-certificates curl git gcc-16 libstdc++-16-dev libc6-dev python3-yaml pipx
-          case "${{ matrix.cc }}" in clang-*) sh tools/ci/install-llvm.sh "${{ matrix.cc }}" ;; esac
-          if [ "${{ matrix.api_schema }}" = require ]; then pipx install uv && echo "$HOME/.local/bin" >> "$GITHUB_PATH"; fi
-          "${{ matrix.cc }}" --version
+        run: sh tools/ci/apt-install.sh ca-certificates curl git gcc-16 libstdc++-16-dev libc6-dev python3-yaml
+
+      # Fork-only: clang-23 from apt.llvm.org, the clang of the devspace.
+      - name: Install clang
+        if: startsWith(matrix.cc, 'clang')
+        run: sh tools/ci/install-llvm.sh ${{ matrix.cc }}
+
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          install_args: uv
 
       - name: Run host tests
         env:
           CC: ${{ matrix.cc }}
           HOST_TEST_CFLAGS: ${{ matrix.cflags }}
-          API_SCHEMA: ${{ matrix.api_schema }}
-        run: sh tests/run_host_tests.sh
+          API_SCHEMA: ${{ matrix.require }}
+          METRICS_PARSE: ${{ matrix.require }}
+        run: mise run test:host
 
-  # The API contract: api/openapi.yaml against the routes of the source, the Redocly
-  # lint, and oasdiff against the document of the last release tag. The same script as
-  # local runs. The tags are necessary for the oasdiff base.
-  api:
+  # The static checks that need no ESP-IDF build: api/openapi.yaml against the
+  # routes of the source, the Redocly lint and oasdiff against the document of the
+  # last release tag (the tags are the oasdiff base), the workflow check, and the
+  # Python tests of tests/.
+  checks:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
-      - name: Install uv and oasdiff
-        run: |
-          command -v uv >/dev/null 2>&1 || pipx install uv
-          sudo sh tools/ci/install-oasdiff.sh
-          node --version
-
-      - name: Test the OpenAPI checks
-        run: python3 -m unittest tests/test_openapi_routes.py tests/test_gen_api_v3.py
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
 
       - name: Check the OpenAPI document
         env:
           OPENAPI_TOOLS: require
-        run: sh tests/check_openapi.sh
+        run: mise run check:openapi
+
+      - name: Check the workflows
+        run: mise run check:workflows
+
+      - name: Python tests
+        run: mise run test:python
 
   # Line coverage of the host tests (gcc --coverage + gcovr). Report only: no
   # coverage number fails the job.
   coverage:
     runs-on: ubuntu-latest
     container: ubuntu:26.10@sha256:29ac5e68db830ab61b7d77c1ffdb78c73f0631de88a5d77bf4399868f64f38dd
+    env:
+      MISE_TASK_RUN_AUTO_INSTALL: 'false'
     steps:
-      - name: Install tools
-        run: |
-          apt-get update
-          apt-get install -y --no-install-recommends ca-certificates curl git gcc-16 libc6-dev pipx python3-yaml
-
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Run host tests with coverage
-        # Use a relative path: in a container job, github.workspace is the
-        # path on the host, not the path in the container.
-        env:
-          CC: gcc-16
-          HOST_TEST_CFLAGS: --coverage -O0
-        run: |
-          export TMPDIR="$PWD/coverage-obj"
-          mkdir -p "$TMPDIR"
-          sh tests/run_host_tests.sh
+      - name: Install tools
+        run: sh tools/ci/apt-install.sh ca-certificates curl git gcc-16 libc6-dev python3-yaml
 
-      - name: Coverage report
-        run: |
-          mkdir -p coverage-html
-          pipx run gcovr==8.9 --gcov-executable gcov-16 \
-            --root . --filter 'components/' coverage-obj \
-            --txt coverage.txt --html-details coverage-html/index.html
-          cat coverage.txt
-          {
-            echo '## Host test coverage (components/)'
-            echo '```'
-            cat coverage.txt
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          install_args: uv pipx:gcovr
+
+      - name: Run host tests with coverage
+        run: mise run test:coverage
 
       - name: Upload coverage report
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: host-test-coverage
-          path: coverage-html/
+          path: coverage/html/
 
-  # E1 static analysis: cppcheck over OUR OWN code (components/ + main/). Fails on
-  # any error/warning/performance/portability finding (--error-exitcode). The C
-  # `error` checks are always on. tools/cppcheck-defs.h removes the GNU asm labels
-  # on the extern binary-blob symbols, which cppcheck cannot parse. Other false
-  # positives are suppressed inline at the site with a justification; the
-  # missing-ESP-IDF-headers noise and the normal-check-level branch-limit note are
-  # suppressed globally (informational). The container gives a current Cppcheck
-  # (2.21 in Ubuntu 26.10); ubuntu-24.04 has 2.13.
+  # E1 static analysis: cppcheck over our own code (tests/run_cppcheck.sh). The
+  # container gives a current Cppcheck (2.21 in Ubuntu 26.10); ubuntu-24.04 has 2.13.
   cppcheck:
     runs-on: ubuntu-latest
     container: ubuntu:26.10@sha256:29ac5e68db830ab61b7d77c1ffdb78c73f0631de88a5d77bf4399868f64f38dd
+    env:
+      MISE_TASK_RUN_AUTO_INSTALL: 'false'
     steps:
-      - name: Install cppcheck
-        run: |
-          apt-get update
-          apt-get install -y --no-install-recommends cppcheck
-          cppcheck --version
-
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Static analysis (cppcheck)
-        run: |
-          INCS=""
-          for d in components/*/include; do INCS="$INCS -I$d"; done
-          cppcheck \
-            --include=tools/cppcheck-defs.h \
-            --enable=warning,performance,portability \
-            --inline-suppr \
-            --suppress=missingInclude \
-            --suppress=missingIncludeSystem \
-            --suppress=normalCheckLevelMaxBranches \
-            --error-exitcode=2 \
-            --std=c11 \
-            $INCS \
-            components/ main/
+      - name: Install cppcheck
+        run: sh tools/ci/apt-install.sh ca-certificates cppcheck
 
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          install: false
+
+      - name: Static analysis (cppcheck)
+        env:
+          CPPCHECK: require
+        run: mise run check:cppcheck
+
+  # The ESP-IDF steps run in the container of espressif/esp-idf-ci-action, which
+  # has no mise. They call the scripts of the mise tasks: tools/build-firmware.sh
+  # (build:firmware), tools/check-firmware.sh (check:firmware) and tools/sbom/sbom.sh
+  # (sbom).
   build:
     needs: [host-tests]
     runs-on: ubuntu-26.04
@@ -225,13 +216,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Read ESP-IDF version
-        run: |
-          v="$(tr -d '[:space:]' < .idf-version)"
-          if ! printf '%s\n' "$v" | grep -Eq '^v[0-9]+\.[0-9]+(\.[0-9]+)?$'; then
-            echo "::error file=.idf-version::'$v' is not an ESP-IDF tag (vX.Y or vX.Y.Z)"
-            exit 1
-          fi
-          echo "IDF_VERSION=$v" >> "$GITHUB_ENV"
+        run: sh tools/ci/idf-version.sh
 
       # ccache for the ESP-IDF builds. The espressif/idf image has ccache and sets
       # IDF_CCACHE_ENABLE=1. The esp-idf-ci-action container mounts the
@@ -245,52 +230,20 @@ jobs:
           restore-keys: |
             ccache-${{ env.IDF_VERSION }}-
 
-      # The host-tests job runs every host test. This step runs the metrics test once
-      # more with the prometheus-client parse check, which needs Python and uv.
-      - name: Test Prometheus metrics writer (exact text, chunking, prometheus-client parse)
-        env:
-          METRICS_PARSE: require
-        run: |
-          command -v uv >/dev/null 2>&1 || pipx install uv
-          sh tests/run_metrics_fmt_host_test.sh
-
-      - name: Test HTTP body reads (parts, timeouts, stalled client)
-        run: sh tests/run_httpd_body_host_test.sh
-
-      - name: Test HIL scenario runner
-        run: python3 -m unittest tests/test_hil_runner.py
-
-      - name: Test network smoke-test tool against a mock API v2 server
-        run: python3 -m unittest tests/test_smoke.py
-
-      - name: Test capture, analysis and replay tools
-        run: python3 -m unittest tests/test_capture_tools.py
-
-      - name: Test ELF check and RAM treemap tools
-        run: python3 -m unittest tests/test_elf_tools.py
-
-      - name: Test JTAG stack sampler (fake OpenOCD)
-        run: python3 -m unittest tests/test_jtag_profile.py
-
-      - name: Check script dependencies (PEP 723)
-        run: python3 -m unittest tests/test_script_deps.py
-
-      - name: Test the license check of the SBOM tools
-        run: python3 -m unittest tests/test_license_check.py
-
-      - name: Test flash.py helpers
-        run: python3 -m unittest tests/test_flash_tool.py
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          install: false
 
       # E1 warnings-as-errors: enforced inside the build itself — the top-level
       # CMakeLists applies `-Wall -Wextra -Werror` PRIVATE to every first-party pb_*
-      # and db_* component (never to ESP-IDF's own code). The default + HIL builds here and
-      # the release build in release.yml all fail on any warning in our components
-      # (verified clean under default AND sdkconfig.release).
+      # and db_* component (never to ESP-IDF's own code). All profiles here and
+      # the release build in release.yml fail on any warning in our components.
       #
       # E1 dependency-lock validation is NOT a git-diff gate here. The fork commits
       # `dependencies.lock`, but the lock records the ESP-IDF version of the local
       # build. If the CI ESP-IDF version is different, the build solves again and
       # writes a new lock. The pins in main/idf_component.yml are commit hashes.
+      # The dev profile (build/) also runs the first-heat check.
       - name: Build (ESP-IDF ${{ env.IDF_VERSION }})
         uses: espressif/esp-idf-ci-action@9d38657f3d789ca759b2b37aaf5ceffbc42c4f0d # v1
         with:
@@ -300,7 +253,7 @@ jobs:
           extra_docker_args: >-
             -e CCACHE_MAXSIZE=500M
             -e CCACHE_DIR=/app/${{ github.repository }}/.ccache
-          command: ccache --zero-stats && idf.py build
+          command: sh tools/build-firmware.sh dev
 
       # SBOM, license check and vulnerability scans: tools/sbom/sbom.sh, the same script as
       # local runs. "create" is offline and reads build/project_description.json, which has
@@ -323,16 +276,7 @@ jobs:
           VULNCHECK_TOKEN: ${{ secrets.VULNCHECK_TOKEN }}
           # Optional: an NVD API key makes esp-idf-sbom check faster.
           NVDAPIKEY: ${{ secrets.NVDAPIKEY }}
-        run: |
-          sudo sh tools/ci/install-scanners.sh
-          sudo chown -R "$(id -u)" build/sbom
-          sh tools/sbom/sbom.sh scan build/sbom
-          if [ -n "$VULNCHECK_TOKEN" ]; then
-            sh tools/sbom/sbom.sh nvdpp build/sbom
-          else
-            printf '## NVD++\n\n- Not run: the secret VULNCHECK_TOKEN is not set.\n' >> build/sbom/summary.md
-          fi
-          cat build/sbom/summary.md >> "$GITHUB_STEP_SUMMARY"
+        run: sh tools/ci/sbom-scan.sh build/sbom
 
       - name: Upload SBOM
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -342,40 +286,35 @@ jobs:
             build/sbom/*
             !build/sbom/.venv
 
+      # It reads the dc_ui page of managed_components/, which the build downloads.
       - name: Check API v2 contract and shared dashboard ownership
-        run: |
-          sh tests/check_api_v2_contract.sh
+        run: mise run check:api-v2
 
-      - name: Check that the production build enforces the first-heat check
-        run: sh tests/check_first_heat_enforced.sh build
+      # The release profile (build-release/, as release.yml builds it) with
+      # -fstack-usage (DB_STACK_USAGE): the .su files do not change the image.
+      - name: Build release profile (ESP-IDF ${{ env.IDF_VERSION }})
+        uses: espressif/esp-idf-ci-action@9d38657f3d789ca759b2b37aaf5ceffbc42c4f0d # v1
+        with:
+          esp_idf_version: ${{ env.IDF_VERSION }}
+          target: esp32c3
+          path: '.'
+          extra_docker_args: >-
+            -e CCACHE_MAXSIZE=500M
+            -e CCACHE_DIR=/app/${{ github.repository }}/.ccache
+          command: sh tools/build-firmware.sh release
 
       # Static checks on the release ELF: the calls that the control task can
       # reach (log, printf, soft double, blocking, malloc) against the allowlist,
       # the worst-case stack of each task (-fstack-usage), and a RAM treemap.
-      - name: Static ELF checks on the release profile (ESP-IDF ${{ env.IDF_VERSION }})
+      - name: Static ELF checks on the release profile
         uses: espressif/esp-idf-ci-action@9d38657f3d789ca759b2b37aaf5ceffbc42c4f0d # v1
         with:
           esp_idf_version: ${{ env.IDF_VERSION }}
           target: esp32c3
           path: '.'
-          extra_docker_args: >-
-            -e CCACHE_MAXSIZE=500M
-            -e CCACHE_DIR=/app/${{ github.repository }}/.ccache
-          command: |
-            set -e
-            idf.py -B build-release-check \
-              -DSDKCONFIG="$PWD/build-release-check/sdkconfig.profile" \
-              -DSDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.release" \
-              -DDB_STACK_USAGE=ON \
-              build
-            python3 tools/elf_check.py --ci --stack \
-              --allowlist tools/elf_check_allowlist.txt \
-              build-release-check/dragonbreath.elf
-            python3 tools/ram_treemap.py --top 30 \
-              -o build-release-check/ram-treemap.svg \
-              build-release-check/dragonbreath.map
+          command: sh tools/check-firmware.sh build-release
 
-      - name: Build safe dev-board HIL profile (ESP-IDF ${{ env.IDF_VERSION }})
+      - name: Build safe dev-board HIL profiles (ESP-IDF ${{ env.IDF_VERSION }})
         uses: espressif/esp-idf-ci-action@9d38657f3d789ca759b2b37aaf5ceffbc42c4f0d # v1
         with:
           esp_idf_version: ${{ env.IDF_VERSION }}
@@ -384,36 +323,7 @@ jobs:
           extra_docker_args: >-
             -e CCACHE_MAXSIZE=500M
             -e CCACHE_DIR=/app/${{ github.repository }}/.ccache
-          command: |
-            set -e   # a failed idf.py must fail the step, not be masked by the next command
-            idf.py -B build-hil-devboard \
-              -DSDKCONFIG="$PWD/build-hil-devboard/sdkconfig.profile" \
-              -DSDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.hil-devboard" \
-              build
-            sh tests/check_hil_compileout.sh build-hil-devboard
-            idf.py -B build-hil-devboard-uart \
-              -DSDKCONFIG="$PWD/build-hil-devboard-uart/sdkconfig.profile" \
-              -DSDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.hil-devboard-uart" \
-              build
-            sh tests/check_hil_compileout.sh build-hil-devboard-uart
-
-      - name: Build native-USB production-network debug profile (ESP-IDF ${{ env.IDF_VERSION }})
-        uses: espressif/esp-idf-ci-action@9d38657f3d789ca759b2b37aaf5ceffbc42c4f0d # v1
-        with:
-          esp_idf_version: ${{ env.IDF_VERSION }}
-          target: esp32c3
-          path: '.'
-          extra_docker_args: >-
-            -e CCACHE_MAXSIZE=500M
-            -e CCACHE_DIR=/app/${{ github.repository }}/.ccache
-          command: |
-            set -e
-            idf.py -B build-debug-devboard-native \
-              -DSDKCONFIG="$PWD/build-debug-devboard-native/sdkconfig.profile" \
-              -DSDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.debug-devboard-native" \
-              build
-            sh tests/check_devboard_compileout.sh build-debug-devboard-native
-            ccache --show-stats   # hit rate of all builds in this job
+          command: sh tools/build-firmware.sh hil-devboard hil-devboard-uart debug-devboard-native
 
       # Report only: DB_EXTRA_WARNINGS adds -Wdouble-promotion, -Wshadow, -Wformat=2,
       # -Wundef and -Wstrict-prototypes as warnings, not errors. The job summary shows
@@ -428,53 +338,29 @@ jobs:
           extra_docker_args: >-
             -e CCACHE_MAXSIZE=500M
             -e CCACHE_DIR=/app/${{ github.repository }}/.ccache
-          command: |
-            set -eo pipefail
-            idf.py -B build-extra-warnings \
-              -DSDKCONFIG="$PWD/build-extra-warnings/sdkconfig.profile" \
-              -DDB_EXTRA_WARNINGS=ON \
-              build 2>&1 | tee build-extra-warnings.log
+          command: sh tools/build-firmware.sh extra-warnings
 
       - name: Count extra warnings
         continue-on-error: true
-        run: |
-          {
-            echo '## Extra warnings (DB_EXTRA_WARNINGS=ON)'
-            echo 'Unique locations. "ESP-IDF" counts warnings in ESP-IDF headers that first-party code includes.'
-            echo
-            echo '| flag | first-party | dragon-core | ESP-IDF |'
-            echo '|---|---:|---:|---:|'
-            sed -nE '/^[^ :]+:[0-9]+:[0-9]+: warning: .*\[-W[^]]+\]$/p' build-extra-warnings.log | sort -u |
-              awk '{
-                flag = $NF; gsub(/[][]/, "", flag); src = $1
-                if (src ~ /managed_components\//) o = 2
-                else if (src ~ /\/esp-idf\/|^\/opt\/esp\/idf\//) o = 3
-                else o = 1
-                n[flag, o]++; f[flag] = 1
-              } END {
-                for (k in f) printf "| `%s` | %d | %d | %d |\n", k, n[k, 1], n[k, 2], n[k, 3]
-              }' | sort
-          } >> "$GITHUB_STEP_SUMMARY"
+        run: sh tools/ci/count-extra-warnings.sh build-extra-warnings.log
 
       # build/dragonbreath.bin is the dev profile (sdkconfig.defaults only: UART
       # console, no Power LED, no stack protector, no token requirement).
-      # build-release-check/dragonbreath.bin is the release profile, the image
+      # build-release/dragonbreath.bin is the release profile, the image
       # for a device (sdkconfig.release, as release.yml builds it).
-      # -fstack-usage (DB_STACK_USAGE) only writes .su files: the image equals a
-      # build without it.
       - name: Upload firmware artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dragonbreath-firmware
           path: |
             build/dragonbreath.bin
-            build-release-check/dragonbreath.bin
+            build-release/dragonbreath.bin
             build/bootloader/bootloader.bin
             build/partition_table/partition-table.bin
             build-hil-devboard/dragonbreath.bin
             build-hil-devboard-uart/dragonbreath.bin
             build-debug-devboard-native/dragonbreath.bin
-            build-release-check/ram-treemap.svg
+            build-release/ram-treemap.svg
           if-no-files-found: warn
 
   # Fork-only: the fork builds with the ESP-IDF in .idf-version (v6.1.x). This
@@ -494,9 +380,4 @@ jobs:
           esp_idf_version: v5.3.6
           target: esp32c3
           path: '.'
-          command: |
-            set -e
-            idf.py -B build-idf5-release \
-              -DSDKCONFIG="$PWD/build-idf5-release/sdkconfig.profile" \
-              -DSDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.release" \
-              build
+          command: BUILD_DIR=build-idf5-release sh tools/build-firmware.sh release

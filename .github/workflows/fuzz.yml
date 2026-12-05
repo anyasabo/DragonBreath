@@ -31,13 +31,19 @@ jobs:
       # headers of the newest GCC (see firmware-build.yml). python3-yaml:
       # tools/gen_api_v3.py writes the API v3 headers (tests/gen_api_v3.sh).
       - name: Install clang
-        run: |
-          apt-get update
-          apt-get install -y --no-install-recommends gcc-16 libstdc++-16-dev libc6-dev python3-yaml
-          sh tools/ci/install-llvm.sh 23
+        run: sh tools/ci/apt-install.sh gcc-16 libstdc++-16-dev libc6-dev python3-yaml
+
+      - name: Install LLVM
+        run: sh tools/ci/install-llvm.sh 23
+
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          install: false
 
       - name: Fuzz the HTTP handlers
-        run: tests/run_fuzz.sh 120
+        env:
+          MISE_TASK_RUN_AUTO_INSTALL: 'false'
+        run: mise run test:fuzz 120
 
       - name: Upload crash inputs
         if: failure()

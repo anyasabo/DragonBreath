@@ -2,8 +2,8 @@
 and of tests/openapi_breaking.sh (oasdiff against the document of the last release tag).
 
 The route check needs PyYAML. It runs with `uv run --script`, which reads its PEP 723 block.
-The breaking-change test needs oasdiff (tools/ci/install-oasdiff.sh): $OASDIFF, PATH or
-$DEVSPACE_DEPS/oasdiff.
+The breaking-change test needs oasdiff (mise.toml): $OASDIFF or PATH. Run it with
+`mise run test:python`.
 """
 
 import os
@@ -147,8 +147,7 @@ paths:
 
 
 def oasdiff():
-    for c in (os.environ.get("OASDIFF"), shutil.which("oasdiff"),
-              os.path.join(os.environ.get("DEVSPACE_DEPS", "/nonexistent"), "oasdiff", "oasdiff")):
+    for c in (os.environ.get("OASDIFF"), shutil.which("oasdiff")):
         if c and os.access(c, os.X_OK):
             return c
     raise unittest.SkipTest("oasdiff is not installed")

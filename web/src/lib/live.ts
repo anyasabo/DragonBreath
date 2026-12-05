@@ -10,6 +10,7 @@
 //   and polls GET /api/v3/state with a back-off. A poll that works opens the stream again.
 // The store has no framework code, so that the unit tests run it with fake timers.
 import type { Schemas } from '../api/client';
+import { addSample, type Sample } from './chart';
 import type { Connection } from './connection';
 
 type State = Schemas['State'];
@@ -43,6 +44,8 @@ export interface LiveSnapshot {
 	readonly connection: Connection;
 	/** The error code of the last failed poll, for example `auth_failed`. */
 	readonly pollError: Schemas['ErrorCode'] | null;
+	/** The samples of the chart (S11), of this boot only. */
+	readonly samples: readonly Sample[];
 }
 
 export class LiveState {
@@ -52,7 +55,8 @@ export class LiveState {
 		doc: null,
 		receivedAt: null,
 		connection: { kind: 'connecting' },
-		pollError: null
+		pollError: null,
+		samples: []
 	};
 	#stream: { close(): void } | null = null;
 	#watchdog: ReturnType<typeof setTimeout> | undefined;
@@ -95,11 +99,13 @@ export class LiveState {
 		if (cur !== null && cur.boot_id === doc.boot_id && doc.revision < cur.revision) {
 			return false;
 		}
+		const now = this.#deps.now();
 		this.#set({
 			doc,
-			receivedAt: this.#deps.now(),
+			receivedAt: now,
 			connection: { kind: 'online' },
-			pollError: null
+			pollError: null,
+			samples: addSample(this.#snap.samples, doc, now)
 		});
 		this.#armWatchdog();
 		return true;

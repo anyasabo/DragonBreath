@@ -156,6 +156,7 @@ static void make_states(state_case_t *c, size_t *n)
     c[i].in.snap.effective_fan_percent = 100;
     c[i].in.snap.power_on_remaining_s = 7200;
     c[i].in.snap.target_source = PB_TARGET_SOURCE_MANUAL;
+    c[i].in.snap.params.manual_target_c = 50.0f;   // the policy sets it at the start (post-clamp)
     i++;
 
     // A Manual run that replaced AUTO: AUTO starts again at the deadline.
@@ -174,6 +175,7 @@ static void make_states(state_case_t *c, size_t *n)
     c[i].in.snap.drying = true;
     c[i].in.snap.drying_remaining_s = 10800;
     c[i].in.snap.target_source = PB_TARGET_SOURCE_DRYING;
+    c[i].in.snap.params.dry_target_c = 55.0f;   // the policy sets the values at the start
     i++;
 
     c[i] = (state_case_t){ "fault", base_state() };

@@ -41,7 +41,7 @@
 	},
 	"params":	{
 		"heat":	{
-			"target_c":	45.0
+			"target_c":	50.0
 		},
 		"auto":	{
 			"bed_preheat":	{

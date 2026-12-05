@@ -619,6 +619,8 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
 ### S11. The live chart
 
 - **Change:** A plain SVG chart. The chamber and the target (a step line) on one axis. The PTC as a number, or on a second axis behind a toggle. Clock times on the time axis. A text summary, for example "Since 21:30: 27.1 to 48.9 °C, rising".
+  - Done: the card "Temperature" shows the last 30 min of this page. The page keeps the samples in memory, and a new `boot_id` clears them. The PTC is a number ("Heater element: 90.2 °C"), with no toggle. The chamber line is solid and the target line is dashed, with a text key, so the color is not the only sign. The SVG is hidden from a screen reader: the summary has the same data.
+  - Done: on the dev server, the mock moves the chamber and the PTC toward their values, so that the chart shows a line. The Playwright mode `batch` keeps the fixture values.
 - **Acceptance:** The summary changes with the data.
 - **Test first:** A unit test of the scale: a PTC of 95 °C does not change the chamber axis.
 - **Depends on:** S3. **Size:** M.

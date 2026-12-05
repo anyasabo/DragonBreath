@@ -71,6 +71,17 @@ describe('the live state', () => {
 		expect(live.snapshot.doc?.sensors.chamber.temperature_c).toBe(30);
 	});
 
+	test('each new document adds a sample, and a new boot clears them', () => {
+		const { live, stream } = setup();
+		live.start();
+		stream().handlers.onDoc(doc(7));
+		stream().handlers.onDoc(doc(8, 'boot-a', 25));
+		stream().handlers.onDoc(doc(6, 'boot-a', 99));
+		expect(live.snapshot.samples.map((x) => x.chamber)).toEqual([24.3, 25]);
+		stream().handlers.onDoc(doc(0, 'boot-b', 22));
+		expect(live.snapshot.samples.map((x) => x.chamber)).toEqual([22]);
+	});
+
 	test('a new boot_id takes a lower revision', () => {
 		const { live, stream } = setup();
 		live.start();

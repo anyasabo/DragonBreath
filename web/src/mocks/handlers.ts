@@ -47,6 +47,24 @@ function event(name: 'state' | 'telemetry', data: State, id?: string): string {
 	return `event: ${name}\n${id === undefined ? '' : `id: ${id}\n`}data: ${JSON.stringify(data)}\n\n`;
 }
 
+/**
+ * The dev server only (live mode): the chamber and the PTC move a little toward their values,
+ * so that the chart shows a line. The tests (batch mode) keep the fixture values.
+ */
+function warm(state: State): State {
+	const next = structuredClone(state);
+	const step = (s: Schemas['Sensor'], to: number, rate: number): void => {
+		if (s.temperature_c !== null) {
+			s.temperature_c = Math.round((s.temperature_c + (to - s.temperature_c) * rate) * 10) / 10;
+		}
+	};
+	const target = next.target.effective_c ?? 0;
+	const heats = next.heater.demand && target > 0;
+	step(next.sensors.chamber, heats ? target : 24.3, 0.05);
+	step(next.sensors.ptc, heats ? 95 : 30, 0.2);
+	return next;
+}
+
 /** The mode, the action and the reason after a command (simplified). */
 function applyCommand(state: State, command: CommandRequest['command']): State {
 	const next = structuredClone(state);
@@ -218,6 +236,7 @@ export function createHandlers(
 				start(controller) {
 					controller.enqueue(encoder.encode(first));
 					timer = setInterval(() => {
+						state = warm(state);
 						controller.enqueue(encoder.encode(event('telemetry', state)));
 					}, TELEMETRY_MS);
 					request.signal.addEventListener('abort', () => {

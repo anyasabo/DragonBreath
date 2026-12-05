@@ -2319,8 +2319,8 @@ static void test_boot_mode_needs_a_clean_reset(void)
     pb_policy_apply_boot_mode(false);
     CHECK(snapshot().mode == PB_MODE_OFF);
     CHECK(snapshot().source == DB_SOURCE_BOOT);
-    // The memory of armed AUTO is kept, so the next clean boot with "last"
-    // still knows it. (With "auto" there is nothing to keep.)
+    // "last": AUTO was not armed after the unclean boot, so the device forgets
+    // it, and a later power loss (a clean reset) does not arm AUTO.
     reset_fixture();
     pb_policy_load_params();
     CHECK(pb_policy_set_boot_mode(PB_BOOT_MODE_LAST) == PB_POLICY_OK);
@@ -2332,8 +2332,11 @@ static void test_boot_mode_needs_a_clean_reset(void)
     pb_policy_load_params();
     pb_policy_apply_boot_mode(false);
     CHECK(snapshot().mode == PB_MODE_OFF);
+    pb_policy_tick();                      // wakes the worker for the change
+    CHECK(pb_policy_persist_pending());
+    CHECK(nvs_read("md_auto_on") == 0);
     reboot_and_apply_boot_mode();
-    CHECK(snapshot().mode == PB_MODE_AUTO);
+    CHECK(snapshot().mode == PB_MODE_OFF);
 }
 
 // A failed save of the boot mode must fail the request, not report success
@@ -2355,35 +2358,48 @@ static void test_set_boot_mode_reports_a_failed_save(void)
     CHECK(nvs_read("md_boot") == PB_BOOT_MODE_OFF);
 }
 
-// A save that fails after md_boot is already in flash (a later key fails)
-// must not leave flash with another boot mode than RAM and the API. The next
-// write must rewrite every key.
-static void test_partial_failed_save_is_repaired(void)
+// A params pass that fails after some keys are in flash: if RAM then goes back
+// to the old value of such a key, the next pass must still write it. Else the
+// next boot reads another value than the API shows.
+static void test_partial_failed_pass_is_repaired(void)
 {
     reset_fixture();
     pb_policy_load_params();
-    CHECK(pb_policy_set_boot_mode(PB_BOOT_MODE_OFF) == PB_POLICY_OK);
-    // AUTO armed, but the md_auto_on write fails: the params stay dirty.
+    pb_policy_params_t p;
+    pb_policy_get_params(&p);
+    const float old_tgt = p.auto_target_c;
+    CHECK(old_tgt != 55.0f);
+    nvs_fail_key = "md_auto_on";
+    CHECK(pb_policy_set_auto(55.0f, 100.0f, false, DB_SOURCE_WEB,
+                             PB_POLICY_REVISION_ANY) == PB_POLICY_OK);
+    pb_policy_tick();
+    CHECK(pb_policy_persist_pending());          // md_auto_tgt lands, md_auto_on fails
+    CHECK(nvs_read("md_auto_tgt") == 5500);
+    CHECK(pb_policy_set_auto(old_tgt, 100.0f, false, DB_SOURCE_WEB,
+                             PB_POLICY_REVISION_ANY) == PB_POLICY_OK);
+    nvs_fail_key = NULL;
+    fake_now_us += 31LL * 1000000;
+    pb_policy_tick();
+    CHECK(pb_policy_persist_pending());
+    CHECK(nvs_read("md_auto_tgt") == (uint32_t)(old_tgt * 100.0f + 0.5f));
+    CHECK(nvs_read("md_auto_on") == 1);
+}
+
+// The boot mode save writes only md_boot, so a failing other key does not
+// fail it, and RAM, the API and flash agree.
+static void test_boot_mode_save_needs_only_its_key(void)
+{
+    reset_fixture();
+    pb_policy_load_params();
     nvs_fail_key = "md_auto_on";
     CHECK(pb_policy_set_auto(60.0f, 100.0f, false, DB_SOURCE_WEB,
                              PB_POLICY_REVISION_ANY) == PB_POLICY_OK);
     pb_policy_tick();
     CHECK(pb_policy_persist_pending());
-    // The person sets "auto". md_boot is written, md_auto_on fails again.
-    CHECK(pb_policy_set_boot_mode(PB_BOOT_MODE_AUTO) == PB_POLICY_PERSIST_FAILED);
-    pb_policy_params_t p;
-    pb_policy_get_params(&p);
-    CHECK(p.boot_mode == PB_BOOT_MODE_OFF);
-    // NVS works again. The retry must bring flash back to RAM.
+    CHECK(pb_policy_set_boot_mode(PB_BOOT_MODE_AUTO) == PB_POLICY_OK);
+    CHECK(pb_policy_get_boot_mode() == PB_BOOT_MODE_AUTO);
+    CHECK(nvs_read("md_boot") == PB_BOOT_MODE_AUTO);
     nvs_fail_key = NULL;
-    fake_now_us += 31LL * 1000000;
-    pb_policy_tick();
-    CHECK(pb_policy_persist_pending());
-    CHECK(nvs_read("md_boot") == PB_BOOT_MODE_OFF);
-    CHECK(nvs_read("md_auto_on") == 1);
-    // The next boot agrees with what the API showed: OFF.
-    reboot_and_apply_boot_mode();
-    CHECK(snapshot().mode == PB_MODE_OFF);
 }
 
 // A stored target above a lowered maximum stays in flash ("a higher maximum
@@ -2406,24 +2422,6 @@ static void test_failed_write_keeps_stored_values_above_max(void)
     CHECK(nvs_read("md_auto_on") == 1);
     CHECK(!nvs_has("md_last"));                  // never written
     CHECK(nvs_read("md_dry_tgt") == 6500);       // the stored value stays
-}
-
-// After a failed boot mode save, flash must not keep the rejected value until
-// the next retry: a power loss in that window arms AUTO at the next boot.
-static void test_failed_boot_mode_save_restores_flash_at_once(void)
-{
-    reset_fixture();
-    pb_policy_load_params();
-    CHECK(pb_policy_set_boot_mode(PB_BOOT_MODE_OFF) == PB_POLICY_OK);
-    nvs_fail_key = "md_auto_on";
-    CHECK(pb_policy_set_auto(60.0f, 100.0f, false, DB_SOURCE_WEB,
-                             PB_POLICY_REVISION_ANY) == PB_POLICY_OK);
-    pb_policy_tick();
-    CHECK(pb_policy_persist_pending());
-    CHECK(pb_policy_set_boot_mode(PB_BOOT_MODE_AUTO) == PB_POLICY_PERSIST_FAILED);
-    // No tick, no retry: flash already has the old value again.
-    CHECK(nvs_read("md_boot") == PB_BOOT_MODE_OFF);
-    nvs_fail_key = NULL;
 }
 
 // The same boot mode again must not report "saved" while a save is pending.
@@ -2530,9 +2528,9 @@ int main(void)
     test_auto_memory_change_marks_params_dirty();
     test_boot_mode_needs_a_clean_reset();
     test_set_boot_mode_reports_a_failed_save();
-    test_partial_failed_save_is_repaired();
+    test_partial_failed_pass_is_repaired();
+    test_boot_mode_save_needs_only_its_key();
     test_failed_write_keeps_stored_values_above_max();
-    test_failed_boot_mode_save_restores_flash_at_once();
     test_same_boot_mode_again_saves_or_reports();
     test_reset_reason_rule();
     test_boot_mode_auto_heats_when_the_printer_asks();

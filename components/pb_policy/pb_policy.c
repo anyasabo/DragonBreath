@@ -570,8 +570,6 @@ void pb_policy_apply_boot_mode(bool clean_reset)
     bool want = bm == PB_BOOT_MODE_AUTO
                 || (bm == PB_BOOT_MODE_LAST && s.params.auto_armed);
     bool blocked = pb_heater_is_faulted() || pb_heater_is_inhibited();
-    // Keep auto_armed as it is after an unclean reset: the next clean boot
-    // with "last" still knows that AUTO was armed.
     bool armed = false;
     if (want && clean_reset && !blocked && s.mode == PB_MODE_OFF) {
         // The same AUTO "waiting" state as a run that returns to AUTO (#72):
@@ -589,6 +587,13 @@ void pb_policy_apply_boot_mode(bool clean_reset)
         s.local_power_deadline_us = 0;
         revision_advance_locked(DB_SOURCE_BOOT);
         armed = true;
+    } else if (s.params.auto_armed && s.mode == PB_MODE_OFF) {
+        // AUTO is not armed after this boot (an unclean reset, a latched
+        // fault, or boot mode off), so forget it. Else "last" re-arms AUTO at
+        // a later power loss, when AUTO was not armed. The tick wakes the
+        // persistence worker for the change.
+        s.params.auto_armed = false;
+        s.params_dirty = true;
     }
     xSemaphoreGive(s_lock);
     if (armed) {
@@ -612,33 +617,35 @@ pb_policy_result_t pb_policy_set_boot_mode(pb_boot_mode_t mode)
     if (!s_lock || (mode != PB_BOOT_MODE_OFF && mode != PB_BOOT_MODE_AUTO
                     && mode != PB_BOOT_MODE_LAST))
         return PB_POLICY_INVALID;
-    // Save in the call: the HTTP caller must learn about a failed save. A
-    // silent failure from "auto" to "off" would re-arm AUTO at the next boot.
+    // Save in the call, and only the md_boot key, before RAM changes. One NVS
+    // set is atomic: if it fails, flash and RAM keep the old value, and the
+    // HTTP caller learns about it. A write of the full params could fail on a
+    // later key after md_boot was in flash, and then RAM and flash disagree.
+    // The value is written also if it is the same (NVS skips an equal value),
+    // so "OK" always means that flash holds it.
+    // The persist lock serializes this with the worker, which also writes
+    // md_boot (from RAM, so with the same value after this call).
     if (s_persist_lock) xSemaphoreTake(s_persist_lock, portMAX_DELAY);
-    xSemaphoreTake(s_lock, portMAX_DELAY);
-    pb_boot_mode_t old = s.params.boot_mode;
-    if (old != mode) {
-        s.params.boot_mode = mode;
-        s.params_dirty = true;
+    nvs_handle_t h;
+    esp_err_t err = nvs_open(PB_NVS_NAMESPACE, NVS_READWRITE, &h);
+    bool set = false;
+    if (err == ESP_OK) {
+        err = nvs_set_u32(h, PB_NVS_KEY_BOOT_MODE, (uint32_t)mode);
+        set = err == ESP_OK;
+        if (set) err = nvs_commit(h);
+        nvs_close(h);
     }
-    xSemaphoreGive(s_lock);
-    // Also write if the value is the same: a failed save before can have left
-    // another md_boot in flash. persist_pending_locked() does nothing if the
-    // params are clean, so "OK" then means that flash has this value.
-    bool attempted = false;
-    esp_err_t err = persist_pending_locked(&attempted);
-    if (err != ESP_OK) {
-        // Keep RAM equal to flash. The params stay dirty for the other fields.
+    if (set) {
+        // The set is in flash (ESP-IDF NVS writes each set at once), also if
+        // the commit failed. Make RAM agree.
         xSemaphoreTake(s_lock, portMAX_DELAY);
-        if (s.params.boot_mode == mode) s.params.boot_mode = old;
+        s.params.boot_mode = mode;
         xSemaphoreGive(s_lock);
-        // md_boot can be in flash with the rejected value (a later key
-        // failed). Write the old value at once, not at the next retry: a power
-        // loss in between would arm AUTO against what the API reported. The
-        // result does not change the answer: the save failed.
-        (void)persist_pending_locked(&attempted);
+        s_written.boot_mode = mode;
     }
     if (s_persist_lock) xSemaphoreGive(s_persist_lock);
+    if (err != ESP_OK)
+        ESP_LOGE(TAG, "boot mode save failed (%s)", esp_err_to_name(err));
     return err == ESP_OK ? PB_POLICY_OK : PB_POLICY_PERSIST_FAILED;
 }
 

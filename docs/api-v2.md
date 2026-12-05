@@ -735,8 +735,11 @@ These predate/sit beside the versioned control surface and are stable:
 - `POST /api/v2/boot-inactive` — authenticated. Sets the **inactive OTA slot** as the
   boot partition and reboots into it — revert to stock (if that slot holds a
   `panda_breath` image) or roll back to a previous DragonBreath version. Only moves
-  the boot pointer; **no flash write.** **Refused while the heater is armed/on** and
-  returns `409 empty_slot` if the inactive slot has no bootable image. See
+  the boot pointer; **no flash write.** **Refused while the heater is armed/on**,
+  refused with `409 fault_latched` while a rollback can lose a safety latch (the
+  write of the legacy key `fault_latch` is not done, or the boot could not read
+  the fault keys), and returns `409 empty_slot` if the inactive slot has no
+  bootable image. See
   `inactive_slot` on `/info` for what will boot.
 - `POST /api/v2/factory-reset` — authenticated. **Refused while heating.** Requires
   explicit confirmation `confirm=factory-reset` (query or urlencoded body) or it

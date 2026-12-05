@@ -752,103 +752,62 @@ static void t_legacy_clear_each_step_fails(void)
         }
 }
 
-// A latch that a6e5b0d wrote has only fault_code. The boot restore adds the
-// legacy key, so a later rollback to older firmware still sees the latch.
+// The tick retry after a boot (the first retry waits for 2 s uptime).
+static void retry_tick(void)
+{
+    sensors(25.0f, 25.0f);
+    advance_ms(5000);
+    tick();
+}
+
+// A latch that a6e5b0d wrote has only fault_code. The retry after the boot adds
+// the legacy key, so a later rollback to older firmware still sees the latch.
+// Until then, the rollback guard refuses.
 static void t_restore_backfills_legacy_key(void)
 {
     env_nvs_write("fault_code", HOST_NVS_U8, PB_FAULT_PTC_OVERTEMP);
     boot();
     CHECK(pb_heater_is_faulted());
+    CHECK(pb_heater_rollback_can_lose_latch());
+    retry_tick();
     CHECK(nvs_u("fault_latch") == 1);
-    CHECK(pb_heater_fault_in_flash());
+    CHECK(nvs_u("fault_code") == PB_FAULT_PTC_OVERTEMP);
+    CHECK(!pb_heater_rollback_can_lose_latch());
     // A legacy key of 0 (an old clear) with a cause in fault_code: latched,
     // and the legacy key becomes 1.
     env_nvs_write("fault_latch", HOST_NVS_U8, 0);
     boot();
+    retry_tick();
     CHECK(nvs_u("fault_latch") == 1);
 }
 
-// The rollback guard needs to know whether a latch is in flash. A latch that
-// is only in RAM (the permanent inhibit) does not count: a rollback loses
-// nothing, and it can be the recovery from a bad image.
-static void t_fault_in_flash_only_for_persisted_latches(void)
-{
-    boot();
-    CHECK(!pb_heater_fault_in_flash());
-    start_heating(60.0f);
-    sensors(40.0f, 110.0f);
-    expect_trip(PB_FAULT_PTC_OVERTEMP, true);
-    CHECK(pb_heater_fault_in_flash());
-    sensors(25.0f, 25.0f);
-    CHECK(clear_fault() == ESP_OK);
-    CHECK(!pb_heater_fault_in_flash());
-    // The inhibit last: in this test environment it stays set until exit.
-    env->ctx = CTX_CONTROL;                      // control_task calls it
-    pb_heater_inhibit("task watchdog unavailable");
-    env->ctx = CTX_OTHER;
-    CHECK(pb_heater_is_faulted());
-    CHECK(!pb_heater_fault_in_flash());
-}
-
-// An unreadable store can hold a real latch: the rollback guard must count it.
-// That stays so after a clear that fails.
-static void t_fault_in_flash_when_unreadable(void)
-{
-    env_nvs_write("fault_code", HOST_NVS_U8, PB_FAULT_PTC_OVERTEMP);
-    env->nvs_fail_get = ESP_FAIL;
-    boot();
-    CHECK(pb_heater_fault_code() == PB_FAULT_NVS_UNREADABLE);
-    CHECK(pb_heater_fault_in_flash());
-    env->nvs_fail_set = ESP_FAIL;
-    sensors(25.0f, 25.0f);
-    CHECK(clear_fault() != ESP_OK);
-    CHECK(pb_heater_fault_in_flash());
-    // A later RAM-only latch replaces the fault code. Flash is still unknown.
-    env->ctx = CTX_CONTROL;
-    pb_heater_inhibit("task watchdog unavailable");
-    env->ctx = CTX_OTHER;
-    CHECK(pb_heater_fault_code() == PB_FAULT_INHIBITED);
-    CHECK(pb_heater_fault_in_flash());
-}
-
-// A successful clear writes "not latched", so flash is known again.
-static void t_fault_in_flash_unreadable_then_clear(void)
-{
-    env_nvs_write("fault_code", HOST_NVS_U8, PB_FAULT_PTC_OVERTEMP);
-    env->nvs_fail_get = ESP_FAIL;
-    boot();
-    CHECK(pb_heater_fault_in_flash());
-    sensors(25.0f, 25.0f);
-    CHECK(clear_fault() == ESP_OK);
-    CHECK(!pb_heater_fault_in_flash());
-}
-
-// A failed backfill at boot is retried by the tick, as a failed trip write is.
+// A failed backfill is retried on the next tick.
 static void t_backfill_failure_is_retried(void)
 {
     env_nvs_write("fault_code", HOST_NVS_U8, PB_FAULT_PTC_OVERTEMP);
-    env->nvs_fail_set = ESP_FAIL;
     boot();
-    CHECK(pb_heater_is_faulted());
+    env->nvs_fail_set = ESP_FAIL;
+    retry_tick();
     CHECK(nvs_u("fault_latch") == -1);
+    CHECK(pb_heater_rollback_can_lose_latch());
     env->nvs_fail_set = ESP_OK;
-    sensors(25.0f, 25.0f);
-    advance_ms(5000);
-    tick();
+    retry_tick();
     CHECK(nvs_u("fault_latch") == 1);
-    CHECK(nvs_u("fault_code") == PB_FAULT_PTC_OVERTEMP);
+    CHECK(!pb_heater_rollback_can_lose_latch());
 }
 
-// No backfill write when it is not needed: no latch, a legacy key of 1, or a
-// read error. An out-of-range fault_code gets it.
+// No backfill when it is not needed: no latch, a legacy key of 1, or a read
+// error. An out-of-range fault_code gets it, as EMERGENCY.
 static void t_backfill_only_when_needed(void)
 {
     boot();
+    retry_tick();
     CHECK(env->nvs_sets == 0);
     env_nvs_write("fault_latch", HOST_NVS_U8, 1);
     env_nvs_write("fault_code", HOST_NVS_U8, PB_FAULT_PTC_OVERTEMP);
     env->nvs_sets = 0;
     boot();
+    retry_tick();
     CHECK(env->nvs_sets == 0);
     env->nvs_fail_get = ESP_FAIL;
     env->nvs_sets = 0;
@@ -859,7 +818,69 @@ static void t_backfill_only_when_needed(void)
     env_nvs_write("fault_code", HOST_NVS_U8, 250);
     boot();
     CHECK(pb_heater_is_faulted());
+    retry_tick();
     CHECK(nvs_u("fault_latch") == 1);
+    CHECK(nvs_u("fault_code") == PB_FAULT_EMERGENCY);
+}
+
+// A trip whose second key (fault_latch) fails: the guard refuses until the
+// retry writes both keys. A latch only in RAM (the permanent inhibit) and a
+// latch with both keys in flash do not block a rollback.
+static void t_rollback_guard(void)
+{
+    boot();
+    CHECK(!pb_heater_rollback_can_lose_latch());
+    advance_ms(5000);
+    start_heating(60.0f);
+    env->nvs_fail_set_nth = 2;                   // fault_code lands, fault_latch fails
+    sensors(40.0f, 110.0f);
+    expect_trip(PB_FAULT_PTC_OVERTEMP, false);
+    CHECK(nvs_u("fault_code") == PB_FAULT_PTC_OVERTEMP);
+    CHECK(nvs_u("fault_latch") == -1);
+    CHECK(pb_heater_rollback_can_lose_latch());
+    env->nvs_fail_set_nth = 0;
+    retry_tick();
+    CHECK(nvs_u("fault_latch") == 1);
+    CHECK(!pb_heater_rollback_can_lose_latch());
+    CHECK(clear_fault() == ESP_OK);
+    // The inhibit last: in this test environment it stays set until exit.
+    env->ctx = CTX_CONTROL;                      // control_task calls it
+    pb_heater_inhibit("task watchdog unavailable");
+    env->ctx = CTX_OTHER;
+    CHECK(pb_heater_is_faulted());
+    CHECK(!pb_heater_rollback_can_lose_latch());
+}
+
+// An unreadable store can hold a real latch: the guard refuses. That stays so
+// after a failed clear, and after a later RAM-only latch.
+static void t_rollback_guard_unreadable(void)
+{
+    env_nvs_write("fault_code", HOST_NVS_U8, PB_FAULT_PTC_OVERTEMP);
+    env->nvs_fail_get = ESP_FAIL;
+    boot();
+    CHECK(pb_heater_fault_code() == PB_FAULT_NVS_UNREADABLE);
+    CHECK(pb_heater_rollback_can_lose_latch());
+    env->nvs_fail_set = ESP_FAIL;
+    sensors(25.0f, 25.0f);
+    CHECK(clear_fault() != ESP_OK);
+    CHECK(pb_heater_rollback_can_lose_latch());
+    env->ctx = CTX_CONTROL;
+    pb_heater_inhibit("task watchdog unavailable");
+    env->ctx = CTX_OTHER;
+    CHECK(pb_heater_fault_code() == PB_FAULT_INHIBITED);
+    CHECK(pb_heater_rollback_can_lose_latch());
+}
+
+// A successful clear writes "not latched", so flash is known again.
+static void t_rollback_guard_unreadable_then_clear(void)
+{
+    env_nvs_write("fault_code", HOST_NVS_U8, PB_FAULT_PTC_OVERTEMP);
+    env->nvs_fail_get = ESP_FAIL;
+    boot();
+    CHECK(pb_heater_rollback_can_lose_latch());
+    sensors(25.0f, 25.0f);
+    CHECK(clear_fault() == ESP_OK);
+    CHECK(!pb_heater_rollback_can_lose_latch());
 }
 
 static void t_one_key_trip(void)
@@ -1095,7 +1116,7 @@ static void t_deferred_persist(void)
 
 static void t_deferred_persist_partial(void)
 {
-    // One key: the single write fails, nothing lands, and the retry writes it.
+    // The first write (fault_code) fails, nothing lands, and the retry writes both keys.
     start_heating(60.0f);
     env->nvs_fail_set_nth = 1;
     sensors(40.0f, 107.0f);
@@ -1786,11 +1807,11 @@ int main(int argc, char **argv)
         RUN(t_legacy_clear_each_step_fails);
         RUN(t_one_key_trip);
         RUN(t_restore_backfills_legacy_key);
-        RUN(t_fault_in_flash_only_for_persisted_latches);
-        RUN(t_fault_in_flash_when_unreadable);
-        RUN(t_fault_in_flash_unreadable_then_clear);
         RUN(t_backfill_failure_is_retried);
         RUN(t_backfill_only_when_needed);
+        RUN(t_rollback_guard);
+        RUN(t_rollback_guard_unreadable);
+        RUN(t_rollback_guard_unreadable_then_clear);
         RUN(t_remove_failed_is_written);
         RUN(t_legacy_zero_panic_clear_fails);
         RUN(t_deferred_persist_throttle_and_lock);

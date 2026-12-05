@@ -236,13 +236,13 @@ comes up latched (`persisted fault state unreadable`). A fresh device (no NVS
 namespace yet) is not a fault. Clearing is **persist-first** — the NVS latch is
 cleared *before* the RAM latch, so a failed persist keeps the heater latched and
 the API returns HTTP 500 rather than falsely reporting the fault gone. The latch
-is **one NVS key**, `fault_code` (`none` = not latched). NVS makes one key-value
-pair atomic under power loss, so a latch is one write, and so is a clear on a
-device without the legacy key below: a failure or a power loss leaves the old
-state or the new state, never a mix.
+is `fault_code` (`none` = not latched), and this firmware reads it as the truth.
+NVS makes one key-value pair atomic under power loss, so the first write of a
+trip latches the device: a failure or a power loss leaves the old state or the
+new state, never a mix.
 
-Older firmware also wrote a second key, `fault_latch` (0/1). That key can only
-**add** a latch: `fault_latch` = 1 with no valid cause restores as a generic
+A trip then also writes a second key, `fault_latch=1` (see the rollback
+paragraph below). That key can only **add** a latch: `fault_latch` = 1 with no valid cause restores as a generic
 `safety trip`, and `fault_latch` = 0 never hides a cause in `fault_code`. If
 `fault_latch` can hold a latch (or its read fails), a clear writes the cause
 into `fault_code`, erases `fault_latch`, and then writes `none`, so each step
@@ -253,9 +253,16 @@ held.
 Older firmware reads only `fault_latch`. Thus a trip writes `fault_code`, then
 also `fault_latch=1`, so a rollback still sees the latch: `/api/v2/boot-inactive`,
 an OTA of an older image, or the bootloader rollback after a crash before the new
-image is marked valid. If the second write fails, only this firmware sees the
-latch. `/api/v2/boot-inactive` refuses while a fault is latched (409
-`fault_latched`): clear the fault first.
+image is marked valid. If the second write fails, or a power loss comes between
+the two writes, only this firmware sees the latch, and the tick retry writes both
+keys again. A boot that finds a latch in `fault_code` without `fault_latch=1`
+(for example one that firmware `a6e5b0d` wrote) also lets the retry add it. An
+out-of-range cause (from newer firmware) is written back as `emergency`.
+`/api/v2/boot-inactive` refuses (409 `fault_latched`) while a rollback can lose
+a latch: a write of both keys is not done, or the boot could not read the fault
+keys (only a successful clear ends that). A latch with both keys in flash, and a
+latch only in RAM (panic-off, the permanent inhibit), do not block it, so a
+rollback stays usable as the recovery from a bad image.
 
 This is deliberately separate from heat resume: the persisted latch is the **only**
 fault state that survives a reboot. The active target, deadline, and lease are
@@ -265,7 +272,9 @@ armed at the power loss, arms AUTO "waiting" after the fault latch is loaded. A
 restored latch blocks it. Only a clean reset arms it: a power-on, a software
 restart (OTA, settings) or the reset pin. After a panic, a watchdog reset or a
 brownout the device stays OFF, because the cause can stay and AUTO would heat,
-crash and re-arm in a loop. A Manual or Dry run never comes back. The permanent inhibit
+crash and re-arm in a loop. A boot that does not arm AUTO also forgets that AUTO
+was armed, so `last` does not arm it at a later power loss. A boot mode save
+writes only its own key, so the API and flash always agree. A Manual or Dry run never comes back. The permanent inhibit
 (`pb_heater_inhibit`) is likewise **not** persisted, so a power cycle lifts it (a
 transient init failure must not brick the device across reboots).
 

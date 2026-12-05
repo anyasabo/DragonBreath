@@ -148,7 +148,7 @@ void pb_heater_tick(void) {}
 void pb_heater_load_config(void) {}
 bool pb_heater_is_inhibited(void) { return H.inhibited; }
 bool pb_heater_is_faulted(void) { return H.latched; }
-bool pb_heater_fault_in_flash(void) { return H.latched; }
+bool pb_heater_rollback_can_lose_latch(void) { return H.latched; }
 const char *pb_heater_fault_reason(void) { return H.latched ? "fuzz fault" : NULL; }
 bool pb_heater_is_on(void) { return H.target_c > 0.0f && !H.latched; }
 bool pb_heater_heat_mode(void) { return H.target_c > 0.0f; }

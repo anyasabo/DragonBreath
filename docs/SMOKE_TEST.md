@@ -69,7 +69,9 @@ you interrupt the test, the exit code is 1.
 
 1. If the tool tells you to switch off the mains, do that first.
 2. Do not keep the firmware. Roll back: install the previous release on `/fw`,
-   or use **Boot inactive slot** (`POST /api/v2/boot-inactive`).
+   or use **Boot inactive slot** (`POST /api/v2/boot-inactive`). If that returns
+   `409 fault_latched`, wait 5 s and try again: the device is still writing the
+   latch for older firmware.
 3. Open the dashboard Safety settings. Make sure that `comms_ms` has your usual
    value. Step 3 sets it to the minimum for a short time.
 4. If a fault stays latched, read its reason in the final device state. When you

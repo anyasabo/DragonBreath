@@ -484,14 +484,16 @@ void pb_heater_notify_link_alive(void)
 // is authoritative for the session). NVS ops MUST run outside s_mux (they can
 // block / need interrupts).
 //
-// The latch is ONE key, so one write changes it. NVS makes one key-value pair
-// atomic under power loss, not two (ESP-IDF docs/en/api-reference/storage/
-// nvs_flash.rst, "Security, Tampering, and Robustness"): a power loss leaves the
-// old value or the new value.
+// The latch is fault_code, so its first write latches the device. NVS makes one
+// key-value pair atomic under power loss, not two (ESP-IDF docs/en/api-reference/
+// storage/nvs_flash.rst, "Security, Tampering, and Robustness"): a power loss
+// leaves the old value or the new value. The legacy fault_latch=1 for older
+// firmware is a second write. A power loss between the two leaves the device
+// latched, and the boot then sets the retry to add the legacy key.
 // Write one fault key. ESP_ERR_NVS_REMOVE_FAILED means that the new value is
 // in flash and only the erase of the old entry (a flash write error) failed:
-// https://github.com/espressif/esp-idf/blob/v5.3.6/components/nvs_flash/include/nvs.h#L37
-// https://github.com/espressif/esp-idf/blob/v5.3.6/components/nvs_flash/src/nvs_storage.cpp#L595-L599
+// https://github.com/espressif/esp-idf/blob/v6.1.1/components/nvs_flash/include/nvs.h#L36
+// https://github.com/espressif/esp-idf/blob/v6.1.1/components/nvs_flash/src/nvs_storage.cpp#L597-L601
 // nvs_flash_init removes the old duplicate only if it is on the same page as
 // the new entry, or if the new entry is the last item of the last page:
 // https://github.com/espressif/esp-idf/blob/v5.3.6/components/nvs_flash/src/nvs_page.cpp#L726-L727
@@ -725,14 +727,15 @@ void pb_heater_inhibit(const char *reason)
 bool pb_heater_is_inhibited(void) { return s_inhibited; }   // atomic bool read
 bool pb_heater_is_faulted(void) { return s_latched_off || s_inhibited; }
 
-bool pb_heater_fault_in_flash(void)
+bool pb_heater_rollback_can_lose_latch(void)
 {
     taskENTER_CRITICAL(&s_mux);
-    // s_store_unreadable: flash can hold a latch that the boot could not read.
-    // A separate flag, because a later latch (a panic-off, the inhibit)
-    // replaces s_fault_code.
-    bool r = s_persist_code != PB_FAULT_NONE || s_persist_pending
-             || s_store_unreadable;
+    // A latch whose write succeeded has both keys in flash, so older firmware
+    // sees it: no risk. s_persist_pending: a write is not done (or the legacy
+    // key is missing). s_store_unreadable: flash can hold a latch that the
+    // boot could not read. A separate flag, because a later latch (a
+    // panic-off, the inhibit) replaces s_fault_code.
+    bool r = s_persist_pending || s_store_unreadable;
     taskEXIT_CRITICAL(&s_mux);
     return r;
 }
@@ -827,28 +830,18 @@ void pb_heater_load_fault(void)
                  code == PB_FAULT_NVS_UNREADABLE ? LATCH_RAM_ONLY : LATCH_FROM_NVS);
         ESP_LOGW(TAG, "boot: restored latched fault: %s", pb_heater_fault_str(code));
         // A latch in fault_code without fault_latch=1 (written by a6e5b0d, or a
-        // legacy key of 0 from an old clear): add the legacy key, so a rollback
-        // to older firmware still sees the latch. A failure only logs: this
-        // firmware keeps the latch in fault_code.
+        // legacy key of 0 from an old clear): the tick retry runs
+        // persist_fault(s_persist_code), which writes both keys, so a rollback
+        // to older firmware still sees the latch. NVS skips the equal
+        // fault_code write. An out-of-range code (a cause of newer firmware)
+        // is written as EMERGENCY: still latched.
         if (code != PB_FAULT_NVS_UNREADABLE && code_rd == PB_NVS_OK
                 && code_val != PB_FAULT_NONE
                 && (latch_rd == PB_NVS_NOT_FOUND || (latch_rd == PB_NVS_OK && latch_val == 0))) {
-            esp_err_t e = nvs_open(NVS_NS, NVS_READWRITE, &h);
-            if (e == ESP_OK) {
-                e = set_fault_key(h, KEY_FAULT_LATCH, 1);
-                if (e == ESP_OK) e = nvs_commit(h);
-                nvs_close(h);
-            }
-            if (e != ESP_OK) {
-                // The tick retry runs persist_fault(s_persist_code), which
-                // writes both keys. An OTA of an older image or a bootloader
-                // rollback does not pass the boot-inactive guard.
-                taskENTER_CRITICAL(&s_mux);
-                s_persist_pending = true;
-                taskEXIT_CRITICAL(&s_mux);
-                ESP_LOGW(TAG, "boot: could not add the legacy fault_latch key: %s (will retry)",
-                         esp_err_to_name(e));
-            }
+            taskENTER_CRITICAL(&s_mux);
+            s_persist_pending = true;
+            taskEXIT_CRITICAL(&s_mux);
+            ESP_LOGW(TAG, "boot: the legacy fault_latch key is missing; the retry adds it");
         }
     }
 }

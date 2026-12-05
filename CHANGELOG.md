@@ -16,13 +16,16 @@ below into the GitHub Release notes.
   Manual and Dry runs never restart, and no lease or deadline is restored.
   A fault latch restored from flash blocks the arm. Only a clean reset
   (power-on, software restart, reset pin) arms AUTO: after a panic, a
-  watchdog reset or a brownout the heater stays OFF. Set it with
-  `POST /settings?boot_mode=off|auto|last`. A failed save returns HTTP 500.
+  watchdog reset or a brownout the heater stays OFF, and forgets that AUTO
+  was armed. Set it with `POST /settings?boot_mode=off|auto|last`. A failed
+  save returns HTTP 500, and the setting keeps its old value.
   `GET /settings` and `params.boot_mode` in the state document report it.
 - **A fault latch survives a rollback to older firmware.** A trip now writes
   `fault_code` and also the legacy `fault_latch=1`, which older firmware reads.
-  `POST /api/v2/boot-inactive` refuses while a fault is latched (409
-  `fault_latched`).
+  A boot adds `fault_latch=1` to a latch that has only `fault_code` (written by
+  `a6e5b0d`). `POST /api/v2/boot-inactive` refuses (409 `fault_latched`) while
+  a rollback can lose a latch: that write is not done, or the boot could not
+  read the fault keys.
 - **Timed Manual run from the API.** `power_on` takes an optional `hours` (a whole number from 1 to 24). Such a run has no lease and needs no heartbeat. It stops at the deadline, as a run from the On button does: the mode goes to OFF. A run that replaced AUTO goes back to AUTO. Without `hours`, `power_on` keeps the lease, so Klipper, Home Assistant and old clients do not change. `/api/v2/info` advertises `timed_power_on`. `/api/v2/state` gives `power_on.remaining_seconds`.
 - **AUTO follows the chamber target of the printer (PrusaLink).** Some printer firmware sends `printer.target_chamber` in `/api/v1/status`. During a print (`PRINTING` or `PAUSED`), AUTO then heats to that target, and 0 stops the heat. In other states AUTO does not heat. The reason: a menu preheat or a filament load also sets the target, and with no print the printer does not clear it. The filament zone and the bed preheat do not apply. If the printer sends `printer.temp_chamber`, AUTO regulates from it. Else the local chamber NTC regulates. All safety checks stay on the local sensors. Stock printer firmware does not send the field, so AUTO operates as before.
 - **Follow range for the printer chamber target.** The printer presets have low "cooling" targets (PETG 30 °C, PLA 20 °C). AUTO now heats for a printer target only from `follow_min` (default 40 °C) to `follow_max` (default 70 °C). Above the range, AUTO heats to `follow_max` (`clamp`, default) or does not heat (`ignore`). Set it with `POST /settings` (`follow_min`, `follow_max`, `follow_above`). A lower `max` also lowers the range. The range is in `params`. `target.follow` in `/api/v2/state` shows the printer target, the applied target and a warning status. `/api/v2/info` advertises `auto_follow_range`.

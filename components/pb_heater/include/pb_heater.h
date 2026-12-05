@@ -98,9 +98,10 @@ typedef enum {
 // inline so it can be host-tested without an NVS backend. Returns whether to come
 // up latched, and the cause in *out_code (PB_FAULT_NONE if not latched).
 //
-// The latch is ONE NVS key, fault_code: PB_FAULT_NONE is "not latched". NVS makes
-// one key-value pair atomic under power loss, not two, so one write latches it.
-// Older firmware also wrote fault_latch (0/1). That key can only ADD a
+// The latch is fault_code: PB_FAULT_NONE is "not latched". NVS makes one
+// key-value pair atomic under power loss, not two, so its first write latches
+// the device. A trip also writes the legacy key fault_latch=1, which older
+// firmware reads after a rollback. That key can only ADD a
 // latch: fault_latch != 0 with no valid cause gives PB_FAULT_EMERGENCY, and
 // fault_latch == 0 never hides a cause in fault_code. pb_heater_clear_fault()
 // erases fault_latch. Rules:
@@ -559,11 +560,12 @@ bool pb_heater_is_inhibited(void);
 // True if a safety trip has latched the heater off (needs an explicit clear).
 bool pb_heater_is_faulted(void);
 
-// True if the current latch is in flash, a write of it is still pending, or the
-// store could not be read at boot (it can hold a latch). A latch that is only
-// in RAM (panic-off, the permanent inhibit) gives false: a rollback to older
-// firmware loses nothing then.
-bool pb_heater_fault_in_flash(void);
+// True if a rollback to older firmware (which reads only the legacy key
+// fault_latch) can lose a latch: a latch write is not done yet, or the store
+// could not be read at boot. A latch with both keys in flash, and a latch
+// only in RAM (panic-off, the permanent inhibit), give false. The rollback
+// then stays usable as a recovery from a bad image.
+bool pb_heater_rollback_can_lose_latch(void);
 
 // Read the metrics counters (any task).
 void pb_heater_get_counters(pb_heater_counters_t *out);

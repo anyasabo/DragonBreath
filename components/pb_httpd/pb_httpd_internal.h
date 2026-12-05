@@ -37,3 +37,15 @@ cJSON *pb_httpd_recv_json(httpd_req_t *req);
 // stream starts. false: the limit is full. Give the slot back at the end.
 bool pb_httpd_sse_slot_take(void);
 void pb_httpd_sse_slot_give(void);
+
+// The setting read_auth (NVS, cached in RAM). If it is on and a token is set,
+// each read needs a session or the token.
+bool pb_httpd_read_auth(void);
+esp_err_t pb_httpd_set_read_auth(bool on);
+
+// Check the token and start a session. PB_AUTH_OK: cookie has the session ID
+// (32 hex digits). A wrong token counts for the lockout. PB_AUTH_TOKEN_REQUIRED:
+// no token is set, so a session has no use.
+pb_auth_result_t pb_httpd_login(const char *token, char cookie[PB_AUTH_SESSION_ID_LEN * 2 + 1]);
+// End the session of the cookie of the request, if it has one.
+void pb_httpd_logout(httpd_req_t *req);

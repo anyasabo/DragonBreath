@@ -104,6 +104,7 @@ cJSON *pb_v3_settings_json(const pb_v3_settings_t *c, const pb_v3_settings_limit
     number_setting(&ok, o, "ptc_offset_c", c->ptc_offset_c, &off);
     enum_setting(&ok, o, "heater_method", pb_v3_heater_method_str(c->heater_method),
                  pb_v3_heater_method_str(PB_V3_HEATER_METHOD_DEF));
+    bool_setting(&ok, o, "read_auth", c->read_auth, PB_V3_READ_AUTH_DEF);
     cJSON *ui = obj(&ok, o, "ui");
     bool_setting(&ok, ui, "update_check", c->ui_update_check, PB_V3_UI_UPDATE_DEF);
     enum_setting(&ok, ui, "temperature_unit", pb_v3_temperature_unit_str(c->ui_temperature_unit),
@@ -260,6 +261,9 @@ bool pb_v3_settings_patch(const cJSON *body, const pb_v3_settings_t *cur,
             if (!get_enum(f, k, method_name, PB_V3_HEATER_METHOD__COUNT, &e, err)) return false;
             out->heater_method = (pb_v3_heater_method_t)e;
             *changed |= PB_V3_SET_METHOD;
+        } else if (!strcmp(k, "read_auth")) {
+            if (!get_bool(f, k, &out->read_auth, err)) return false;
+            *changed |= PB_V3_SET_READ_AUTH;
         } else if (!strcmp(k, "ui")) {
             if (!patch_ui(f, out, changed, err)) return false;
         } else {

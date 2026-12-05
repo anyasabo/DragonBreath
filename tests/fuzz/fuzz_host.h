@@ -33,6 +33,8 @@ typedef struct {
     bool has_query;
     bool has_auth;
     char auth[200];            // value of the X-DragonBreath-Auth header
+    char cookie[300];          // value of the Cookie header ("": none)
+    char authorization[200];   // value of the Authorization header ("": none)
     bool has_content_len;
     size_t content_len;        // Content-Length header, at most UINT32_MAX (else the body length)
     const uint8_t *body;

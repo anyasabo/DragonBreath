@@ -798,7 +798,7 @@ static const body_case_t k_good_patches[] = {
              "\"foldback_cut_c\":98,\"filter_temp_c\":35,\"filter_auto\":true,\"follow_min_c\":45,"
              "\"follow_max_c\":60,\"follow_above\":\"ignore\",\"boot_mode\":\"last\","
              "\"leds_enabled\":false,\"swap_thermistors\":true,\"chamber_offset_c\":1.5,"
-             "\"ptc_offset_c\":-2,\"heater_method\":\"pid\","
+             "\"ptc_offset_c\":-2,\"heater_method\":\"pid\",\"read_auth\":true,"
              "\"ui\":{\"update_check\":false,\"temperature_unit\":\"f\"}}" },
     { "foldback_auto", "{\"foldback_cut_c\":null}" },
     { "lower_max", "{\"max_target_c\":55}" },
@@ -841,7 +841,8 @@ static void check_settings(void)
     o = cJSON_Parse(k_good_patches[0].body);   // all fields
     CHECK(pb_v3_settings_patch(o, &cur, &k_limits, &out, &changed, &err));
     cJSON_Delete(o);
-    CHECK(changed == 0x7fff);
+    CHECK(changed == 0xffff);
+    CHECK(out.read_auth);
     CHECK(out.max_target_c == 65.0f && out.comms_timeout_s == 60 && out.cool_release_c == 45.5f);
     CHECK(out.foldback_cut_c == 98.0f && out.filter_temp_c == 35.0f && out.filter_auto);
     CHECK(out.follow_min_c == 45 && out.follow_max_c == 60);

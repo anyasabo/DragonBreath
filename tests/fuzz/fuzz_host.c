@@ -324,7 +324,8 @@ void fuzz_check_routes(const char *const *routes, size_t count)
         FUZZ_CHECK(sp != NULL, "bad route in the list");
         httpd_method_t m = !strncmp(routes[i], "GET ", 4) ? HTTP_GET
                          : !strncmp(routes[i], "PUT ", 4) ? HTTP_PUT
-                         : !strncmp(routes[i], "PATCH ", 6) ? HTTP_PATCH : HTTP_POST;
+                         : !strncmp(routes[i], "PATCH ", 6) ? HTTP_PATCH
+                         : !strncmp(routes[i], "DELETE ", 7) ? HTTP_DELETE : HTTP_POST;
         if (!fuzz_find_route(m, sp + 1)) {
             fprintf(stderr, "route not registered: %s\n", routes[i]);
             fuzz_fail(__FILE__, __LINE__, "an expected route is not registered");
@@ -491,19 +492,30 @@ esp_err_t httpd_query_key_value(const char *qry_str, const char *key, char *val,
     return ESP_ERR_NOT_FOUND;
 }
 
+// The value of a request header that the harness keeps, or NULL.
+static const char *header_value(const char *field)
+{
+    if (!strcasecmp(field, "X-DragonBreath-Auth")) return s_cur->has_auth ? s_cur->auth : NULL;
+    if (!strcasecmp(field, "Cookie")) return s_cur->cookie[0] ? s_cur->cookie : NULL;
+    if (!strcasecmp(field, "Authorization"))
+        return s_cur->authorization[0] ? s_cur->authorization : NULL;
+    return NULL;
+}
+
 size_t httpd_req_get_hdr_value_len(httpd_req_t *r, const char *field)
 {
     check_req(r);
-    if (strcasecmp(field, "X-DragonBreath-Auth") || !s_cur->has_auth) return 0;
-    return strlen(s_cur->auth);
+    const char *v = header_value(field);
+    return v ? strlen(v) : 0;
 }
 
 esp_err_t httpd_req_get_hdr_value_str(httpd_req_t *r, const char *field, char *val, size_t val_size)
 {
     check_req(r);
-    if (strcasecmp(field, "X-DragonBreath-Auth") || !s_cur->has_auth) return ESP_ERR_NOT_FOUND;
-    size_t len = strlen(s_cur->auth);
-    fuzz_strlcpy(val, s_cur->auth, val_size < len + 1 ? val_size : len + 1);
+    const char *v = header_value(field);
+    if (!v) return ESP_ERR_NOT_FOUND;
+    size_t len = strlen(v);
+    fuzz_strlcpy(val, v, val_size < len + 1 ? val_size : len + 1);
     if (val_size < len + 1) return ESP_ERR_HTTPD_RESULT_TRUNC;
     return ESP_OK;
 }
@@ -639,6 +651,7 @@ bool fuzz_next_request(const uint8_t **data, size_t *size, fuzz_request_t *req)
     else if (!strcmp(line, "POST")) req->method = HTTP_POST;
     else if (!strcmp(line, "PUT")) req->method = HTTP_PUT;
     else if (!strcmp(line, "PATCH")) req->method = HTTP_PATCH;
+    else if (!strcmp(line, "DELETE")) req->method = HTTP_DELETE;
     else { req->uri[0] = '\0'; return true; }
     char *uri = sp + 1;
     char *q = strchr(uri, '?');
@@ -661,6 +674,10 @@ bool fuzz_next_request(const uint8_t **data, size_t *size, fuzz_request_t *req)
         if (!strcasecmp(line, "X-DragonBreath-Auth")) {
             req->has_auth = true;
             snprintf(req->auth, sizeof req->auth, "%s", v);
+        } else if (!strcasecmp(line, "Cookie")) {
+            snprintf(req->cookie, sizeof req->cookie, "%s", v);
+        } else if (!strcasecmp(line, "Authorization")) {
+            snprintf(req->authorization, sizeof req->authorization, "%s", v);
         } else if (!strcasecmp(line, "Content-Length")) {
             req->has_content_len = true;
             // A size_t on the ESP32-C3 has 32 bits.
@@ -716,7 +733,8 @@ void fuzz_run(const fuzz_route_t *route, const fuzz_request_t *req, fuzz_respons
     if (getenv("FUZZ_TRACE"))
         fprintf(stderr, "%s %s -> %d (%u changes) %.300s\n",
                 req->method == HTTP_GET ? "GET" : req->method == HTTP_PUT ? "PUT"
-                : req->method == HTTP_PATCH ? "PATCH" : "POST", req->uri, resp->status,
+                : req->method == HTTP_PATCH ? "PATCH" : req->method == HTTP_DELETE ? "DELETE"
+                : "POST", req->uri, resp->status,
                 s_mutations - before, resp->body ? resp->body : "");
     for (int i = 0; i < 8; i++)
         FUZZ_CHECK(!s_open_ns[i][0], "NVS handle left open after the request");

@@ -80,6 +80,10 @@
 		"value":	"bangbang",
 		"default":	"bangbang"
 	},
+	"read_auth":	{
+		"value":	false,
+		"default":	false
+	},
 	"ui":	{
 		"update_check":	{
 			"value":	true,

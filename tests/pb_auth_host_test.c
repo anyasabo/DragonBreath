@@ -227,8 +227,135 @@ static void test_lockout_wraps(void)
     CHECK(!pb_auth_lockout_active(&s, &CFG, t + 0x180u + 5000u));
 }
 
+// ---- C9: sessions, the bearer token and the read token ---------------------------------
+
+static pb_auth_input_t in_token(void)
+{
+    return (pb_auth_input_t){ .token_set = true, .lan_reachable = true };
+}
+
+static void test_decide_reads(void)
+{
+    // The test of the roadmap: read_auth on, a token set, no credential.
+    pb_auth_input_t in = in_token();
+    in.is_read = true;
+    in.read_auth = true;
+    CHECK(pb_auth_decide(&in) == PB_AUTH_MISSING);
+
+    // read_auth off: reads are open, as in v2.
+    in.read_auth = false;
+    CHECK(pb_auth_decide(&in) == PB_AUTH_OK);
+    // read_auth on with no token: nothing to check, reads stay open.
+    in.read_auth = true;
+    in.token_set = false;
+    CHECK(pb_auth_decide(&in) == PB_AUTH_OK);
+    in.token_set = true;
+
+    in.session_valid = true;           // a session (cookie)
+    CHECK(pb_auth_decide(&in) == PB_AUTH_OK);
+    in.session_valid = false;
+    in.bearer_present = true;          // Authorization: Bearer (Prometheus)
+    in.token_match = true;
+    CHECK(pb_auth_decide(&in) == PB_AUTH_OK);
+    in.token_match = false;
+    CHECK(pb_auth_decide(&in) == PB_AUTH_MISMATCH);
+    in.bearer_present = false;
+    in.header_present = true;          // X-DragonBreath-Auth with the token
+    in.token_match = true;
+    CHECK(pb_auth_decide(&in) == PB_AUTH_OK);
+    in.locked_out = true;
+    CHECK(pb_auth_decide(&in) == PB_AUTH_LOCKED);
+    in.session_valid = true;           // a session is not a token guess
+    CHECK(pb_auth_decide(&in) == PB_AUTH_OK);
+}
+
+static void test_decide_writes_with_session(void)
+{
+    pb_auth_input_t in = in_token();
+    in.session_valid = true;
+    // A session also needs the header, with any value: the CSRF gate.
+    CHECK(pb_auth_decide(&in) == PB_AUTH_MISSING);
+    in.header_present = true;          // "web", not the token
+    in.token_match = false;
+    CHECK(pb_auth_decide(&in) == PB_AUTH_OK);   // never a mismatch for the lockout
+    in.locked_out = true;
+    CHECK(pb_auth_decide(&in) == PB_AUTH_OK);
+
+    // A bearer token is a credential and a CSRF gate: a form cannot set it.
+    in = in_token();
+    in.bearer_present = true;
+    in.token_match = true;
+    CHECK(pb_auth_decide(&in) == PB_AUTH_OK);
+    in.token_match = false;
+    CHECK(pb_auth_decide(&in) == PB_AUTH_MISMATCH);
+
+    // The setup AP of a hardened build: unchanged.
+    in = (pb_auth_input_t){ .header_present = true, .require_token = true,
+                            .lan_reachable = true, .is_read = false };
+    CHECK(pb_auth_decide(&in) == PB_AUTH_TOKEN_REQUIRED);
+    in.lan_reachable = false;
+    in.on_setup_ap = true;
+    CHECK(pb_auth_decide(&in) == PB_AUTH_OK);
+}
+
+static void test_sessions(void)
+{
+    pb_auth_sessions_t t = {0};
+    uint8_t id[5][PB_AUTH_SESSION_ID_LEN];
+    for (int i = 0; i < 5; i++) memset(id[i], 0x10 + i, sizeof id[i]);
+    CHECK(!pb_auth_session_find(&t, id[0]));
+    for (int i = 0; i < 4; i++) pb_auth_session_add(&t, id[i]);
+    for (int i = 0; i < 4; i++) CHECK(pb_auth_session_find(&t, id[i]));
+    // At most 4: a fifth session ends the oldest.
+    pb_auth_session_add(&t, id[4]);
+    CHECK(!pb_auth_session_find(&t, id[0]));
+    CHECK(pb_auth_session_find(&t, id[4]));
+    pb_auth_session_remove(&t, id[2]);
+    CHECK(!pb_auth_session_find(&t, id[2]));
+    CHECK(pb_auth_session_find(&t, id[3]));
+    pb_auth_sessions_clear(&t);   // a token change
+    for (int i = 0; i < 5; i++) CHECK(!pb_auth_session_find(&t, id[i]));
+}
+
+static void test_cookie_and_bearer(void)
+{
+    uint8_t id[PB_AUTH_SESSION_ID_LEN];
+    const char *hex = "00112233445566778899aabbccddeeff";
+    char c[128];
+    snprintf(c, sizeof c, "theme=dark; db_session=%s; x=1", hex);
+    CHECK(pb_auth_cookie_session(c, id));
+    CHECK(id[0] == 0x00 && id[1] == 0x11 && id[15] == 0xff);
+    char back[PB_AUTH_SESSION_ID_LEN * 2 + 1];
+    pb_auth_session_hex(id, back);
+    CHECK(!strcmp(back, hex));
+    snprintf(c, sizeof c, "db_session=%s", hex);
+    CHECK(pb_auth_cookie_session(c, id));
+    CHECK(!pb_auth_cookie_session("db_session=0011", id));                     // short
+    CHECK(!pb_auth_cookie_session("db_session=00112233445566778899aabbccddeefg", id));
+    CHECK(!pb_auth_cookie_session("xdb_session=00112233445566778899aabbccddeeff", id));
+    CHECK(!pb_auth_cookie_session("db_session=00112233445566778899aabbccddeeff0", id));
+    CHECK(!pb_auth_cookie_session("", id));
+    CHECK(!pb_auth_cookie_session(NULL, id));
+
+    char tok[PB_AUTH_TOKEN_MAX + 1];
+    CHECK(pb_auth_bearer("Bearer s3cret", tok, sizeof tok) && !strcmp(tok, "s3cret"));
+    CHECK(pb_auth_bearer("bearer s3cret", tok, sizeof tok));   // the scheme is case-insensitive
+    CHECK(!pb_auth_bearer("Basic czNjcmV0", tok, sizeof tok));
+    CHECK(!pb_auth_bearer("Bearer ", tok, sizeof tok));
+    CHECK(!pb_auth_bearer("Bearer a b", tok, sizeof tok));
+    CHECK(!pb_auth_bearer(NULL, tok, sizeof tok));
+    char lng[PB_AUTH_TOKEN_MAX + 16] = "Bearer ";
+    memset(lng + 7, 'x', PB_AUTH_TOKEN_MAX + 1);
+    lng[7 + PB_AUTH_TOKEN_MAX + 1] = '\0';
+    CHECK(!pb_auth_bearer(lng, tok, sizeof tok));
+}
+
 int main(void)
 {
+    test_decide_reads();
+    test_decide_writes_with_session();
+    test_sessions();
+    test_cookie_and_bearer();
     test_token_equal();
     test_token_valid();
     test_local_addr();

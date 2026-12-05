@@ -82,6 +82,13 @@ static pb_auth_lockout_t s_lockout;
 static portMUX_TYPE s_lockout_mux = portMUX_INITIALIZER_UNLOCKED;
 #endif
 
+// Sessions of POST /api/v3/session (RAM only: a reboot ends them) and the
+// setting read_auth. The httpd task and the portal handlers read them.
+static pb_auth_sessions_t s_sessions;
+static portMUX_TYPE s_session_mux = portMUX_INITIALIZER_UNLOCKED;
+static bool s_read_auth;
+#define READ_AUTH_KEY "read_auth"
+
 // True if the Wi-Fi station is associated, so LAN clients can reach the API.
 static bool sta_associated(void)
 {
@@ -113,8 +120,25 @@ static bool request_on_setup_ap(httpd_req_t *req)
     return false;
 }
 
-static pb_auth_result_t auth_check(httpd_req_t *req)
+// The session ID of the db_session cookie of the request, if it is a live
+// session. A Cookie header longer than the buffer gives no session.
+static bool request_session(httpd_req_t *req, uint8_t id[PB_AUTH_SESSION_ID_LEN])
 {
+    char c[256];
+    size_t clen = httpd_req_get_hdr_value_len(req, "Cookie");
+    if (clen == 0 || clen >= sizeof c
+            || httpd_req_get_hdr_value_str(req, "Cookie", c, sizeof c) != ESP_OK
+            || !pb_auth_cookie_session(c, id))
+        return false;
+    taskENTER_CRITICAL(&s_session_mux);
+    bool live = pb_auth_session_find(&s_sessions, id);
+    taskEXIT_CRITICAL(&s_session_mux);
+    return live;
+}
+
+static pb_auth_result_t auth_check_kind(httpd_req_t *req, bool is_read)
+{
+    if (is_read && !s_read_auth) return PB_AUTH_OK;   // reads are open, as in v2
     // Zero-filled: the compare reads only up to each length, but keep both clean.
     char tok[PB_AUTH_TOKEN_MAX + 1] = {0};
     pb_httpd_ctl_token(tok, sizeof tok);
@@ -128,12 +152,27 @@ static pb_auth_result_t auth_check(httpd_req_t *req)
         httpd_req_get_hdr_value_str(req, PB_AUTH_HEADER, hv, sizeof hv) == ESP_OK &&
         hv[0] != '\0';
 
+    // Authorization: Bearer TOKEN, for a client with no custom header
+    // (Prometheus). A form cannot set it, so it is also a CSRF gate.
+    char authz[PB_AUTH_TOKEN_MAX + 16] = {0};
+    char bearer[PB_AUTH_TOKEN_MAX + 1] = {0};
+    size_t alen = httpd_req_get_hdr_value_len(req, "Authorization");
+    bool bearer_present = alen > 0 && alen < sizeof authz &&
+        httpd_req_get_hdr_value_str(req, "Authorization", authz, sizeof authz) == ESP_OK &&
+        pb_auth_bearer(authz, bearer, sizeof bearer);
+    uint8_t sid[PB_AUTH_SESSION_ID_LEN];
+
     pb_auth_input_t in = {
         .header_present = present,
         .token_set = tok[0] != '\0',
-        .token_match = present && tok[0] != '\0' &&
-                       pb_auth_token_equal(hv, strlen(hv), tok, strlen(tok)),
+        .token_match = tok[0] != '\0' &&
+            ((present && pb_auth_token_equal(hv, strlen(hv), tok, strlen(tok)))
+             || (bearer_present && pb_auth_token_equal(bearer, strlen(bearer), tok, strlen(tok)))),
         .require_token = REQUIRE_TOKEN,
+        .bearer_present = bearer_present,
+        .session_valid = request_session(req, sid),
+        .is_read = is_read,
+        .read_auth = s_read_auth,
     };
     if (REQUIRE_TOKEN && tok[0] == '\0') {
         // Only needed for the require-token decision. Else keep the strict values.
@@ -163,9 +202,84 @@ static pb_auth_result_t auth_check(httpd_req_t *req)
     return r;
 }
 
+static pb_auth_result_t auth_check(httpd_req_t *req)
+{
+    return auth_check_kind(req, false);
+}
+
 pb_auth_result_t pb_httpd_auth_check(httpd_req_t *req)
 {
     return auth_check(req);
+}
+
+bool pb_httpd_read_auth(void)
+{
+    return s_read_auth;
+}
+
+esp_err_t pb_httpd_set_read_auth(bool on)
+{
+    nvs_handle_t h;
+    esp_err_t err = nvs_open("app_nvs", NVS_READWRITE, &h);
+    if (err != ESP_OK) return err;
+    err = nvs_set_u8(h, READ_AUTH_KEY, on);
+    if (err == ESP_OK) err = nvs_commit(h);
+    nvs_close(h);
+    if (err == ESP_OK) s_read_auth = on;
+    return err;
+}
+
+static void read_auth_load(void)
+{
+    s_read_auth = false;
+    nvs_handle_t h;
+    if (nvs_open("app_nvs", NVS_READONLY, &h) != ESP_OK) return;
+    uint8_t v;
+    if (nvs_get_u8(h, READ_AUTH_KEY, &v) == ESP_OK) s_read_auth = v != 0;
+    nvs_close(h);
+}
+
+pb_auth_result_t pb_httpd_login(const char *token, char cookie[PB_AUTH_SESSION_ID_LEN * 2 + 1])
+{
+    char tok[PB_AUTH_TOKEN_MAX + 1] = {0};
+    pb_httpd_ctl_token(tok, sizeof tok);
+    if (!tok[0]) return PB_AUTH_TOKEN_REQUIRED;
+#ifdef CONFIG_DB_AUTH_LOCKOUT
+    uint32_t now_ms = (uint32_t)(esp_timer_get_time() / 1000);
+    taskENTER_CRITICAL(&s_lockout_mux);
+    bool locked = pb_auth_lockout_active(&s_lockout, &s_lockout_cfg, now_ms);
+    taskEXIT_CRITICAL(&s_lockout_mux);
+    if (locked) return PB_AUTH_LOCKED;
+#endif
+    size_t n = token ? strlen(token) : 0;
+    if (!pb_auth_token_equal(token ? token : "", n, tok, strlen(tok))) {
+#ifdef CONFIG_DB_AUTH_LOCKOUT
+        taskENTER_CRITICAL(&s_lockout_mux);
+        (void)pb_auth_lockout_fail(&s_lockout, &s_lockout_cfg, now_ms);
+        taskEXIT_CRITICAL(&s_lockout_mux);
+#endif
+        return PB_AUTH_MISMATCH;
+    }
+    uint8_t id[PB_AUTH_SESSION_ID_LEN];
+    for (size_t i = 0; i < sizeof id; i += 4) {
+        uint32_t r = esp_random();   // the hardware RNG: Wi-Fi is on
+        memcpy(id + i, &r, 4);
+    }
+    taskENTER_CRITICAL(&s_session_mux);
+    pb_auth_session_add(&s_sessions, id);
+    taskEXIT_CRITICAL(&s_session_mux);
+    pb_auth_session_hex(id, cookie);
+    ESP_LOGI(TAG, "auth: a new session");
+    return PB_AUTH_OK;
+}
+
+void pb_httpd_logout(httpd_req_t *req)
+{
+    uint8_t id[PB_AUTH_SESSION_ID_LEN];
+    if (!request_session(req, id)) return;
+    taskENTER_CRITICAL(&s_session_mux);
+    pb_auth_session_remove(&s_sessions, id);
+    taskEXIT_CRITICAL(&s_session_mux);
 }
 
 bool pb_httpd_auth_ok(httpd_req_t *req)
@@ -185,6 +299,12 @@ esp_err_t pb_httpd_set_ctl_token(const char *token)
     if (err == ESP_ERR_NVS_NOT_FOUND) err = ESP_OK;   // clearing an already-empty token
     if (err == ESP_OK) err = nvs_commit(h);
     nvs_close(h);
+    if (err == ESP_OK) {
+        // A new token or no token: the sessions of the old token end.
+        taskENTER_CRITICAL(&s_session_mux);
+        pb_auth_sessions_clear(&s_sessions);
+        taskEXIT_CRITICAL(&s_session_mux);
+    }
     return err;
 }
 
@@ -526,8 +646,29 @@ static size_t s_route_count;
 // Run a route handler. If it sent a response but did not read all of the
 // body, return ESP_FAIL. Then httpd closes the socket and does not read the
 // rest of the body (see pb_httpd_body_unread()).
+// The read gate of read_auth, for each product route. 403 or 429, in the
+// error format of the API version of the path.
+static bool read_reject(httpd_req_t *req)
+{
+    if (req->method != HTTP_GET || !s_read_auth) return false;
+    pb_auth_result_t r = auth_check_kind(req, true);
+    if (r == PB_AUTH_OK) return false;
+    bool v3 = strncmp(req->uri, "/api/v3/", 8) == 0;
+    const char *code = r == PB_AUTH_LOCKED ? "auth_locked" : "auth_failed";
+    char body[160];
+    if (v3) snprintf(body, sizeof body, "{\"error\":\"%s\"}", code);
+    else snprintf(body, sizeof body, "{\"ok\":false,\"error\":\"%s\",\"message\":\"read_auth is on: "
+                  "send a session cookie or the token\"}", code);
+    httpd_resp_set_status(req, r == PB_AUTH_LOCKED ? "429 Too Many Requests" : "403 Forbidden");
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    httpd_resp_sendstr(req, body);
+    return true;
+}
+
 static esp_err_t route_handler(httpd_req_t *req)
 {
+    if (read_reject(req)) return ESP_FAIL;
     const route_t *route = req->user_ctx;
     req->user_ctx = route->user_ctx;
     s_body_read = 0;
@@ -1581,6 +1722,7 @@ esp_err_t pb_httpd_register(httpd_handle_t server)
     // A new server (or a new fuzz input) starts with an empty route table.
     // The db_portal routes come after this call.
     s_route_count = 0;
+    read_auth_load();
 
     uint8_t mac[6];
     esp_read_mac(mac, ESP_MAC_WIFI_STA);

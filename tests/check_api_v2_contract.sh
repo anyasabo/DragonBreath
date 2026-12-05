@@ -52,10 +52,17 @@ grep -q '\.uri = "/metrics",.*HTTP_GET' "$httpd" || {
     echo "missing Prometheus route: GET /metrics" >&2
     exit 1
 }
+# /metrics has no auth check of its own. It is open like /api/v2/state, and the
+# read gate of the setting read_auth (route_handler in pb_httpd.c) is its only
+# gate. Prometheus then sends the bearer token.
 if grep -Eq 'pb_httpd_auth_ok|auth_reject|PB_AUTH_HEADER' "$root/components/pb_httpd/pb_httpd_metrics.c"; then
-    echo "GET /metrics must stay open and read-only like /api/v2/state" >&2
+    echo "GET /metrics must not have its own auth check: read_auth is the one read gate" >&2
     exit 1
 fi
+grep -q 'if (read_reject(req)) return ESP_FAIL;' "$httpd" || {
+    echo "route_handler must apply the read gate of read_auth (read_reject)" >&2
+    exit 1
+}
 
 if grep -Eq '\.uri = "/(status|target|heartbeat|reset)"' "$httpd"; then
     echo "alpha API route was reintroduced" >&2

@@ -14,6 +14,7 @@
 	"chamber_offset_c":	1.5,
 	"ptc_offset_c":	-2,
 	"heater_method":	"pid",
+	"read_auth":	true,
 	"ui":	{
 		"update_check":	false,
 		"temperature_unit":	"f"

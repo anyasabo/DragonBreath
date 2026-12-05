@@ -21,18 +21,62 @@ typedef enum {
 typedef struct {
     bool header_present;  // a non-empty header that fits PB_AUTH_TOKEN_MAX
     bool token_set;       // a control token is stored in NVS
-    bool token_match;     // header equals the stored token (pb_auth_token_equal)
+    bool token_match;     // the header or the bearer token equals the stored token
     bool require_token;   // CONFIG_DB_REQUIRE_CONTROL_TOKEN
     bool lan_reachable;   // the STA interface is associated (LAN clients can reach us)
     bool on_setup_ap;     // the request arrived on the setup AP interface
     bool locked_out;      // pb_auth_lockout_active() at the time of the request
+    bool bearer_present;  // Authorization: Bearer TOKEN (pb_auth_bearer)
+    bool session_valid;   // a db_session cookie of a live session
+    bool is_read;         // a read (GET): checked only if read_auth is on
+    bool read_auth;       // the setting read_auth
 } pb_auth_input_t;
 
-// Order: lockout, then header presence, then the token.
-// With no token set, the header is a presence-only CSRF gate (today's behavior).
-// If require_token is set, that gate applies only to a request that arrived on
-// the setup AP while the station is not associated.
+// Reads: open (as in v2) unless read_auth is on and a token is set. Then a
+// session, or the token in the header or as a bearer token.
+// Writes: a session with the header (any value: the CSRF gate). Else, in this
+// order: the lockout, then a header or a bearer token, then the token. With no
+// token set, the header is a presence-only CSRF gate. If require_token is set,
+// that gate applies only to a request that arrived on the setup AP while the
+// station is not associated.
+// A valid session skips the lockout and is never a mismatch: the lockout is
+// for token guesses.
 pb_auth_result_t pb_auth_decide(const pb_auth_input_t *in);
+
+// ---- sessions (RAM only: a reboot ends them) ---------------------------------------------
+
+#define PB_AUTH_SESSIONS_MAX   4
+#define PB_AUTH_SESSION_ID_LEN 16     // 128 random bits
+#define PB_AUTH_SESSION_COOKIE "db_session"
+
+typedef struct {
+    uint8_t id[PB_AUTH_SESSION_ID_LEN];
+    uint32_t seq;                     // 0: a free slot. Higher: newer.
+} pb_auth_session_t;
+
+typedef struct {
+    pb_auth_session_t s[PB_AUTH_SESSIONS_MAX];
+    uint32_t seq;
+} pb_auth_sessions_t;
+
+// Add a session. If the table is full, the oldest session ends.
+void pb_auth_session_add(pb_auth_sessions_t *t, const uint8_t id[PB_AUTH_SESSION_ID_LEN]);
+// True if id is a live session. The compare time does not depend on the ID.
+bool pb_auth_session_find(const pb_auth_sessions_t *t, const uint8_t id[PB_AUTH_SESSION_ID_LEN]);
+void pb_auth_session_remove(pb_auth_sessions_t *t, const uint8_t id[PB_AUTH_SESSION_ID_LEN]);
+void pb_auth_sessions_clear(pb_auth_sessions_t *t);
+
+// The session ID of a Cookie header: db_session=<32 lowercase or uppercase hex
+// digits>. False if the cookie is missing or malformed.
+bool pb_auth_cookie_session(const char *cookie_header, uint8_t id[PB_AUTH_SESSION_ID_LEN]);
+// The ID as 32 lowercase hex digits and a NUL.
+void pb_auth_session_hex(const uint8_t id[PB_AUTH_SESSION_ID_LEN],
+                         char out[PB_AUTH_SESSION_ID_LEN * 2 + 1]);
+
+// The token of an Authorization header "Bearer TOKEN" (the scheme is
+// case-insensitive, RFC 9110 11.1). False if it is not a bearer token, or if
+// TOKEN is empty, has a space or is longer than PB_AUTH_TOKEN_MAX.
+bool pb_auth_bearer(const char *authorization, char *out, size_t outsz);
 
 // True if token is 1..PB_AUTH_TOKEN_MAX characters, each printable ASCII
 // without space (0x21-0x7E). Use it before a token is stored.

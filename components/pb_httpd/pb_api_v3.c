@@ -423,6 +423,7 @@ static void settings_now(pb_v3_settings_t *s, pb_v3_settings_limits_t *l)
         .ptc_offset_c = pb_ntc_get_offset_c(PB_NTC_PTC),
         .heater_method = pb_heater_get_method() == PB_HEATER_METHOD_PID
             ? PB_V3_HEATER_METHOD_PID : PB_V3_HEATER_METHOD_BANGBANG,
+        .read_auth = pb_httpd_read_auth(),
     };
     ui_prefs_get(&s->ui_update_check, &s->ui_temperature_unit);
 
@@ -509,6 +510,8 @@ static esp_err_t settings_apply(httpd_req_t *req, const pb_v3_settings_t *n, uin
             && pb_heater_set_method(n->heater_method == PB_V3_HEATER_METHOD_PID
                                     ? PB_HEATER_METHOD_PID : PB_HEATER_METHOD_BANGBANG) != ESP_OK)
         return persist_failed(req, "the heater method");
+    if ((c & PB_V3_SET_READ_AUTH) && pb_httpd_set_read_auth(n->read_auth) != ESP_OK)
+        return persist_failed(req, "read_auth");
     if ((c & PB_V3_SET_UI_UPDATE) && ui_prefs_set(UI_KEY_UPDATE, n->ui_update_check) != ESP_OK)
         return persist_failed(req, "ui.update_check");
     if ((c & PB_V3_SET_UI_UNIT) && ui_prefs_set(UI_KEY_UNIT, (uint8_t)n->ui_temperature_unit) != ESP_OK)
@@ -611,6 +614,80 @@ esp_err_t pb_v3_put_zones(httpd_req_t *req)
             return persist_failed(req, "a zone");
     ESP_LOGI(TAG_V3, "zones: %u set, %u removed", put.n_set, put.n_remove);
     return v3_zones_send(req);
+}
+
+// ---- /api/v3/session and /api/v3/token ---------------------------------------------------
+
+#define SESSION_COOKIE_ATTRS "; HttpOnly; SameSite=Strict; Path=/"
+
+esp_err_t pb_v3_post_session(httpd_req_t *req)
+{
+    cJSON *body = pb_httpd_recv_json(req);
+    const cJSON *t = cJSON_IsObject(body) ? cJSON_GetObjectItemCaseSensitive(body, "token") : NULL;
+    if (!cJSON_IsString(t) || !t->valuestring[0] || strlen(t->valuestring) > PB_AUTH_TOKEN_MAX) {
+        cJSON_Delete(body);
+        return v3_error(req, "400 Bad Request", PB_V3_ERROR_CODE_INVALID_COMMAND);
+    }
+    char id[PB_AUTH_SESSION_ID_LEN * 2 + 1];
+    pb_auth_result_t r = pb_httpd_login(t->valuestring, id);
+    cJSON_Delete(body);
+    if (r == PB_AUTH_LOCKED)
+        return v3_error(req, "429 Too Many Requests", PB_V3_ERROR_CODE_AUTH_LOCKED);
+    if (r == PB_AUTH_TOKEN_REQUIRED)
+        return v3_error(req, "409 Conflict", PB_V3_ERROR_CODE_TOKEN_REQUIRED);
+    if (r != PB_AUTH_OK)
+        return v3_error(req, "403 Forbidden", PB_V3_ERROR_CODE_AUTH_FAILED);
+    // The header value must live until the response is sent.
+    char cookie[sizeof PB_AUTH_SESSION_COOKIE "=" + sizeof id + sizeof SESSION_COOKIE_ATTRS];
+    snprintf(cookie, sizeof cookie, PB_AUTH_SESSION_COOKIE "=%s" SESSION_COOKIE_ATTRS, id);
+    httpd_resp_set_status(req, "204 No Content");
+    httpd_resp_set_hdr(req, "Set-Cookie", cookie);
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    return httpd_resp_send(req, NULL, 0);
+}
+
+esp_err_t pb_v3_delete_session(httpd_req_t *req)
+{
+    if (req->content_len > 0) return v3_error(req, "400 Bad Request", PB_V3_ERROR_CODE_INVALID_COMMAND);
+    pb_httpd_logout(req);
+    httpd_resp_set_status(req, "204 No Content");
+    httpd_resp_set_hdr(req, "Set-Cookie", PB_AUTH_SESSION_COOKIE "=; Max-Age=0" SESSION_COOKIE_ATTRS);
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    return httpd_resp_send(req, NULL, 0);
+}
+
+#ifdef CONFIG_DB_REQUIRE_CONTROL_TOKEN
+#define V3_REQUIRE_TOKEN true
+#else
+#define V3_REQUIRE_TOKEN false
+#endif
+
+// The rules of v2 (pb_httpd.c token_post): a valid token, and a build that
+// requires a token never clears it.
+esp_err_t pb_v3_post_token(httpd_req_t *req)
+{
+    if (v3_auth_reject(req)) return ESP_FAIL;
+    cJSON *body = pb_httpd_recv_json(req);
+    const cJSON *t = cJSON_IsObject(body) ? cJSON_GetObjectItemCaseSensitive(body, "token") : NULL;
+    bool valid = cJSON_IsNull(t) || (cJSON_IsString(t)
+                 && (!t->valuestring[0] || pb_auth_token_valid(t->valuestring)));
+    const char *tok = cJSON_IsString(t) && t->valuestring[0] ? t->valuestring : NULL;
+    if (!valid) {
+        cJSON_Delete(body);
+        return v3_error(req, "400 Bad Request", PB_V3_ERROR_CODE_INVALID_COMMAND);
+    }
+    if (V3_REQUIRE_TOKEN && !tok) {
+        cJSON_Delete(body);
+        return v3_error(req, "400 Bad Request", PB_V3_ERROR_CODE_TOKEN_REQUIRED);
+    }
+    esp_err_t err = pb_httpd_set_ctl_token(tok);   // also ends all sessions
+    cJSON_Delete(body);
+    if (err != ESP_OK) return persist_failed(req, "the token");
+    ESP_LOGI(TAG_V3, "token: %s", tok ? "set" : "cleared");
+    char body_out[24];
+    snprintf(body_out, sizeof body_out, "{\"token_set\":%s}", tok ? "true" : "false");
+    v3_headers(req);
+    return httpd_resp_sendstr(req, body_out);
 }
 
 // ---- GET /api/v3/events -----------------------------------------------------------------
@@ -738,6 +815,7 @@ esp_err_t pb_api_v3_register(httpd_handle_t server)
         { .uri = "/api/v3/*", .method = HTTP_POST, .handler = v3_not_found },
         { .uri = "/api/v3/*", .method = HTTP_PUT, .handler = v3_not_found },
         { .uri = "/api/v3/*", .method = HTTP_PATCH, .handler = v3_not_found },
+        { .uri = "/api/v3/*", .method = HTTP_DELETE, .handler = v3_not_found },
     };
     for (size_t i = 0; i < sizeof not_found / sizeof not_found[0]; i++) {
         esp_err_t err = pb_httpd_register_route(server, &not_found[i]);

@@ -28,6 +28,8 @@ tags:
     description: dragon-core portal routes (`/api/v1`).
 security:
   - controlHeader: []
+  - {session: [], controlHeader: []}
+  - bearer: []
 paths:
   /api/v3/info:
     get:
@@ -69,6 +71,8 @@ paths:
         A retry with the same `actor.id` and `request_id` gets the first response again, if the state revision did not change. Else it gets 409 `revision_conflict`. `off` and `filter` run again: they are safe and idempotent.
       security:
         - controlHeader: []
+        - {session: [], controlHeader: []}
+        - bearer: []
       requestBody:
         required: true
         content:
@@ -124,6 +128,8 @@ paths:
         The body has only the settings to change. The device checks each field first: one bad field changes nothing, and the error is `invalid_setting` with `field`, `constraint` and `limit`. A lower `max_target_c` also lowers the follow range, as in v2.
       security:
         - controlHeader: []
+        - {session: [], controlHeader: []}
+        - bearer: []
       requestBody:
         required: true
         content:
@@ -148,6 +154,8 @@ paths:
         `rerun` forgets the stored result: the next heat runs the check again. `apply_swap` needs a stored `wrong_roles` result (else 409 `no_wrong_roles_result`). The swap applies after a reboot. Check the plugs first (`check_plugs_then_swap`).
       security:
         - controlHeader: []
+        - {session: [], controlHeader: []}
+        - bearer: []
       requestBody:
         required: true
         content:
@@ -186,6 +194,8 @@ paths:
         Each entry of `zones` sets one zone. An unknown name adds a custom zone. Each name of `remove` removes a custom zone. One bad entry changes nothing.
       security:
         - controlHeader: []
+        - {session: [], controlHeader: []}
+        - bearer: []
       requestBody:
         required: true
         content:
@@ -201,6 +211,69 @@ paths:
         '403': {$ref: '#/components/responses/Error'}
         '429': {$ref: '#/components/responses/Error'}
         '500': {$ref: '#/components/responses/Error'}
+  /api/v3/session:
+    post:
+      tags: [auth]
+      operationId: postSession
+      summary: Start a session with the control token.
+      description: |
+        The response sets the cookie `db_session` (`HttpOnly`, `SameSite=Strict`, `Path=/`). The device keeps at most 4 sessions in RAM: a fifth session ends the oldest. A reboot or a token change ends all sessions. A write with a session also needs the header `X-DragonBreath-Auth` with any value. A wrong token counts for the lockout. The cookie is clear text on the LAN.
+      security:
+        - {}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/SessionRequest'}
+      responses:
+        '204':
+          description: The session started.
+          headers:
+            Set-Cookie:
+              schema: {type: string}
+        '400': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/Error'}
+    delete:
+      tags: [auth]
+      operationId: deleteSession
+      summary: End the session of the cookie.
+      security:
+        - {}
+      responses:
+        '204':
+          description: The session ended. The response clears the cookie.
+          headers:
+            Set-Cookie:
+              schema: {type: string}
+        '400': {$ref: '#/components/responses/Error'}
+  /api/v3/token:
+    post:
+      tags: [auth]
+      operationId: postToken
+      summary: Set or clear the control token.
+      description: |
+        `null` or `""` clears the token. A build that requires a token refuses that (400 `token_required`). Each change ends all sessions.
+      security:
+        - controlHeader: []
+        - {session: [], controlHeader: []}
+        - bearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/TokenRequest'}
+      responses:
+        '200':
+          description: The token changed.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/TokenState'}
+        '400': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/Error'}
+        '500': {$ref: '#/components/responses/Error'}
   /api/v1/provisioning:
     get:
       tags: [portal]
@@ -210,6 +283,8 @@ paths:
       security:
         - {}
         - controlHeader: []
+        - {session: [], controlHeader: []}
+        - bearer: []
       responses:
         '200':
           description: The setup state.
@@ -225,6 +300,8 @@ paths:
       security:
         - {}
         - controlHeader: []
+        - {session: [], controlHeader: []}
+        - bearer: []
       responses:
         '200':
           description: The scan started.
@@ -241,6 +318,8 @@ paths:
       security:
         - {}
         - controlHeader: []
+        - {session: [], controlHeader: []}
+        - bearer: []
       requestBody:
         required: true
         content:
@@ -389,6 +468,15 @@ paths:
         '500': {$ref: '#/components/responses/V1Error'}
 components:
   securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: db_session
+      description: A session of `POST /api/v3/session`. A write also needs the header `X-DragonBreath-Auth` with any value.
+    bearer:
+      type: http
+      scheme: bearer
+      description: The control token, for a client that cannot set a custom header (Prometheus). Clear text on the LAN.
     controlHeader:
       type: apiKey
       in: header
@@ -738,7 +826,7 @@ components:
     Settings:
       type: object
       additionalProperties: false
-      required: [api_version, max_target_c, comms_timeout_s, cool_release_c, foldback_cut_c, filter_temp_c, filter_auto, follow_min_c, follow_max_c, follow_above, boot_mode, leds_enabled, swap_thermistors, chamber_offset_c, ptc_offset_c, heater_method, ui]
+      required: [api_version, max_target_c, comms_timeout_s, cool_release_c, foldback_cut_c, filter_temp_c, filter_auto, follow_min_c, follow_max_c, follow_above, boot_mode, leds_enabled, swap_thermistors, chamber_offset_c, ptc_offset_c, heater_method, read_auth, ui]
       properties:
         api_version: {const: 3}
         max_target_c:
@@ -768,6 +856,9 @@ components:
         chamber_offset_c: {$ref: '#/components/schemas/NumberSetting'}
         ptc_offset_c: {$ref: '#/components/schemas/NumberSetting'}
         heater_method: {$ref: '#/components/schemas/HeaterMethodSetting'}
+        read_auth:
+          $ref: '#/components/schemas/BoolSetting'
+          description: If it is on and a token is set, each read (also `/metrics`) needs a session or the token. Prometheus then needs the bearer token.
         ui:
           type: object
           additionalProperties: false
@@ -798,6 +889,7 @@ components:
         chamber_offset_c: {type: number}
         ptc_offset_c: {type: number}
         heater_method: {$ref: '#/components/schemas/HeaterMethod'}
+        read_auth: {type: boolean}
         ui:
           type: object
           additionalProperties: false
@@ -856,6 +948,27 @@ components:
         remove:
           type: array
           items: {type: string, minLength: 1, maxLength: 11}
+    SessionRequest:
+      type: object
+      additionalProperties: false
+      required: [token]
+      properties:
+        token: {type: string, minLength: 1, maxLength: 64}
+    TokenRequest:
+      type: object
+      additionalProperties: false
+      required: [token]
+      properties:
+        token:
+          type: [string, 'null']
+          maxLength: 64
+          description: 1 to 64 printable ASCII characters with no space. null or "" clears the token.
+    TokenState:
+      type: object
+      additionalProperties: false
+      required: [token_set]
+      properties:
+        token_set: {type: boolean}
     ActorKind:
       type: string
       enum: [web, klipper]

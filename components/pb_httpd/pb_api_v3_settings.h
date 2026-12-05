@@ -33,6 +33,7 @@ typedef struct {
     float chamber_offset_c;
     float ptc_offset_c;
     pb_v3_heater_method_t heater_method;
+    bool read_auth;
     bool ui_update_check;
     pb_v3_temperature_unit_t ui_temperature_unit;
 } pb_v3_settings_t;
@@ -63,6 +64,7 @@ typedef struct {
 #define PB_V3_LEDS_ENABLED_DEF   true
 #define PB_V3_SWAP_DEF           false
 #define PB_V3_HEATER_METHOD_DEF  PB_V3_HEATER_METHOD_BANGBANG
+#define PB_V3_READ_AUTH_DEF      false
 #define PB_V3_UI_UPDATE_DEF      true
 #define PB_V3_UI_UNIT_DEF        PB_V3_TEMPERATURE_UNIT_C
 
@@ -83,6 +85,7 @@ enum {
     PB_V3_SET_METHOD        = 1u << 12,
     PB_V3_SET_UI_UPDATE     = 1u << 13,
     PB_V3_SET_UI_UNIT       = 1u << 14,
+    PB_V3_SET_READ_AUTH     = 1u << 15,
 };
 
 typedef struct {

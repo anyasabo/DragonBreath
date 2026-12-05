@@ -506,6 +506,7 @@ static void device_reset(const fuzz_knobs_t *k)
     memset(s_v3_replay.e, 0, sizeof s_v3_replay.e);
     s_v3_replay.next = 0;
     s_sse_clients = 0;
+    pb_auth_sessions_clear(&s_sessions);
 
     pb_policy_init();
     pb_policy_load_params();
@@ -521,11 +522,19 @@ static void device_reset(const fuzz_knobs_t *k)
         "POST /api/v2/heater_method", "GET /metrics",
         // API v3: the operations of api/openapi.yaml, then the 404 routes.
         "POST /api/v3/command", "GET /api/v3/events", "POST /api/v3/first-heat",
-        "GET /api/v3/info", "GET /api/v3/settings", "PATCH /api/v3/settings",
-        "GET /api/v3/state", "GET /api/v3/zones", "PUT /api/v3/zones",
-        "GET /api/v3/*", "POST /api/v3/*", "PUT /api/v3/*", "PATCH /api/v3/*",
+        "GET /api/v3/info", "POST /api/v3/session", "DELETE /api/v3/session",
+        "GET /api/v3/settings", "PATCH /api/v3/settings",
+        "GET /api/v3/state", "POST /api/v3/token", "GET /api/v3/zones", "PUT /api/v3/zones",
+        "GET /api/v3/*", "POST /api/v3/*", "PUT /api/v3/*", "PATCH /api/v3/*", "DELETE /api/v3/*",
     };
     fuzz_check_routes(routes, sizeof routes / sizeof routes[0]);
+}
+
+static bool fuzz_token_set(void)
+{
+    char tok[PB_AUTH_TOKEN_MAX + 1];
+    pb_httpd_ctl_token(tok, sizeof tok);
+    return tok[0] != '\0';
 }
 
 static bool device_armed_now(void)
@@ -583,9 +592,14 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
                       || !strcmp(req.uri, "/api/v2/boot-inactive")))
             FUZZ_CHECK(fuzz_mutation_count() == mutations,
                        "maintenance action ran while the heater was armed");
+        // read_auth on with a token: a read with no credential never gets data.
+        if (req.method == HTTP_GET && s_read_auth && !req.has_auth && !req.authorization[0]
+                && !req.cookie[0] && fuzz_token_set())
+            FUZZ_CHECK(resp.status == 403 || resp.status == 429,
+                       "read_auth is on, but a read with no credential got data");
         // Each v3 response is JSON: a document or {"error": CODE}. The event
-        // stream is JSON only in each event.
-        if (!strncmp(req.uri, "/api/v3", 7)
+        // stream is JSON only in each event, and a 204 has no body.
+        if (!strncmp(req.uri, "/api/v3", 7) && resp.status != 204
                 && (strcmp(req.uri, "/api/v3/events") || resp.status != 200))
             FUZZ_CHECK(resp.json, "a /api/v3 response is not JSON");
         FUZZ_CHECK(isfinite(after.effective_target_c) || after.effective_target_c == 0.0f,

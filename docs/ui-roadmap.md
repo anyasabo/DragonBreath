@@ -261,14 +261,14 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
 ### C9. Sessions, the bearer token and the read token
 
 - **Change:**
-  - Add the setting `read_auth` (default off). If it is on, each read needs a session or the token, also `/metrics`. Change the check that keeps `/metrics` open ([check_api_v2_contract.sh:52-59][db-contract-metrics]).
-  - `POST /api/v3/session` with `{"token": ...}` sets the cookie `db_session` (`HttpOnly`, `SameSite=Strict`, `Path=/`). `DELETE` ends it.
-  - Keep at most 4 sessions in RAM, each with a random 128-bit ID. A reboot or a token change ends all sessions.
+  - Add the setting `read_auth` (default off). If it is on and a token is set, each read needs a session or the token, also `/metrics`. With no token, reads stay open. The gate is in the route wrapper of `pb_httpd.c` (`read_reject()`), so it covers each product route and the v2 handlers do not change. The check of `/metrics` ([check_api_v2_contract.sh:52-59][db-contract-metrics]) now asserts that the wrapper has the gate and that `/metrics` has no check of its own.
+  - `POST /api/v3/session` with `{"token": ...}` sets the cookie `db_session` (`HttpOnly`, `SameSite=Strict`, `Path=/`). `DELETE` ends it. With no token set, `POST` gives 409 `token_required`.
+  - Keep at most 4 sessions in RAM, each with a random 128-bit ID (`esp_random()`). A fifth session ends the oldest. A reboot or a token change ends all sessions.
   - Accept `Authorization: Bearer TOKEN` and `X-DragonBreath-Auth`.
-  - A write with a session also needs the header `X-DragonBreath-Auth` with any value: the CSRF gate. The UI sends `web`. A valid session never counts as a wrong token for the lockout.
-  - The portal routes and the pages `/console` and `/diag` ask `pb_httpd_auth_ok()` through `authorize()`. They must accept the session. `/console` reads its token from local storage today ([dc_portal.c:469-471][dc-console-tok]).
-  - `POST /api/v3/token` sets or clears the token.
-  - Put the decision in `pb_auth_decide()` with the new inputs ([pb_httpd.c:112-209][db-auth]). Add the cookie and the bearer parser to the fuzz target.
+  - A write with a session also needs the header `X-DragonBreath-Auth` with any value: the CSRF gate. The UI sends `web`. A valid session never counts as a wrong token for the lockout, and it skips the lockout.
+  - The portal routes and the pages `/console` and `/diag` ask `pb_httpd_auth_ok()` through `authorize()`, so they accept a session with the header. `/console` reads its token from local storage ([dc_portal.c:469-471][dc-console-tok]). The dragon-core portal routes are not product routes, so `read_auth` does not cover their reads. A change of dragon-core is a later item.
+  - `POST /api/v3/token` sets or clears the token, with the rules of v2.
+  - Put the decision in `pb_auth_decide()` with the new inputs ([pb_httpd.c:112-209][db-auth]). The cookie and bearer parsers and the session table are pure, in `pb_auth.c`. Add the headers `Cookie` and `Authorization` and the method DELETE to the fuzz target.
   - The help text tells that the token and the cookie are clear text on the LAN, and that Prometheus then needs the bearer token.
 - **Acceptance:** Host tests cover reads, writes and setup-AP requests, with the setting on and off, with a cookie, a bearer token, the header and nothing.
 - **Test first:** A read with `read_auth` on and no credential. It expects 403.

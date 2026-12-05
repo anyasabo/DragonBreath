@@ -52,6 +52,8 @@ typedef struct {
     pb_policy_snapshot_t snap;
     pb_v3_printer_t printer;
     pb_v3_heater_t heater;
+    pb_v3_reset_reason_t reset_reason;
+    uint32_t uptime_s;
 } pb_v3_state_in_t;
 
 // Inputs of GET /api/v3/info.

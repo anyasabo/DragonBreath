@@ -89,6 +89,7 @@ typedef struct {
     float auto_bed_threshold_c;
     bool auto_engaged;
     bool auto_filtering;         // AUTO fan-only band latch (blower on, no heat)
+    pb_v3_boot_mode_result_t boot_mode_result;   // set once by pb_policy_apply_boot_mode()
     float src_target_c;          // source-requested chamber target (e.g. Bambu filament
                                  // zone); 0 = none. When >0 in AUTO it engages heat to
                                  // this target directly, bypassing the bed threshold.
@@ -570,8 +571,17 @@ void pb_policy_apply_boot_mode(bool clean_reset)
     pb_boot_mode_t bm = s.params.boot_mode;
     bool want = bm == PB_BOOT_MODE_AUTO
                 || (bm == PB_BOOT_MODE_LAST && s.params.auto_armed);
-    bool blocked = pb_heater_is_faulted() || pb_heater_is_inhibited();
+    bool inhibited = pb_heater_is_inhibited();
+    bool blocked = pb_heater_is_faulted() || inhibited;
     bool armed = false;
+    // The result for the v3 state. "A mode is already set" does not occur at
+    // boot (the policy starts OFF), so it gives "off".
+    s.boot_mode_result = !want         ? PB_V3_BOOT_MODE_RESULT_OFF
+                       : !clean_reset  ? PB_V3_BOOT_MODE_RESULT_AUTO_SKIPPED_UNCLEAN_RESET
+                       : inhibited     ? PB_V3_BOOT_MODE_RESULT_AUTO_BLOCKED_INHIBITED
+                       : blocked       ? PB_V3_BOOT_MODE_RESULT_AUTO_BLOCKED_FAULT
+                       : s.mode != PB_MODE_OFF ? PB_V3_BOOT_MODE_RESULT_OFF
+                                       : PB_V3_BOOT_MODE_RESULT_AUTO_ARMED;
     if (want && clean_reset && !blocked && s.mode == PB_MODE_OFF) {
         // The same AUTO "waiting" state as a run that returns to AUTO (#72):
         // remembered parameters, no target until AUTO engages, no lease.
@@ -1672,6 +1682,7 @@ void pb_policy_get_snapshot(pb_policy_snapshot_t *out)
     out->bed_target_c = s.bed_target_c;
     out->auto_engaged = s.auto_engaged;
     out->auto_filtering = s.auto_filtering;   // standing band — independent of mode
+    out->boot_mode_result = s.boot_mode_result;
     // The Klipper [dragonbreath] helper is installed (mode-independent), so the UI
     // can warn that AUTO is unavailable before it's even armed; auto_blocked_by_helper
     // is the narrower "armed right now but held off" case.

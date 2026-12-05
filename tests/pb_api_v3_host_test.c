@@ -56,6 +56,8 @@ static pb_v3_state_in_t base_state(void)
         .fh_state = PB_V3_FIRST_HEAT_STATE_PASS, .fh_stored = PB_V3_FIRST_HEAT_STORED_PASS,
         .fh_stock_hint = PB_V3_STOCK_HINT_NONE,
     };
+    in.reset_reason = PB_V3_RESET_REASON_POWERON;
+    in.uptime_s = 3600;
     return in;
 }
 
@@ -352,6 +354,21 @@ static void check_safety(const state_case_t *c, size_t n)
     cJSON_Delete(o);
 }
 
+// ---- boot ---------------------------------------------------------------------------------
+
+static void check_boot(void)
+{
+    pb_v3_state_in_t in = base_state();
+    in.reset_reason = PB_V3_RESET_REASON_BROWNOUT;
+    in.uptime_s = 42;
+    in.snap.boot_mode_result = PB_V3_BOOT_MODE_RESULT_AUTO_SKIPPED_UNCLEAN_RESET;
+    cJSON *o = state_doc(&in);
+    CHECK(str_is(o, "boot.reset_reason", "brownout"));
+    CHECK(num_is(o, "boot.uptime_s", 42));
+    CHECK(str_is(o, "boot.boot_mode_result", "auto_skipped_unclean_reset"));
+    cJSON_Delete(o);
+}
+
 // ---- printer ------------------------------------------------------------------------------
 
 static const char *pstate(const pb_v3_printer_t *p) { return pb_v3_printer_state_str(p->state); }
@@ -560,6 +577,7 @@ int main(int argc, char **argv)
     check_infos(infos, ni);
     check_printer();
     check_safety(states, ns);
+    check_boot();
     check_low_memory(&states[2].in, &infos[0].in);
 
     if (argc == 3 && strcmp(argv[1], "--dump") == 0) {

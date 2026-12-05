@@ -2170,6 +2170,46 @@ static void test_boot_mode_blocked_by_fault_or_inhibit(void)
     CHECK(!nvs_has("md_auto_on") || nvs_read("md_auto_on") == 0);
 }
 
+// The result of the boot mode, for the v3 state (C6): one code for each case.
+static void test_boot_mode_result(void)
+{
+    // The test of the roadmap: boot mode AUTO with a latched fault.
+    reset_fixture();
+    pb_policy_load_params();
+    CHECK(pb_policy_set_boot_mode(PB_BOOT_MODE_AUTO) == PB_POLICY_OK);
+    heater_fault = true;
+    reboot_and_apply_boot_mode();
+    CHECK(snapshot().boot_mode_result == PB_V3_BOOT_MODE_RESULT_AUTO_BLOCKED_FAULT);
+
+    // An inhibit is also a fault for pb_heater_is_faulted(): the inhibit wins.
+    heater_fault = false;
+    heater_inhibited = true;
+    reboot_and_apply_boot_mode();
+    CHECK(snapshot().boot_mode_result == PB_V3_BOOT_MODE_RESULT_AUTO_BLOCKED_INHIBITED);
+    heater_inhibited = false;
+
+    reboot_and_apply_boot_mode();
+    CHECK(snapshot().boot_mode_result == PB_V3_BOOT_MODE_RESULT_AUTO_ARMED);
+
+    CHECK(pb_policy_init() == ESP_OK);
+    pb_policy_load_params();
+    pb_policy_apply_boot_mode(false);   // a crash, a watchdog or a brownout
+    CHECK(snapshot().mode == PB_MODE_OFF);
+    CHECK(snapshot().boot_mode_result == PB_V3_BOOT_MODE_RESULT_AUTO_SKIPPED_UNCLEAN_RESET);
+
+    // Boot mode off, and "last" with AUTO not armed at the power loss.
+    CHECK(pb_policy_set_boot_mode(PB_BOOT_MODE_OFF) == PB_POLICY_OK);
+    reboot_and_apply_boot_mode();
+    CHECK(snapshot().boot_mode_result == PB_V3_BOOT_MODE_RESULT_OFF);
+    CHECK(pb_policy_set_boot_mode(PB_BOOT_MODE_LAST) == PB_POLICY_OK);
+    reboot_and_apply_boot_mode();
+    CHECK(snapshot().boot_mode_result == PB_V3_BOOT_MODE_RESULT_OFF);
+
+    // Before the boot mode runs, the result is off.
+    CHECK(pb_policy_init() == ESP_OK);
+    CHECK(snapshot().boot_mode_result == PB_V3_BOOT_MODE_RESULT_OFF);
+}
+
 // The purpose of the feature: after a power loss during a print, AUTO comes
 // back and heats to the printer's chamber target.
 static void test_boot_mode_auto_heats_when_the_printer_asks(void)
@@ -2542,6 +2582,7 @@ int main(void)
     test_boot_mode_last_restores_only_armed_auto();
     test_boot_mode_last_never_restores_manual_or_dry();
     test_boot_mode_blocked_by_fault_or_inhibit();
+    test_boot_mode_result();
     test_boot_mode_corrupt_value_is_off_and_set_rejects_unknown();
     test_auto_memory_change_marks_params_dirty();
     test_boot_mode_needs_a_clean_reset();

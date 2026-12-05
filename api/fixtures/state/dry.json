@@ -77,5 +77,10 @@
 		"stored":	"pass",
 		"stock_hint":	"none",
 		"advice_code":	null
+	},
+	"boot":	{
+		"reset_reason":	"poweron",
+		"uptime_s":	3600,
+		"boot_mode_result":	"off"
 	}
 }

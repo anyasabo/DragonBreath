@@ -198,6 +198,11 @@ cJSON *pb_v3_state_json(const pb_v3_state_in_t *in)
         str(&ok, fh, "advice_code", pb_v3_advice_code_str(PB_V3_ADVICE_CODE_CHECK_PLUGS_THEN_SWAP));
     else
         null(&ok, fh, "advice_code");
+
+    cJSON *boot = obj(&ok, o, "boot");
+    str(&ok, boot, "reset_reason", pb_v3_reset_reason_str(in->reset_reason));
+    num(&ok, boot, "uptime_s", in->uptime_s);
+    str(&ok, boot, "boot_mode_result", pb_v3_boot_mode_result_str(s->boot_mode_result));
     return done(ok, o);
 }
 

@@ -17,6 +17,7 @@
 #include "pb_ntc.h"
 #include "pb_buttons.h"
 #include "dc_source.h"
+#include "pb_api_v3_codes.h"
 
 #define PB_POLICY_REVISION_ANY UINT32_MAX
 #define PB_POLICY_LEASE_ID_LEN 32
@@ -225,6 +226,8 @@ typedef struct {
     bool fault_latched;
     bool inhibited;
     char fault_reason[64];
+
+    pb_v3_boot_mode_result_t boot_mode_result;   // what the boot mode did at this boot
 } pb_policy_snapshot_t;
 
 esp_err_t pb_policy_init(void);

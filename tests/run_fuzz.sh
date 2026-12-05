@@ -76,7 +76,7 @@ strict="$strict -DCONFIG_DB_AUTH_LOCKOUT_DURATION_S=60"
   -lm -o "$work/fuzz_httpd_strict"
 
 # shellcheck disable=SC2086
-"$cc" $flags $inc \
+"$cc" $flags $v3 $inc \
   "$root/tests/fuzz/fuzz_portal.c" \
   "$root/tests/fuzz/fuzz_host.c" \
   "$root/components/db_portal/db_portal.c" \

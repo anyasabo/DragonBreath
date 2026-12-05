@@ -210,7 +210,11 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
 
 ### C6. Boot information
 
-- **Change:** Add `boot`: `reset_reason`, `uptime_s` and `boot_mode_result` (`off`, `auto_armed`, `auto_blocked_fault`, `auto_blocked_inhibited`, `auto_skipped_unclean_reset`). `pb_policy_apply_boot_mode()` returns `void` ([pb_policy.c:566-580][db-bootmode]), so store the result in the policy state.
+- **Change:**
+  - Add `boot` to the state: `reset_reason`, `uptime_s` and `boot_mode_result` (`off`, `auto_armed`, `auto_blocked_fault`, `auto_blocked_inhibited`, `auto_skipped_unclean_reset`).
+  - `pb_policy_apply_boot_mode()` returns `void` ([pb_policy.c:566-580][db-bootmode]). The policy keeps the result in its state, and the snapshot copies it.
+  - `reset_reason` uses the enum `ResetReason` of `api/openapi.yaml`. The metric `dragonbreath_reset_reason_info` and `/api/v2/info` take their labels from it: one table, with the same codes as before.
+  - The generator fails on an enum value that is not a string. YAML 1.1 reads a bare `off` as `false`.
 - **Acceptance:** A host test for each result.
 - **Test first:** Boot mode `auto` with a latched fault. It expects `auto_blocked_fault`.
 - **Depends on:** C2. **Size:** S.

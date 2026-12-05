@@ -3,6 +3,7 @@ set -eu
 
 root="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 out="${TMPDIR:-/tmp}/dragonbreath-prusa-auto-test"
+sh "$root/tests/gen_api_v3.sh" "$out.gen"   # pb_policy.h includes pb_api_v3_codes.h
 
 # build OUT [INCLUDE_DIR]: an INCLUDE_DIR with the real dc_prusa.h comes before
 # tests/stubs, so the test then uses the real struct instead of the stub.
@@ -12,6 +13,7 @@ build() {
     ${2:+-I"$2"} \
     -I"$root/tests/stubs" \
     -I"$root/main" \
+    -I"$out.gen" \
     -I"$root/components/pb_policy/include" \
     -I"$root/components/pb_buttons/include" \
     "$root/main/db_prusa_auto.c" \

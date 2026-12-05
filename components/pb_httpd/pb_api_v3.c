@@ -13,6 +13,8 @@
 #include "pb_httpd_internal.h"
 #include "pb_heater.h"
 #include "pb_policy.h"
+#include "pb_metrics.h"
+#include "esp_timer.h"
 #include "dc_wifi.h"
 #include "db_klipper_mqtt.h"
 #include "pb_ha.h"
@@ -128,6 +130,14 @@ _Static_assert((int)PB_FAULT__COUNT == (int)PB_V3_FAULT_CODE__COUNT &&
                (int)PB_FAULT_HEATER_NO_RISE == (int)PB_V3_FAULT_CODE_HEATER_NO_RISE &&
                (int)PB_FAULT_SENSOR_ROLES == (int)PB_V3_FAULT_CODE_SENSOR_ROLES,
                "FaultCode of api/openapi.yaml has the order of pb_fault_reason_t");
+_Static_assert((int)ESP_RST_UNKNOWN == (int)PB_V3_RESET_REASON_UNKNOWN &&
+               (int)ESP_RST_POWERON == (int)PB_V3_RESET_REASON_POWERON &&
+               (int)ESP_RST_SW == (int)PB_V3_RESET_REASON_SW &&
+               (int)ESP_RST_PANIC == (int)PB_V3_RESET_REASON_PANIC &&
+               (int)ESP_RST_BROWNOUT == (int)PB_V3_RESET_REASON_BROWNOUT &&
+               (int)ESP_RST_CPU_LOCKUP == (int)PB_V3_RESET_REASON_CPU_LOCKUP &&
+               PB_V3_RESET_REASON__COUNT == (int)ESP_RST_CPU_LOCKUP + 1,
+               "ResetReason of api/openapi.yaml has the order of esp_reset_reason_t");
 _Static_assert((int)PB_FH_IDLE == (int)PB_V3_FIRST_HEAT_STATE_IDLE &&
                (int)PB_FH_ARMED == (int)PB_V3_FIRST_HEAT_STATE_ARMED &&
                (int)PB_FH_EVAL == (int)PB_V3_FIRST_HEAT_STATE_EVAL &&
@@ -182,7 +192,12 @@ esp_err_t pb_v3_get_state(httpd_req_t *req)
         .boot_id = pb_httpd_boot_id(),
         .firmware = esp_app_get_description()->version,
         .max_target_c = pb_heater_get_max_target_c(),
+        .uptime_s = (uint32_t)(esp_timer_get_time() / 1000000),
     };
+    // ResetReason of api/openapi.yaml has the order of esp_reset_reason_t.
+    unsigned rr = pb_metrics_reset_reason();
+    in.reset_reason = rr < PB_V3_RESET_REASON__COUNT ? (pb_v3_reset_reason_t)rr
+                                                     : PB_V3_RESET_REASON_UNKNOWN;
     pb_policy_get_snapshot(&in.snap);
     pb_api_v3_printer(&in.printer, in.snap.klipper_helper_present);
     heater_now(&in.heater);

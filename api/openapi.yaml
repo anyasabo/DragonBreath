@@ -396,6 +396,24 @@ components:
           oneOf:
             - type: 'null'
             - $ref: '#/components/schemas/AdviceCode'
+    ResetReason:
+      description: |
+        `esp_reset_reason()` of this boot, in its order. The same codes as the label `reason` of the metric `dragonbreath_reset_reason_info` and `reset_reason` of `/api/v2/info`.
+      type: string
+      enum: [unknown, poweron, ext, sw, panic, int_wdt, task_wdt, wdt, deepsleep, brownout, sdio, usb, jtag, efuse, pwr_glitch, cpu_lockup]
+    BootModeResult:
+      description: |
+        What the boot mode did at this boot. `off`: the boot mode did not ask for AUTO. `auto_armed`: AUTO is armed and waits. The other codes tell why AUTO is not armed. `auto_skipped_unclean_reset`: the reset was a crash, a watchdog or a brownout.
+      type: string
+      enum: ['off', auto_armed, auto_blocked_fault, auto_blocked_inhibited, auto_skipped_unclean_reset]
+    Boot:
+      type: object
+      additionalProperties: false
+      required: [reset_reason, uptime_s, boot_mode_result]
+      properties:
+        reset_reason: {$ref: '#/components/schemas/ResetReason'}
+        uptime_s: {type: integer, minimum: 0}
+        boot_mode_result: {$ref: '#/components/schemas/BootModeResult'}
     PrinterState:
       description: |
         The print state of the printer. `printing` and `paused`: a print runs (AUTO follows it). `idle`: no print. `offline`: the source is configured and not connected. `not_configured`: no source, or the source has no host. `unknown`: a source with no print state (Home Assistant, Klipper MQTT), or a state that DragonBreath does not know.
@@ -488,7 +506,7 @@ components:
     State:
       type: object
       additionalProperties: false
-      required: [api_version, device_id, boot_id, firmware, revision, mode, status, target, run, heater, sensors, fan, params, printer, safety, first_heat]
+      required: [api_version, device_id, boot_id, firmware, revision, mode, status, target, run, heater, sensors, fan, params, printer, safety, first_heat, boot]
       properties:
         api_version: {const: 3}
         device_id: {type: string}
@@ -583,6 +601,7 @@ components:
         printer: {$ref: '#/components/schemas/Printer'}
         safety: {$ref: '#/components/schemas/Safety'}
         first_heat: {$ref: '#/components/schemas/FirstHeat'}
+        boot: {$ref: '#/components/schemas/Boot'}
     V1Scanning:
       type: object
       required: [ok, scanning]

@@ -67,6 +67,9 @@ def code_tables(doc, errors):
             continue
         if schema.get("type") == "string" and "enum" in schema:
             values = schema["enum"]
+            # YAML 1.1 reads a bare off, on, yes or no as a boolean.
+            errors += [f"components.schemas.{name}: the value {v!r} is not a string. Quote it."
+                       for v in values if not isinstance(v, str)]
             s, up = snake(name), snake(name).upper()
             consts = [f"PB_V3_{up}_{ident(v)}" for v in values]
             if len(set(consts)) != len(consts):

@@ -94,6 +94,13 @@ class GenTest(unittest.TestCase):
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("two values give one C name", r.stderr)
 
+    def test_value_that_is_not_a_string_fails(self):
+        # YAML 1.1 reads a bare off as false. Quote it: 'off'.
+        doc = DOC.replace("enum: ['off', auto, heat, dry]", "enum: [off, auto, heat, dry]")
+        _, r = self.run_gen(doc)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("components.schemas.Mode: the value False is not a string", r.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

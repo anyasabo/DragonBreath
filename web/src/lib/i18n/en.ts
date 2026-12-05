@@ -115,6 +115,8 @@ export const en = {
 	'follow.above_max_ignored':
 		'The chamber target of the printer is above the follow range. AUTO does not heat.',
 	'dry.start': 'Start drying',
+	'dry.presets': 'Fill in the values for a filament',
+	'dry.preset_values': '{target}, {hours} hours',
 	'result.auto': 'AUTO armed.',
 	'result.heat': 'Manual heat started.',
 	'result.dry': 'Drying started.',

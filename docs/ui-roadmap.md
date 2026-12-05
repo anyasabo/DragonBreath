@@ -587,7 +587,7 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
 
 ### S8. Dry
 
-- **Change:** Target and hours (1 to 12). The presets PLA, PETG, ABS and Nylon fill in the values only. "Start drying" sends `dry`. "Stop drying" sends `off`.
+- **Change:** Target and hours (1 to 12). The presets fill in the values only: PLA 45 °C 6 h, PETG 65 °C 4 h, ABS 70 °C 4 h, Nylon 55 °C 8 h ([OEM_PARITY.md][db-oem-parity]). A preset target above the maximum target becomes the maximum. "Start drying" sends `dry`. "Turn off" stops drying (D30): the panel has no "Stop drying".
 - **Acceptance:** A preset sends no request.
 - **Test first:** A test taps "PETG" and expects zero POST requests.
 - **Depends on:** S5. **Size:** S.
@@ -833,6 +833,7 @@ Do not do these items of the web-quality and frontend-design skills:
 [db-uri-max]: https://github.com/anyasabo/DragonBreath/blob/f304f500d2365f768e5cb4c76624611154b611c2/components/db_portal/db_portal.c#L993
 [db-auto-tick]: https://github.com/anyasabo/DragonBreath/blob/f304f500d2365f768e5cb4c76624611154b611c2/components/pb_policy/pb_policy.c#L1437-L1467
 [db-app-env]: https://github.com/anyasabo/DragonBreath/blob/f304f500d2365f768e5cb4c76624611154b611c2/main/app_main.c#L264-L380
+[db-oem-parity]: https://github.com/anyasabo/DragonBreath/blob/f304f500d2365f768e5cb4c76624611154b611c2/docs/OEM_PARITY.md?plain=1#L16
 [db-restore]: https://github.com/anyasabo/DragonBreath/blob/f304f500d2365f768e5cb4c76624611154b611c2/components/pb_policy/pb_policy.c#L1426-L1431
 [db-bootmode]: https://github.com/anyasabo/DragonBreath/blob/f304f500d2365f768e5cb4c76624611154b611c2/components/pb_policy/pb_policy.c#L566-L580
 [db-fault-codes]: https://github.com/anyasabo/DragonBreath/blob/f304f500d2365f768e5cb4c76624611154b611c2/components/pb_heater/include/pb_heater.h#L24-L36

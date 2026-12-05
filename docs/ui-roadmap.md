@@ -477,6 +477,11 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
   - Group the non-major updates of `web/` dev dependencies. Group `@playwright/test` with `@axe-core/playwright`. Group `svelte` with `svelte-check`, `prettier-plugin-svelte` and `eslint-plugin-svelte`.
   - `allowedVersions: "<7"` for `typescript`, with the two issues of the version table in `description`.
   - Renovate reads `mise.toml` with its `mise` manager. Check that the dry run lists each tool of `mise.toml`.
+  - Done: before the change, a dry run of Renovate 45.15.5 proposed `typescript` 7.0.2. After the change, it proposes no update. The dry run lists `web/package.json` (26 dependencies), the 7 tools of `mise.toml` and `tools/ci/esptool-requirements.txt` (`pip_requirements`).
+  - Done: the regex manager for `gcovr==` and `esp-idf-sbom==` in the workflows is gone: no workflow has these pins now. The `mise` manager updates gcovr.
+  - Done: the preset `:ignoreModulesAndTests` of `config:best-practices` skips `tests/`, so the fixture lock with an advisory (B10) gets no update.
+  - Open: Renovate does not update `min_version` of `mise.toml`, because it follows the devspace image (B0).
+  - Command: `GITHUB_COM_TOKEN=$(gh auth token) LOG_LEVEL=debug LOG_FORMAT=json RENOVATE_CONFIG_FILE=renovate.json npx renovate@VERSION --platform=local --dry-run=lookup`.
 - **Acceptance:** `npx renovate-config-validator --strict` passes. A dry run (`renovate --platform=local`) lists `web/package.json` and `mise.toml`.
 - **Test first:** The dry run before the change shows no TypeScript limit.
 - **Depends on:** B1. **Size:** S.

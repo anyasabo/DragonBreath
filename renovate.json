@@ -1,6 +1,6 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "description": "Fork-only. Updates the actions (SHA pins), the container digests, the ESP-IDF version and the pinned Python tools of CI. The ESP Component Registry and the dragon-core pin have no Renovate datasource: update them with a build, so that dependencies.lock stays current.",
+  "description": "Fork-only. Updates the actions (SHA pins), the container digests, the ESP-IDF version, the tools of mise.toml (the mise manager), the npm packages of web/ and the esptool lock of the release. The ESP Component Registry and the dragon-core pin have no Renovate datasource: update them with a build, so that dependencies.lock stays current.",
   "extends": [
     "config:best-practices",
     ":semanticCommitsDisabled",
@@ -30,17 +30,6 @@
       ],
       "depNameTemplate": "espressif/esp-idf",
       "datasourceTemplate": "github-releases"
-    },
-    {
-      "customType": "regex",
-      "description": "Python tools pinned in the workflows",
-      "managerFilePatterns": [
-        "/^\\.github/workflows/.+\\.ya?ml$/"
-      ],
-      "matchStrings": [
-        "(?<depName>esp-idf-sbom|gcovr)==(?<currentValue>[0-9][0-9.]*)"
-      ],
-      "datasourceTemplate": "pypi"
     },
     {
       "customType": "regex",
@@ -85,6 +74,48 @@
         "ubuntu"
       ],
       "allowedVersions": "/^\\d+\\.\\d+$/"
+    },
+    {
+      "description": "Group the non-major updates of the dev dependencies of web/",
+      "matchFileNames": [
+        "web/package.json"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
+      "groupName": "web dev dependencies (non-major)"
+    },
+    {
+      "description": "Playwright and its axe integration move together",
+      "matchFileNames": [
+        "web/package.json"
+      ],
+      "matchPackageNames": [
+        "@playwright/test",
+        "@axe-core/playwright"
+      ],
+      "groupName": "Playwright"
+    },
+    {
+      "description": "Svelte and the tools that parse Svelte move together",
+      "matchFileNames": [
+        "web/package.json"
+      ],
+      "matchPackageNames": [
+        "svelte",
+        "svelte-check",
+        "prettier-plugin-svelte",
+        "eslint-plugin-svelte"
+      ],
+      "groupName": "Svelte"
+    },
+    {
+      "description": "TypeScript 7 crashes svelte2tsx and svelte-check (https://github.com/sveltejs/language-tools/issues/3063), and the typescript-eslint parser needs <6.1.0 (https://github.com/typescript-eslint/typescript-eslint/issues/10940). When both close, remove this rule (docs/ui-roadmap.md, the version table).",
+      "matchPackageNames": [
+        "typescript"
+      ],
+      "allowedVersions": "<7"
     }
   ]
 }

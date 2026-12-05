@@ -5,6 +5,7 @@
 // Declarations only -- the host test implements these over an in-memory store so
 // it can inspect what was committed and force write failures.
 #define ESP_ERR_NVS_NOT_FOUND 0x1102
+#define ESP_ERR_NVS_REMOVE_FAILED 0x1108
 
 typedef enum {
     NVS_READONLY,

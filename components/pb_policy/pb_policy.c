@@ -123,8 +123,9 @@ typedef struct {
 static SemaphoreHandle_t s_lock;
 static policy_state_t s;
 
-// Owned exclusively by the persistence worker: the last values successfully
-// committed, so only genuinely changed keys are rewritten (flash wear).
+// The last values in flash, so only changed keys are rewritten (flash wear).
+// Written only under s_persist_lock: by the persistence worker, and for the
+// boot mode key by pb_policy_set_boot_mode().
 static pb_policy_params_t s_written;
 static bool s_written_valid;
 // Keys (bit i = kv[i] in persist_params) of a pass that failed. NVS writes each
@@ -359,10 +360,10 @@ static void params_notify(void)
     if (s_persist_task) xTaskNotifyGive(s_persist_task);
 }
 
-// Two callers write the params: the persistence worker, and the HTTP task
-// through pb_policy_set_boot_mode(). Both hold s_persist_lock, so the writes
-// are serialized, and each writes the latest canonical snapshot. Concurrent
-// HTTP/button commands therefore cannot land on flash out of order.
+// The persistence worker writes the params (pb_policy_set_boot_mode() writes
+// only its own key). Both hold s_persist_lock, so the writes are serialized,
+// and the worker writes the latest canonical snapshot. Concurrent HTTP/button
+// commands therefore cannot land on flash out of order.
 static esp_err_t persist_params(const pb_policy_params_t *p)
 {
     const struct { const char *key; uint32_t val, prev; } kv[] = {
@@ -631,13 +632,19 @@ pb_policy_result_t pb_policy_set_boot_mode(pb_boot_mode_t mode)
     bool set = false;
     if (err == ESP_OK) {
         err = nvs_set_u32(h, PB_NVS_KEY_BOOT_MODE, (uint32_t)mode);
+        // ESP_ERR_NVS_REMOVE_FAILED: the new value is in flash, only the erase
+        // of the old entry failed. pb_heater.c set_fault_key() has the source
+        // links. Count it as written, else RAM keeps the old value while the
+        // next boot can read the new one.
+        if (err == ESP_ERR_NVS_REMOVE_FAILED) err = ESP_OK;
         set = err == ESP_OK;
         if (set) err = nvs_commit(h);
         nvs_close(h);
     }
     if (set) {
         // The set is in flash (ESP-IDF NVS writes each set at once), also if
-        // the commit failed. Make RAM agree.
+        // the commit failed. Make RAM agree. Then a failed commit returns an
+        // error, but the new mode is in effect, and the API shows it.
         xSemaphoreTake(s_lock, portMAX_DELAY);
         s.params.boot_mode = mode;
         xSemaphoreGive(s_lock);

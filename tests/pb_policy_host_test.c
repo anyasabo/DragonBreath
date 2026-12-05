@@ -162,6 +162,9 @@ static bool nvs_write_fails;
 // If set, only a write of this key fails (ESP-IDF NVS writes each key at once,
 // so the keys before it are already in flash).
 static const char *nvs_fail_key;
+// If set, a write of this key lands in flash, then returns REMOVE_FAILED (the
+// erase of the old entry failed), as ESP-IDF NVS can.
+static const char *nvs_remove_failed_key;
 static unsigned nvs_commits;
 static unsigned nvs_writes;
 
@@ -205,6 +208,8 @@ esp_err_t nvs_set_u32(nvs_handle_t h, const char *key, uint32_t value)
     if (i < 0) return ESP_ERR_NO_MEM;
     nvs_store[i].val = value;
     nvs_writes++;
+    if (nvs_remove_failed_key && strcmp(key, nvs_remove_failed_key) == 0)
+        return ESP_ERR_NVS_REMOVE_FAILED;
     return ESP_OK;
 }
 
@@ -235,6 +240,7 @@ static void reset_nvs(void)
     memset(nvs_store, 0, sizeof nvs_store);
     nvs_write_fails = false;
     nvs_fail_key = NULL;
+    nvs_remove_failed_key = NULL;
     nvs_commits = 0;
     nvs_writes = 0;
 }
@@ -2424,6 +2430,18 @@ static void test_failed_write_keeps_stored_values_above_max(void)
     CHECK(nvs_read("md_dry_tgt") == 6500);       // the stored value stays
 }
 
+// REMOVE_FAILED: the new value is in flash. RAM and the API must show it.
+static void test_boot_mode_save_remove_failed_counts_as_written(void)
+{
+    reset_fixture();
+    pb_policy_load_params();
+    nvs_remove_failed_key = "md_boot";
+    CHECK(pb_policy_set_boot_mode(PB_BOOT_MODE_AUTO) == PB_POLICY_OK);
+    CHECK(nvs_read("md_boot") == PB_BOOT_MODE_AUTO);
+    CHECK(pb_policy_get_boot_mode() == PB_BOOT_MODE_AUTO);
+    nvs_remove_failed_key = NULL;
+}
+
 // The same boot mode again must not report "saved" while a save is pending.
 // The first call fails on md_boot itself, so flash keeps the old value AUTO.
 static void test_same_boot_mode_again_saves_or_reports(void)
@@ -2530,6 +2548,7 @@ int main(void)
     test_set_boot_mode_reports_a_failed_save();
     test_partial_failed_pass_is_repaired();
     test_boot_mode_save_needs_only_its_key();
+    test_boot_mode_save_remove_failed_counts_as_written();
     test_failed_write_keeps_stored_values_above_max();
     test_same_boot_mode_again_saves_or_reports();
     test_reset_reason_rule();

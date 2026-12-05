@@ -851,6 +851,65 @@ static void t_rollback_guard(void)
     CHECK(!pb_heater_rollback_can_lose_latch());
 }
 
+// Between the fault_code write and the fault_latch write of a trip, the guard
+// must refuse: a rollback in that gap loses the latch for older firmware.
+static bool s_guard_at_second_key = false;
+static int s_guard_checks = 0;
+static void guard_check_hook(const char *key)
+{
+    if (strcmp(key, "fault_latch") == 0) {
+        s_guard_checks++;
+        s_guard_at_second_key = pb_heater_rollback_can_lose_latch();
+    }
+}
+
+static void t_rollback_guard_during_trip_write(void)
+{
+    boot();
+    start_heating(60.0f);
+    env->nvs_set_hook = guard_check_hook;
+    sensors(40.0f, 110.0f);
+    expect_trip(PB_FAULT_PTC_OVERTEMP, true);
+    env->nvs_set_hook = NULL;
+    CHECK(s_guard_checks == 1);
+    CHECK(s_guard_at_second_key);
+    CHECK(!pb_heater_rollback_can_lose_latch());   // both keys written
+}
+
+// A trip during the NVS writes of a clear (the control task latches RAM
+// without the persist lock) must not be erased by the clear. Here the same
+// cause trips again, so do_latch does not write it itself.
+static void trip_during_clear_crit(void)
+{
+    host_ctx_t ctx = env->ctx;
+    env->ctx = CTX_CONTROL;
+    pb_heater_emergency_off("trip during the clear");
+    env->ctx = ctx;
+}
+static void trip_during_clear_set(const char *key)
+{
+    if (strcmp(key, "fault_code") == 0 && !env->before_crit_hook)
+        env->before_crit_hook = trip_during_clear_crit;
+}
+
+static void t_trip_during_clear_is_kept(void)
+{
+    boot();
+    env->ctx = CTX_CONTROL;
+    pb_heater_emergency_off("first");
+    env->ctx = CTX_OTHER;
+    CHECK(nvs_u("fault_code") == PB_FAULT_EMERGENCY);
+    env->nvs_set_hook = trip_during_clear_set;
+    CHECK(clear_fault() != ESP_OK);
+    env->nvs_set_hook = NULL;
+    CHECK(pb_heater_is_faulted());
+    CHECK(pb_heater_rollback_can_lose_latch());     // flash can say "not latched"
+    retry_tick();
+    CHECK(nvs_u("fault_code") == PB_FAULT_EMERGENCY);
+    CHECK(nvs_u("fault_latch") == 1);
+    CHECK(!pb_heater_rollback_can_lose_latch());
+}
+
 // An unreadable store can hold a real latch: the guard refuses. That stays so
 // after a failed clear, and after a later RAM-only latch.
 static void t_rollback_guard_unreadable(void)
@@ -1811,6 +1870,8 @@ int main(int argc, char **argv)
         RUN(t_backfill_only_when_needed);
         RUN(t_rollback_guard);
         RUN(t_rollback_guard_unreadable);
+        RUN(t_rollback_guard_during_trip_write);
+        RUN(t_trip_during_clear_is_kept);
         RUN(t_rollback_guard_unreadable_then_clear);
         RUN(t_remove_failed_is_written);
         RUN(t_legacy_zero_panic_clear_fails);

@@ -18,7 +18,7 @@ below into the GitHub Release notes.
   (power-on, software restart, reset pin) arms AUTO: after a panic, a
   watchdog reset or a brownout the heater stays OFF, and forgets that AUTO
   was armed. Set it with `POST /settings?boot_mode=off|auto|last`. A failed
-  save returns HTTP 500, and the setting keeps its old value.
+  save returns HTTP 500. The setting then shows the value that flash holds.
   `GET /settings` and `params.boot_mode` in the state document report it.
 - **A fault latch survives a rollback to older firmware.** A trip now writes
   `fault_code` and also the legacy `fault_latch=1`, which older firmware reads.

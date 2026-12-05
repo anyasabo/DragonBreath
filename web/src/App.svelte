@@ -4,6 +4,7 @@
 	import { t } from './lib/i18n';
 	import { LiveState, type LiveSnapshot } from './lib/live';
 	import { browserDeps } from './lib/live-browser';
+	import { setLive } from './lib/context';
 	import { PLACE_HREF, placeOf, type Place } from './lib/route';
 	import Dashboard from './places/Dashboard.svelte';
 	import Settings from './places/Settings.svelte';
@@ -15,6 +16,7 @@
 		snap = next;
 	});
 	let snap: LiveSnapshot = $state.raw(live.snapshot);
+	setLive(live);
 	live.start();
 
 	let place: Place = $state(placeOf(location.hash));

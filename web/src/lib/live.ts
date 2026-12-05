@@ -164,9 +164,10 @@ export class LiveState {
 			this.#openStream();
 			return;
 		}
+		const auth = r.error === 'auth_failed' || r.error === 'auth_locked';
 		this.#set({
 			...this.#snap,
-			connection: { kind: 'offline', since: this.#snap.receivedAt },
+			connection: { kind: auth ? 'sign_in' : 'offline', since: this.#snap.receivedAt },
 			pollError: r.error
 		});
 		const delay =

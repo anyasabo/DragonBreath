@@ -8,6 +8,16 @@ const name = new URLSearchParams(location.search).get('fixture') ?? 'off';
 if (!isFixtureName(name)) {
 	throw new Error(`Unknown fixture "${name}". The fixtures: ${FIXTURE_NAMES.join(', ')}`);
 }
-network.configure({ handlers: createHandlers(name, 'live') });
+// ?token=TOKEN: a control token is set. &read_auth=1: the reads also need the session.
+const params = new URLSearchParams(location.search);
+const token = params.get('token');
+network.configure({
+	handlers: createHandlers(
+		name,
+		'live',
+		'',
+		token === null ? {} : { token, readAuth: params.get('read_auth') === '1' }
+	)
+});
 await network.enable();
 await import('../main');

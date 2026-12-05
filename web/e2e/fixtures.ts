@@ -5,7 +5,9 @@
 import AxeBuilder from '@axe-core/playwright';
 import { defineNetworkFixture, type NetworkFixture } from '@msw/playwright';
 import { test as base, expect, type Locator, type Page } from '@playwright/test';
-import { createHandlers, type FixtureName } from '../src/mocks/handlers';
+import { http, HttpResponse } from 'msw';
+import type { Schemas } from '../src/api/client';
+import { createHandlers, type FixtureName, type MockOptions } from '../src/mocks/handlers';
 
 const LOCAL_HOST = '127.0.0.1';
 
@@ -73,9 +75,12 @@ export { expect };
 export async function openFixture(
 	page: Page,
 	network: NetworkFixture,
-	fixture: FixtureName
+	fixture: FixtureName,
+	options: MockOptions = {}
 ): Promise<void> {
-	network.resetHandlers(...createHandlers(fixture, 'batch', test.info().project.use.baseURL));
+	network.resetHandlers(
+		...createHandlers(fixture, 'batch', test.info().project.use.baseURL, options)
+	);
 	await page.goto(`/?fixture=${fixture}`);
 }
 
@@ -102,4 +107,43 @@ export function statusRow(page: Page, label: string): Locator {
 		.locator('dl > div')
 		.filter({ has: page.getByRole('term').getByText(label, { exact: true }) })
 		.getByRole('definition');
+}
+
+/** The POST bodies of /api/v3/command that the page sends. */
+export function commandBodies(page: Page): Schemas['CommandRequest'][] {
+	const bodies: Schemas['CommandRequest'][] = [];
+	page.on('request', (r) => {
+		if (r.method() === 'POST' && new URL(r.url()).pathname === '/api/v3/command') {
+			bodies.push(r.postDataJSON() as Schemas['CommandRequest']);
+		}
+	});
+	return bodies;
+}
+
+/** Each command gets this error response from now on. */
+export function failCommands(
+	network: NetworkFixture,
+	status: number,
+	body: Partial<Schemas['Error']> | null
+): void {
+	network.use(
+		http.post(`${test.info().project.use.baseURL ?? ''}/api/v3/command`, () =>
+			body === null
+				? new HttpResponse('proxy error', { status })
+				: HttpResponse.json(body, { status })
+		)
+	);
+}
+
+/** From now on, the device does not answer: the stream has no event, and each poll fails. */
+export function stopDevice(network: NetworkFixture): void {
+	const base = test.info().project.use.baseURL ?? '';
+	network.use(
+		http.get(
+			`${base}/api/v3/events`,
+			() =>
+				new HttpResponse(new ReadableStream(), { headers: { 'Content-Type': 'text/event-stream' } })
+		),
+		http.get(`${base}/api/v3/state`, () => HttpResponse.error())
+	);
 }

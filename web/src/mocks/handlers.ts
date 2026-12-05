@@ -53,21 +53,43 @@ function applyCommand(state: State, command: CommandRequest['command']): State {
 	switch (command.name) {
 		case 'off':
 			next.mode = 'off';
-			next.status = { ...next.status, action: 'off', reason: 'mode_off' };
+			next.status = { action: 'off', reason: 'mode_off', follow: 'none' };
+			next.target = { ...next.target, source: 'none', requested_c: 0, effective_c: 0 };
+			next.heater = { demand: false, output: false };
 			next.run = { remaining_s: null };
 			break;
 		case 'auto':
 			next.mode = 'auto';
-			next.status = { ...next.status, action: 'waiting', reason: 'no_print' };
+			next.status = { action: 'waiting', reason: 'no_print', follow: 'no_target' };
+			next.target = { ...next.target, source: 'none', requested_c: 0, effective_c: 0 };
+			next.heater = { demand: false, output: false };
+			next.run = { remaining_s: null };
+			if (command.bed_preheat !== undefined) next.params.auto.bed_preheat = command.bed_preheat;
 			break;
 		case 'heat':
 			next.mode = 'heat';
-			next.status = { ...next.status, action: 'heating', reason: null };
+			next.status = { action: 'heating', reason: null, follow: 'none' };
+			next.target = {
+				...next.target,
+				source: 'manual',
+				requested_c: command.target_c,
+				effective_c: command.target_c
+			};
+			next.heater = { demand: true, output: true };
+			next.params.heat.target_c = command.target_c;
 			next.run = { remaining_s: command.hours * 3600 };
 			break;
 		case 'dry':
 			next.mode = 'dry';
-			next.status = { ...next.status, action: 'drying', reason: null };
+			next.status = { action: 'drying', reason: null, follow: 'none' };
+			next.target = {
+				...next.target,
+				source: 'drying',
+				requested_c: command.target_c,
+				effective_c: command.target_c
+			};
+			next.heater = { demand: true, output: true };
+			next.params.dry = { target_c: command.target_c, hours: command.hours };
 			next.run = { remaining_s: command.hours * 3600 };
 			break;
 		case 'filter':
@@ -88,15 +110,36 @@ function applyCommand(state: State, command: CommandRequest['command']): State {
  * @msw/playwright resolves a relative path against the Referer header, and the page sends
  * none (Referrer-Policy: no-referrer, B5).
  */
-export function createHandlers(fixture: FixtureName, stream: StreamMode, origin = '') {
+export interface MockOptions {
+	/**
+	 * A control token is set (C9): a command needs a session of POST /api/v3/session with this
+	 * token, else 403 `auth_failed`. The dev server reads it from `?token=`.
+	 */
+	token?: string;
+	/** `read_auth` is on: each read also needs the session, else 403 `auth_failed`. */
+	readAuth?: boolean;
+}
+
+export function createHandlers(
+	fixture: FixtureName,
+	stream: StreamMode,
+	origin = '',
+	options: MockOptions = {}
+) {
 	if (fixture === 'offline') {
 		return [http.all(`${origin}/api/*`, () => error(500, 'internal'))];
 	}
 	let state = structuredClone(STATES[fixture === 'stream_stopped' ? 'off' : fixture]);
 	const info = INFOS[fixture === 'setup_ap' ? 'setup_ap' : 'station'];
 	let streams = 0;
+	let signedIn = false;
 
+	const readGate = options.readAuth === true && options.token !== undefined;
 	return [
+		http.get(`${origin}/api/v3/*`, () => {
+			if (readGate && !signedIn) return error(403, 'auth_failed');
+			return undefined;
+		}),
 		http.get(`${origin}/api/v3/info`, () => HttpResponse.json(info)),
 		// stream_stopped: the device does not answer. Only the first stream had an event.
 		http.get(`${origin}/api/v3/state`, () =>
@@ -113,6 +156,7 @@ export function createHandlers(fixture: FixtureName, stream: StreamMode, origin 
 			} catch {
 				return error(400, 'invalid_command');
 			}
+			if (options.token !== undefined && !signedIn) return error(403, 'auth_failed');
 			const { name } = body.command;
 			const needsRevision = name !== 'off' && name !== 'filter';
 			if (needsRevision && body.expected_revision !== state.revision) {
@@ -120,6 +164,14 @@ export function createHandlers(fixture: FixtureName, stream: StreamMode, origin 
 			}
 			state = applyCommand(state, body.command);
 			return HttpResponse.json({ request_id: body.request_id, state });
+		}),
+
+		http.post(`${origin}/api/v3/session`, async ({ request }) => {
+			if (options.token === undefined) return error(409, 'token_required');
+			const body = (await request.json().catch(() => null)) as { token?: unknown } | null;
+			if (body?.token !== options.token) return error(403, 'auth_failed');
+			signedIn = true;
+			return new HttpResponse(null, { status: 204 });
 		}),
 
 		// stream_stopped: the first connection gets one state event and ends. The next

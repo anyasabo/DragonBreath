@@ -525,8 +525,8 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
 
 - **Change:** The chamber temperature large, then four rows with labels: Mode, Action, Target (with its source), Reason. Use the C4 fields only. The action line is in a `role="status"` element. A timed run shows its end as a clock time and the time left.
   - Done: the C2 host program writes the fixture `off_printing`: mode Off, and PrusaLink prints ASA with a chamber target of 60 °C.
-  - Done: the target row shows the target that the heater uses now (`effective_c`) with its source, for example "60 °C, from the chamber target of the printer". A target of 0 or `none` shows "No target". While the heater heats, the reason is "None".
-  - Done: the row "Run ends" shows the end time and the time left, from the time when the page received the document (`src/lib/run.ts`). The mock sends a fixed `remaining_s`, so a unit test checks the countdown.
+  - Done: the target row shows `effective_c` with its source, for example "60 °C, from the chamber target of the printer". `effective_c` is the target that the heater uses now. A target of 0 or `none` shows "No target". While the heater heats, the reason is "None".
+  - Done: the row "Run ends" shows the end time and the time left (`src/lib/run.ts`). The start of the calculation is the receive time of the document. The mock sends a fixed `remaining_s`, so a unit test checks the countdown.
   - Done: a sensor with no reading shows the cause, for example "No reading: the sensor is not connected."
 - **Acceptance:** For each fixture, a Playwright test reads the four rows by label.
 - **Test first:** The fixture "Off while the printer prints" expects "Mode: Off" and "Reason: The mode is Off".
@@ -540,6 +540,11 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
   - On 403 `auth_failed`, show a sign-in form: a password field with a label, `autocomplete="current-password"`, paste allowed.
   - After the sign-in, send the command once more with its first `expected_revision`. If the state changed, the device answers 409 and the UI shows the new state.
   - 403 `token_required` and 429 `auth_locked` have their own texts.
+  - Done: `CommandRunner` (`src/lib/command.svelte.ts`) is the runner of one control. After the sign-in, it sends the same body again: the same `request_id` and the same `expected_revision`. An error response with a `state` also updates the page.
+  - Done: "Turn off" is in the status card, in all modes. It works also with stale data. S4 adds the fault banner with "Clear fault", and S10 adds the other banners.
+  - Done: a cleared fault removes its banner. Thus the outcome of a banner command is after the banner, and the focus goes to it.
+  - Done: a read with 403 `auth_failed` (`read_auth` of C9) shows the sign-in in place of the state. The connection text is then "Sign-in needed".
+  - Done: the mocks have the options `token` and `readAuth`. The dev server reads them from `?token=TOKEN&read_auth=1`.
 - **Acceptance:** For each command, a test with HTTP 500 finds the error next to the control. A 403 shows the form, and the command goes once after the sign-in.
 - **Test first:** "Clear fault" with HTTP 500. The test expects an error text.
 - **Depends on:** S2, C5, C7, C9. **Size:** M.

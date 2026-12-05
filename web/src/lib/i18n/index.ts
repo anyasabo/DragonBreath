@@ -17,6 +17,9 @@ type Values<K extends MessageKey> = Record<ValueNames<(typeof en)[K]>, string | 
 /** The arguments of t(): the values only if the message has named values. */
 type Args<K extends MessageKey> = [ValueNames<(typeof en)[K]>] extends [never] ? [] : [Values<K>];
 
+/** The keys of the messages with no named values. */
+export type PlainKey = { [K in MessageKey]: Args<K> extends [] ? K : never }[MessageKey];
+
 const LOCALE = 'en';
 const plurals = new Intl.PluralRules(LOCALE);
 const numbers = new Intl.NumberFormat(LOCALE);

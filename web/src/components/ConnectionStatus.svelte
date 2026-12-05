@@ -18,6 +18,8 @@
 				});
 			case 'offline':
 				return t('connection.offline');
+			case 'sign_in':
+				return t('connection.sign_in');
 		}
 	});
 </script>

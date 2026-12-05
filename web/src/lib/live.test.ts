@@ -141,7 +141,7 @@ describe('the live state', () => {
 		await vi.advanceTimersByTimeAsync(0);
 		expect(polls).toEqual([1_000_000]);
 		expect(live.snapshot.pollError).toBe('auth_failed');
-		expect(live.snapshot.connection).toEqual({ kind: 'offline', since: null });
+		expect(live.snapshot.connection).toEqual({ kind: 'sign_in', since: null });
 	});
 
 	test('retryNow does not start a second poll while one runs', async () => {

@@ -17,16 +17,24 @@ uv = "0.13.13"
 "pipx:gcovr" = "8.9"
 
 [tasks.build]
-description = "Build the firmware (dev profile)"
-run = [{ task = "build:firmware" }]
+description = "Build the UI, then the firmware (dev profile)"
+run = [{ task = "build:ui" }, { task = "build:firmware" }]
+
+[tasks."build:ui"]
+description = "Build the web UI: web/dist/index.html"
+run = "sh tools/ui.sh build"
 
 [tasks."build:firmware"]
 description = "Build firmware profiles: mise run build:firmware [PROFILE ...] (default dev)"
 run = "sh tools/build-firmware.sh"
 
 [tasks.test]
-description = "Run the host tests and the Python tests"
-depends = ["test:host", "test:python"]
+description = "Run the host tests, the Python tests and the UI tests"
+depends = ["test:host", "test:python", "test:ui"]
+
+[tasks."test:ui"]
+description = "Check, lint and test the web UI (npm run all, with Playwright)"
+run = "sh tools/ui.sh test"
 
 [tasks."test:host"]
 description = "Build and run the C host tests (CC and HOST_TEST_CFLAGS select the compiler)"

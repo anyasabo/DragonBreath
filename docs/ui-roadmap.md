@@ -322,8 +322,11 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
   - npm scripts: `dev`, `build`, `check`, `lint`, `format`, `test:unit`, `test:e2e`, `all`.
   - A CI job `ui` in `firmware-build.yml`: `jdx/mise-action`, then `mise run build:ui` and `mise run test:ui`. These tasks run `npm ci` and `npm run all`.
   - The shell has one `<h1>` and one Playwright test with an axe scan. The gate is zero violations.
-  - Playwright uses Chrome for Testing from `$DEVSPACE_DEPS` in the devspace and the Playwright Chromium in CI.
+  - Playwright uses its own Chromium headless shell, in the devspace and in CI. In the devspace, `PLAYWRIGHT_BROWSERS_PATH` is `$DEVSPACE_DEPS/ms-playwright`, so a reset keeps it. (Changed 2026-12-05: one browser for CI and local runs. The Chrome for Testing of `$DEVSPACE_DEPS` stays for the Chrome DevTools MCP.)
   - Write the commands in `CLAUDE.md`.
+  - Done: `tools/ui.sh build|test` is the script of `build:ui` and `test:ui`. `mise run build` runs `build:ui`, then `build:firmware`. `mise run test` includes `test:ui`.
+  - Done: `.npmrc` sets `ignore-scripts=true`: no package of the lock needs an install script. The dev dependencies have exact versions, as `config:best-practices` of Renovate pins them.
+  - Done: ESLint also has `no-restricted-properties` for `window.prompt`, `window.confirm` and `window.alert`, and `svelte/no-at-html-tags` (B5).
 - **Acceptance:** `npm run all` passes locally and in CI. Write the gzip size of the shell in the commit message.
 - **Test first:** The Playwright test expects the heading "DragonBreath".
 - **Depends on:** B0. **Size:** M.

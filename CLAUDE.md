@@ -16,7 +16,9 @@ mise is the task runner and pins the tools (`mise.toml`, `mise.lock`). CI calls 
 
 - `mise install`: install the tools. The devspace script does it in each new container.
 - `mise run check`: the static checks (OpenAPI, API v2 contract, workflows, cppcheck). `check:api-v2` needs `managed_components/` from a firmware build.
-- `mise run test`: the C host tests and the Python tests.
+- `mise run test`: the C host tests, the Python tests and the UI tests.
+- `mise run build:ui`: build the UI into `web/dist/`. `mise run build` builds the UI, then the firmware.
+- `mise run test:ui`: `npm ci`, the Playwright browser, then `npm run all` in `web/` (svelte-check, Prettier, ESLint, Vitest, the build, Playwright with axe). Set `ulimit -c 0` first.
 - `mise run build:firmware [PROFILE ...]`: build firmware profiles (`dev`, `release`, `hil-devboard`, `hil-devboard-uart`, `debug-devboard-native`, `extra-warnings`). The script `tools/build-firmware.sh` lists the build directories.
 - `mise run check:firmware [BUILD_DIR]`: the ELF and stack checks of a release build.
 - `mise run test:fuzz [SECONDS]`, `mise run test:coverage`, `mise run sbom create BUILD_DIR OUT_DIR`.
@@ -51,4 +53,5 @@ The web UI (`web/`) is the control page of the heater. A person opens it on a ph
 - Never point a browser tool at the real heater. A click there changes a real device.
 - The MCP and Playwright run Chrome with `--no-sandbox`, because the devspace host blocks unprivileged user namespaces.
 - Chrome for Testing is in `$DEVSPACE_DEPS/chrome-for-testing`. To change the version, run `npx @puppeteer/browsers install chrome@VERSION --path "$DEVSPACE_DEPS/chrome-for-testing"` and change the path in `.mcp.json`.
-- When the UI has its build and its tests, write their commands here.
+- In `web/`: `npm run dev` starts Vite on `127.0.0.1`. `npm run test:e2e` runs Playwright against the preview of the built file. `npm run format` writes the Prettier style.
+- Playwright uses its own Chromium headless shell. In the devspace, `tools/ui.sh` sets `PLAYWRIGHT_BROWSERS_PATH=$DEVSPACE_DEPS/ms-playwright`. To run `npx playwright` by hand, set it too.

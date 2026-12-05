@@ -132,9 +132,10 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
 - **Change:**
   - Add `api/openapi.yaml` (OpenAPI 3.1) with `info.version: 3.0.0`. It describes `/api/v3`. List the v1 portal routes of dragon-core ([dc_portal.c:687-701][dc-builtins]) that the UI uses: provisioning, firmware update and logs.
   - Add `tests/check_openapi_routes.py`. It reads each `/api/v3` and `/api/v1` registration in the C source and compares the set with `paths`, in both directions.
-  - The same check counts the URI handlers against `max_uri_handlers` ([db_portal.c:993][db-uri-max], 48, with 43 in use). If fewer than 4 are free, it fails. Raise the limit to 80 in C2 and change the grep in `check_api_v2_contract.sh`.
+  - The same check counts the URI handlers against `max_uri_handlers` ([db_portal.c:993][db-uri-max], 48, with 42 in use: 14 of dc_portal, 21 of pb_httpd, 7 of db_portal). If fewer than 4 are free, it fails. It also counts the product routes against `ROUTES_MAX` of `pb_httpd.c` (48, 28 in use). Raise the limit to 80 in C2 and change the grep in `check_api_v2_contract.sh`.
   - Lint with `@redocly/cli lint`.
-  - In CI, compare the document with the one of the last release tag that has it, with `oasdiff breaking`. A breaking change fails CI unless `info.version` has a new major number.
+  - In CI, compare the document with the one of the last release tag that has it, with `oasdiff breaking`. A breaking change fails CI unless `info.version` has a new major number. `api/oasdiff-levels.txt` makes a removed optional response field an error: oasdiff rates it `info`.
+  - Done: `sh tests/check_openapi.sh` runs the three checks, in CI (job `api`) and locally. `tools/ci/install-oasdiff.sh` has the oasdiff version. The tests are in `tests/test_openapi_routes.py`.
 - **Acceptance:** A route in the source and not in the document fails the check, and the reverse also. A removed field fails `oasdiff`.
 - **Test first:** A document without `/api/v3/state` and a source with it. The route check must fail.
 - **Depends on:** nothing. **Size:** M.

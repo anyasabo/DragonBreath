@@ -5,6 +5,7 @@ on:
     # Fork-only: also build the published branch fork (anyasabo/DragonBreath).
     branches: [main, fork]
     paths:
+      - 'api/**'
       - 'components/**'
       - 'main/**'
       - 'tests/**'
@@ -25,6 +26,7 @@ on:
       - '.github/workflows/firmware-build.yml'
   pull_request:
     paths:
+      - 'api/**'
       - 'components/**'
       - 'main/**'
       - 'tests/**'
@@ -102,6 +104,30 @@ jobs:
           CC: ${{ matrix.cc }}
           HOST_TEST_CFLAGS: ${{ matrix.cflags }}
         run: sh tests/run_host_tests.sh
+
+  # The API contract: api/openapi.yaml against the routes of the source, the Redocly
+  # lint, and oasdiff against the document of the last release tag. The same script as
+  # local runs. The tags are necessary for the oasdiff base.
+  api:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Install uv and oasdiff
+        run: |
+          command -v uv >/dev/null 2>&1 || pipx install uv
+          sudo sh tools/ci/install-oasdiff.sh
+          node --version
+
+      - name: Test the OpenAPI checks
+        run: python3 -m unittest tests/test_openapi_routes.py
+
+      - name: Check the OpenAPI document
+        env:
+          OPENAPI_TOOLS: require
+        run: sh tests/check_openapi.sh
 
   # Line coverage of the host tests (gcc --coverage + gcovr). Report only: no
   # coverage number fails the job.

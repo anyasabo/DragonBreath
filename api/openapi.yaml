@@ -1,0 +1,284 @@
+openapi: 3.1.0
+info:
+  title: DragonBreath API
+  version: 3.0.0
+  summary: The HTTP API of the DragonBreath chamber heater.
+  description: |
+    The contract of `/api/v3` for the web UI and the integrations (Home Assistant, a Prusa Connect Local module).
+
+    Rules:
+
+    - The API sends codes, not English sentences. A client keeps the text for each code.
+    - In one major version, changes only add. A breaking change goes into a new major version (`info.version`). CI compares this document with the document of the last release tag (`oasdiff breaking`).
+    - `tests/check_openapi_routes.py` compares the paths of this document with the routes of the firmware source, in both directions.
+
+    The document also lists the `/api/v1` routes of the dragon-core portal that the UI uses: provisioning, the firmware update, the logs and the factory reset. These routes belong to dragon-core and send English messages.
+
+    The device serves plain HTTP on the LAN. A token, a header and a cookie are clear text on the network.
+  license:
+    name: MIT
+    identifier: MIT
+servers:
+  - url: http://dragonbreath.local
+    description: A heater on the LAN (mDNS name, or its IP address).
+tags:
+  - name: portal
+    description: dragon-core portal routes (`/api/v1`).
+security:
+  - controlHeader: []
+paths:
+  /api/v1/provisioning:
+    get:
+      tags: [portal]
+      operationId: getProvisioning
+      summary: The setup state, the Wi-Fi networks and the product setup schema.
+      description: Open on the setup AP. In station mode it needs authorization.
+      security:
+        - {}
+        - controlHeader: []
+      responses:
+        '200':
+          description: The setup state.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/V1Provisioning'}
+        '403': {$ref: '#/components/responses/V1Error'}
+  /api/v1/provisioning/scan:
+    post:
+      tags: [portal]
+      operationId: startWifiScan
+      summary: Start a Wi-Fi scan.
+      security:
+        - {}
+        - controlHeader: []
+      responses:
+        '200':
+          description: The scan started.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/V1Scanning'}
+        '403': {$ref: '#/components/responses/V1Error'}
+        '500': {$ref: '#/components/responses/V1Error'}
+  /api/v1/provisioning/wifi:
+    post:
+      tags: [portal]
+      operationId: setWifi
+      summary: Save the Wi-Fi network and restart.
+      security:
+        - {}
+        - controlHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ssid]
+              properties:
+                ssid: {type: string, minLength: 1, maxLength: 32}
+                password: {type: string, maxLength: 64}
+      responses:
+        '200': {$ref: '#/components/responses/V1Rebooting'}
+        '400': {$ref: '#/components/responses/V1Error'}
+        '403': {$ref: '#/components/responses/V1Error'}
+  /api/v1/provisioning/ap:
+    post:
+      tags: [portal]
+      operationId: setAccessPoint
+      summary: Save the settings of the setup access point and restart.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                ssid: {type: string, maxLength: 32}
+                password: {type: string, maxLength: 64}
+                ip: {type: string}
+                ap_mode: {type: string, enum: [always, temp, 'off']}
+      responses:
+        '200': {$ref: '#/components/responses/V1Rebooting'}
+        '400': {$ref: '#/components/responses/V1Error'}
+        '403': {$ref: '#/components/responses/V1Error'}
+  /api/v1/provisioning/product:
+    post:
+      tags: [portal]
+      operationId: setProductSetup
+      summary: Save the product setup (control source, printer, syslog, NTP).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [values]
+              properties:
+                values:
+                  type: object
+                  description: The fields of `product_setup` in `GET /api/v1/provisioning`.
+      responses:
+        '200':
+          description: Saved.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok]
+                properties:
+                  ok: {const: true}
+                  message: {type: string}
+        '400': {$ref: '#/components/responses/V1Error'}
+        '403': {$ref: '#/components/responses/V1Error'}
+        '404': {$ref: '#/components/responses/V1Error'}
+  /api/v1/system/logs:
+    get:
+      tags: [portal]
+      operationId: getPortalLogs
+      summary: The event log, newest first.
+      responses:
+        '200':
+          description: The event log.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [entries]
+                properties:
+                  entries:
+                    type: array
+                    items:
+                      type: object
+                      required: [ms, text]
+                      properties:
+                        ms: {type: integer, description: Milliseconds since boot.}
+                        text: {type: string}
+        '403': {$ref: '#/components/responses/V1Error'}
+        '500': {$ref: '#/components/responses/V1Error'}
+  /api/v1/system/console:
+    get:
+      tags: [portal]
+      operationId: getConsole
+      summary: The firmware console log as text, oldest first.
+      responses:
+        '200':
+          description: The console text.
+          content:
+            text/plain:
+              schema: {type: string}
+        '403': {$ref: '#/components/responses/V1Error'}
+  /api/v1/system/update:
+    post:
+      tags: [portal]
+      operationId: updateFirmware
+      summary: Write a firmware image to the other slot and restart into it.
+      description: The device refuses an update while the heater is armed or on (409).
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: {type: string, contentMediaType: application/octet-stream}
+      responses:
+        '200':
+          description: The image is written. The device restarts.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, rebooting]
+                properties:
+                  ok: {const: true}
+                  rebooting: {const: true}
+                  bytes: {type: integer}
+                  sha256: {type: string}
+                  project: {type: string}
+                  version: {type: string}
+        '400': {$ref: '#/components/responses/V1Error'}
+        '403': {$ref: '#/components/responses/V1Error'}
+        '409': {$ref: '#/components/responses/V1Error'}
+        '500': {$ref: '#/components/responses/V1Error'}
+  /api/v1/system/reset:
+    post:
+      tags: [portal]
+      operationId: portalFactoryReset
+      summary: Erase the configuration and restart into the setup AP.
+      parameters:
+        - name: confirm
+          in: query
+          required: true
+          schema: {const: factory-reset}
+      responses:
+        '200': {$ref: '#/components/responses/V1Rebooting'}
+        '400': {$ref: '#/components/responses/V1Error'}
+        '403': {$ref: '#/components/responses/V1Error'}
+        '409': {$ref: '#/components/responses/V1Error'}
+        '500': {$ref: '#/components/responses/V1Error'}
+components:
+  securitySchemes:
+    controlHeader:
+      type: apiKey
+      in: header
+      name: X-DragonBreath-Auth
+      description: |
+        The control token, or any value if no token is set. A cross-origin HTML form cannot set this header, so the header is also the CSRF gate.
+  responses:
+    V1Error:
+      description: A portal error with an English message.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [ok, error]
+            properties:
+              ok: {const: false}
+              error: {type: string}
+    V1Rebooting:
+      description: Accepted. The device restarts.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [ok, rebooting]
+            properties:
+              ok: {const: true}
+              rebooting: {const: true}
+  schemas:
+    V1Scanning:
+      type: object
+      required: [ok, scanning]
+      properties:
+        ok: {const: true}
+        scanning: {const: true}
+    V1Provisioning:
+      type: object
+      required: [schema, product, display_name, network_mode, scanning, networks]
+      properties:
+        schema: {type: integer}
+        product: {type: string}
+        display_name: {type: string}
+        network_mode: {type: string, enum: [ap, station]}
+        scanning: {type: boolean}
+        last_failure:
+          type: object
+          properties:
+            ssid: {type: string}
+            reason: {type: string}
+        networks:
+          type: array
+          items:
+            type: object
+            required: [ssid, rssi, secured]
+            properties:
+              ssid: {type: string}
+              rssi: {type: integer}
+              secured: {type: boolean}
+        fallback_ap:
+          type: object
+          properties:
+            ssid: {type: string}
+            password: {type: string, description: Always empty.}
+            ip: {type: string}
+            ap_mode: {type: string, enum: [always, temp, 'off']}
+        product_setup:
+          type: object
+          description: The product setup schema of DragonBreath (sections and fields).

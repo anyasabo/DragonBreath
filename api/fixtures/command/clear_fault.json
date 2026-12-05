@@ -1,0 +1,11 @@
+{
+	"request_id":	"r7",
+	"expected_revision":	7,
+	"actor":	{
+		"kind":	"web",
+		"id":	"tab-1"
+	},
+	"command":	{
+		"name":	"clear_fault"
+	}
+}

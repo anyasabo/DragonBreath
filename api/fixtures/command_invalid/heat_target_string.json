@@ -1,0 +1,13 @@
+{
+	"request_id":	"r",
+	"expected_revision":	1,
+	"actor":	{
+		"kind":	"web",
+		"id":	"tab-1"
+	},
+	"command":	{
+		"name":	"heat",
+		"target_c":	"45",
+		"hours":	2
+	}
+}

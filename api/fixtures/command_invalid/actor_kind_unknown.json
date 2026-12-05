@@ -1,0 +1,10 @@
+{
+	"request_id":	"r",
+	"actor":	{
+		"kind":	"ha",
+		"id":	"x"
+	},
+	"command":	{
+		"name":	"off"
+	}
+}

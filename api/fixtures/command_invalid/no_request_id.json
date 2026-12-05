@@ -1,0 +1,9 @@
+{
+	"actor":	{
+		"kind":	"web",
+		"id":	"tab-1"
+	},
+	"command":	{
+		"name":	"off"
+	}
+}

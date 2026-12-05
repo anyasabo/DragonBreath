@@ -1,0 +1,15 @@
+{
+	"request_id":	"r3",
+	"expected_revision":	7,
+	"actor":	{
+		"kind":	"klipper",
+		"id":	"klipper"
+	},
+	"command":	{
+		"name":	"auto",
+		"bed_preheat":	{
+			"enabled":	true,
+			"target_c":	55
+		}
+	}
+}

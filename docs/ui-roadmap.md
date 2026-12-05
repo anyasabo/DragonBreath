@@ -225,14 +225,16 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
 - **Change:**
   - `POST /api/v3/command` with `request_id`, `expected_revision`, `actor` and `command`. The commands:
     - `off`. It also ends a drying run.
-    - `auto` with an optional `bed_preheat` object: `enabled` and `target_c` (D27). v2 keeps `follow_bed` and `bed_threshold_c`.
+    - `auto` with an optional `bed_preheat` object: `enabled` and `target_c` (D27). Without it, AUTO keeps its remembered values. v2 keeps `follow_bed` and `bed_threshold_c`. v3 sends the remembered bed threshold to the policy.
     - `heat` with `target_c` and `hours`. Both are required.
     - `dry` with `target_c` and `hours`.
     - `filter` with `on`, and `clear_fault`.
+  - `auto`, `heat`, `dry` and `clear_fault` need `expected_revision`, as in v2. `off` and `filter` do not: a stale client can always stop the heat. The schema has the same rule (`if` and `else`).
   - v3 has no lease and no heartbeat. Every heat run has a device deadline.
-  - The response has the v3 state. An error is `{"error": CODE, "state": ...}`, with no `message`. List each code as an enum.
-  - Keep the replay cache rule of v2 ([pb_httpd.c:672-805][db-command]).
-  - `GET /api/v3/events`: SSE with `state` events on a revision change and `telemetry` events each 2 s ([pb_httpd.c:881-920][db-sse]). Share the client limit with v2.
+  - The response is `{"request_id", "state"}` with the v3 state. An error is `{"error": CODE, "request_id", "state"}`, with no `message`. The enum `ErrorCode` lists each code, also the auth codes.
+  - Keep the replay cache rule of v2 ([pb_httpd.c:672-805][db-command]). v3 has its own cache, because the response documents differ.
+  - `GET /api/v3/events`: SSE with `state` events on a revision change and `telemetry` events each 2 s ([pb_httpd.c:881-920][db-sse]). Share the client limit with v2. The v2 handlers do not change: `pb_httpd.c` adds functions for the auth check, the body read and the stream slots.
+  - The parser is pure (`pb_api_v3_command.c`) and has a host test. The valid bodies are fixtures of the kind `command`. The rejected bodies are fixtures of the kind `command_invalid`, and the schema check expects each one to fail `CommandRequest`. Thus the parser and the schema agree.
 - **Acceptance:** Host tests of the parser for each command and each error. The fuzz target of httpd (`tests/fuzz`) gets the v3 command body.
 - **Test first:** `heat` without `hours`. It expects 400 `invalid_command`.
 - **Depends on:** C2. **Size:** M.

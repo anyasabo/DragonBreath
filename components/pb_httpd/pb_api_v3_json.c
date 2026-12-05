@@ -18,9 +18,11 @@ static cJSON *obj(bool *ok, cJSON *o, const char *k)
     return c;
 }
 
+// A NULL v (a generated _str() of a code out of range) is a failure: a code
+// that the schema does not list is a wrong state.
 static void str(bool *ok, cJSON *o, const char *k, const char *v)
 {
-    if (!cJSON_AddStringToObject(o, k, v ? v : "")) *ok = false;
+    if (!v || !cJSON_AddStringToObject(o, k, v)) *ok = false;
 }
 
 static void num(bool *ok, cJSON *o, const char *k, double v)
@@ -228,5 +230,33 @@ cJSON *pb_v3_info_json(const pb_v3_info_in_t *in)
     } else {
         null(&ok, o, "inactive_slot");
     }
+    return done(ok, o);
+}
+
+// Add item (owned) to o. On a failure, delete item.
+static void own(bool *ok, cJSON *o, const char *k, cJSON *item)
+{
+    if (!item || !o || !cJSON_AddItemToObject(o, k, item)) {
+        cJSON_Delete(item);
+        *ok = false;
+    }
+}
+
+cJSON *pb_v3_command_response_json(const char *request_id, cJSON *state)
+{
+    cJSON *o = cJSON_CreateObject();
+    bool ok = o != NULL;
+    str(&ok, o, "request_id", request_id);
+    own(&ok, o, "state", state);
+    return done(ok, o);
+}
+
+cJSON *pb_v3_error_json(pb_v3_error_code_t code, const char *request_id, cJSON *state)
+{
+    cJSON *o = cJSON_CreateObject();
+    bool ok = o != NULL;
+    str(&ok, o, "error", pb_v3_error_code_str(code));
+    if (request_id) str(&ok, o, "request_id", request_id);
+    if (state) own(&ok, o, "state", state);
     return done(ok, o);
 }

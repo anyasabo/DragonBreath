@@ -163,6 +163,11 @@ static pb_auth_result_t auth_check(httpd_req_t *req)
     return r;
 }
 
+pb_auth_result_t pb_httpd_auth_check(httpd_req_t *req)
+{
+    return auth_check(req);
+}
+
 bool pb_httpd_auth_ok(httpd_req_t *req)
 {
     return auth_check(req) == PB_AUTH_OK;
@@ -556,6 +561,11 @@ static cJSON *recv_json(httpd_req_t *req)
     return cJSON_ParseWithLength(body, req->content_len);
 }
 
+cJSON *pb_httpd_recv_json(httpd_req_t *req)
+{
+    return recv_json(req);
+}
+
 static bool json_number(const cJSON *o, const char *key, double *out)
 {
     cJSON *v = cJSON_GetObjectItemCaseSensitive(o, key);
@@ -922,6 +932,22 @@ static void sse_task(void *arg)
     s_sse_clients--;
     portEXIT_CRITICAL(&s_sse_mux);
     vTaskDelete(NULL);
+}
+
+bool pb_httpd_sse_slot_take(void)
+{
+    portENTER_CRITICAL(&s_sse_mux);
+    bool full = s_sse_clients >= SSE_MAX_CLIENTS;
+    if (!full) s_sse_clients++;
+    portEXIT_CRITICAL(&s_sse_mux);
+    return !full;
+}
+
+void pb_httpd_sse_slot_give(void)
+{
+    portENTER_CRITICAL(&s_sse_mux);
+    s_sse_clients--;
+    portEXIT_CRITICAL(&s_sse_mux);
 }
 
 static esp_err_t events_get(httpd_req_t *req)

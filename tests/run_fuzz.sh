@@ -44,9 +44,9 @@ done
   "$root/tests/fuzz/fuzz_host.c" \
   "$root/components/pb_httpd/pb_auth.c" \
   "$root/components/pb_httpd/pb_httpd_replay.c" \
-  "$root/components/pb_httpd/pb_api_v3.c" \
   "$root/components/pb_httpd/pb_api_v3_json.c" \
   "$root/components/pb_httpd/pb_api_v3_printer.c" \
+  "$root/components/pb_httpd/pb_api_v3_command.c" \
   "$root/components/pb_metrics/pb_metrics_fmt.c" \
   "$root/components/pb_metrics/pb_panic_record.c" \
   "$root/components/pb_policy/pb_policy.c" \
@@ -65,9 +65,9 @@ strict="$strict -DCONFIG_DB_AUTH_LOCKOUT_DURATION_S=60"
   "$root/tests/fuzz/fuzz_host.c" \
   "$root/components/pb_httpd/pb_auth.c" \
   "$root/components/pb_httpd/pb_httpd_replay.c" \
-  "$root/components/pb_httpd/pb_api_v3.c" \
   "$root/components/pb_httpd/pb_api_v3_json.c" \
   "$root/components/pb_httpd/pb_api_v3_printer.c" \
+  "$root/components/pb_httpd/pb_api_v3_command.c" \
   "$root/components/pb_metrics/pb_metrics_fmt.c" \
   "$root/components/pb_metrics/pb_panic_record.c" \
   "$root/components/pb_policy/pb_policy.c" \

@@ -58,6 +58,50 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/State'}
         '500': {$ref: '#/components/responses/Error'}
+  /api/v3/command:
+    post:
+      tags: [command]
+      operationId: postCommand
+      summary: Run a command.
+      description: |
+        The same policy checks as `POST /api/v2/command`. v3 has no lease and no heartbeat: each heat run ends at a device deadline.
+
+        A retry with the same `actor.id` and `request_id` gets the first response again, if the state revision did not change. Else it gets 409 `revision_conflict`. `off` and `filter` run again: they are safe and idempotent.
+      security:
+        - controlHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CommandRequest'}
+      responses:
+        '200':
+          description: The command ran. The state after the command.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CommandResponse'}
+        '400': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/Error'}
+        '500': {$ref: '#/components/responses/Error'}
+  /api/v3/events:
+    get:
+      tags: [state]
+      operationId: getEvents
+      summary: A stream of the state (Server-Sent Events).
+      description: |
+        A `state` event (with the revision as its `id`) at each revision change, and a `telemetry` event each 2 s. The data of each event is a `State` document. v2 and v3 streams share one client limit: 503 `busy` if the limit is full.
+      security:
+        - {}
+      responses:
+        '200':
+          description: The event stream.
+          content:
+            text/event-stream:
+              schema: {type: string}
+        '400': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
   /api/v1/provisioning:
     get:
       tags: [portal]
@@ -469,14 +513,122 @@ components:
           description: null unless the status is `ok`.
         status: {$ref: '#/components/schemas/SensorStatus'}
     ErrorCode:
+      description: |
+        - `not_found`: no such route.
+        - `internal`: an error of the device, for example no memory.
+        - `auth_failed`: the header `X-DragonBreath-Auth` is missing or wrong. `token_required`: the build needs a control token and none is set. `auth_locked`: too many wrong tokens, try again later.
+        - `invalid_command`: the body is not a valid command, or a value is out of range.
+        - `revision_conflict`: the state changed since `expected_revision`, or the `request_id` was used for an older state.
+        - `fault_latched`, `inhibited`: the heater cannot heat. See `safety`.
+        - `busy`: `filter` while the heater heats or cools down, or the event stream has no free slot.
+        - `persist_failed`: `clear_fault` cleared the latch in RAM, but the flash write failed. The latch stays.
       type: string
-      enum: [not_found, internal]
+      enum: [not_found, internal, auth_failed, token_required, auth_locked, invalid_command, revision_conflict, fault_latched, inhibited, busy, persist_failed]
     Error:
       type: object
       additionalProperties: false
       required: [error]
       properties:
         error: {$ref: '#/components/schemas/ErrorCode'}
+        request_id:
+          type: string
+          description: The `request_id` of a command, if the body had a valid one.
+        state:
+          $ref: '#/components/schemas/State'
+          description: The state when a command failed.
+    ActorKind:
+      type: string
+      enum: [web, klipper]
+    CommandName:
+      description: |
+        - `off`: mode Off. It also ends a Dry run.
+        - `auto`: arm AUTO. Without `bed_preheat`, AUTO keeps its remembered bed preheat.
+        - `heat`: heat to `target_c` for `hours`.
+        - `dry`: dry at `target_c` for `hours`.
+        - `filter`: the blower alone, on or off. Only when the heater does not heat.
+        - `clear_fault`: clear a latched fault.
+      type: string
+      enum: ['off', auto, heat, dry, filter, clear_fault]
+    BedPreheat:
+      type: object
+      additionalProperties: false
+      description: The fallback of AUTO if the printer sends no chamber target (D27).
+      required: [enabled, target_c]
+      properties:
+        enabled: {type: boolean}
+        target_c: {$ref: '#/components/schemas/Celsius'}
+    CommandRequest:
+      type: object
+      additionalProperties: false
+      required: [request_id, actor, command]
+      # auto, heat, dry and clear_fault need expected_revision. off and filter do not.
+      if:
+        properties:
+          command:
+            properties:
+              name:
+                anyOf: [{const: 'off'}, {const: filter}]
+      else:
+        required: [expected_revision]
+      properties:
+        request_id: {type: string, minLength: 1, maxLength: 64}
+        expected_revision:
+          type: integer
+          minimum: 0
+          maximum: 4294967294
+          description: The `revision` of the state that the client saw. `auto`, `heat`, `dry` and `clear_fault` need it. `off` and `filter` ignore it.
+        actor:
+          type: object
+          additionalProperties: false
+          required: [kind, id]
+          properties:
+            kind: {$ref: '#/components/schemas/ActorKind'}
+            id: {type: string, minLength: 1, maxLength: 31}
+        command:
+          oneOf:
+            - type: object
+              additionalProperties: false
+              required: [name]
+              properties:
+                name: {const: 'off'}
+            - type: object
+              additionalProperties: false
+              required: [name]
+              properties:
+                name: {const: auto}
+                bed_preheat: {$ref: '#/components/schemas/BedPreheat'}
+            - type: object
+              additionalProperties: false
+              required: [name, target_c, hours]
+              properties:
+                name: {const: heat}
+                target_c: {$ref: '#/components/schemas/Celsius'}
+                hours: {type: integer, minimum: 1, maximum: 24}
+            - type: object
+              additionalProperties: false
+              required: [name, target_c, hours]
+              properties:
+                name: {const: dry}
+                target_c: {$ref: '#/components/schemas/Celsius'}
+                hours: {type: integer, minimum: 1, maximum: 12}
+            - type: object
+              additionalProperties: false
+              required: [name, 'on']
+              properties:
+                name: {const: filter}
+                'on': {type: boolean}
+            - type: object
+              additionalProperties: false
+              required: [name]
+              properties:
+                name: {const: clear_fault}
+    CommandResponse:
+      type: object
+      additionalProperties: false
+      required: [request_id, state]
+      properties:
+        request_id: {type: string}
+        state: {$ref: '#/components/schemas/State'}
     Info:
       type: object
       additionalProperties: false

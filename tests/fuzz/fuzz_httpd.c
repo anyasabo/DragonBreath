@@ -15,6 +15,7 @@
 // Build and run: tests/run_fuzz.sh.
 
 #include "pb_httpd.c"   // static handlers and state; -I components/pb_httpd
+#include "pb_api_v3.c"  // the v3 handlers and their replay cache
 
 #include "fuzz_host.h"
 #include "pb_fan.h"
@@ -501,6 +502,9 @@ static void device_reset(const fuzz_knobs_t *k)
     for (size_t i = 0; i < PB_REPLAY_ENTRIES; i++) s_replay.free_fn(s_replay.e[i].response);
     memset(s_replay.e, 0, sizeof s_replay.e);
     s_replay.next = 0;
+    for (size_t i = 0; i < PB_REPLAY_ENTRIES; i++) s_v3_replay.free_fn(s_v3_replay.e[i].response);
+    memset(s_v3_replay.e, 0, sizeof s_v3_replay.e);
+    s_v3_replay.next = 0;
     s_sse_clients = 0;
 
     pb_policy_init();
@@ -516,7 +520,7 @@ static void device_reset(const fuzz_knobs_t *k)
         "GET /api/v2/zones", "POST /api/v2/zones", "GET /api/v2/heater_method",
         "POST /api/v2/heater_method", "GET /metrics",
         // API v3: the operations of api/openapi.yaml, then the 404 routes.
-        "GET /api/v3/info", "GET /api/v3/state",
+        "POST /api/v3/command", "GET /api/v3/events", "GET /api/v3/info", "GET /api/v3/state",
         "GET /api/v3/*", "POST /api/v3/*",
     };
     fuzz_check_routes(routes, sizeof routes / sizeof routes[0]);
@@ -577,8 +581,10 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
                       || !strcmp(req.uri, "/api/v2/boot-inactive")))
             FUZZ_CHECK(fuzz_mutation_count() == mutations,
                        "maintenance action ran while the heater was armed");
-        // Each v3 response is JSON: a document or {"error": CODE}.
-        if (!strncmp(req.uri, "/api/v3", 7))
+        // Each v3 response is JSON: a document or {"error": CODE}. The event
+        // stream is JSON only in each event.
+        if (!strncmp(req.uri, "/api/v3", 7)
+                && (strcmp(req.uri, "/api/v3/events") || resp.status != 200))
             FUZZ_CHECK(resp.json, "a /api/v3 response is not JSON");
         FUZZ_CHECK(isfinite(after.effective_target_c) || after.effective_target_c == 0.0f,
                    "non-finite effective target in the snapshot");

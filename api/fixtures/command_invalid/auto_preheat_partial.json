@@ -1,0 +1,14 @@
+{
+	"request_id":	"r",
+	"expected_revision":	1,
+	"actor":	{
+		"kind":	"web",
+		"id":	"tab-1"
+	},
+	"command":	{
+		"name":	"auto",
+		"bed_preheat":	{
+			"enabled":	true
+		}
+	}
+}

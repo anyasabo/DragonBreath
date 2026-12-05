@@ -1,0 +1,11 @@
+{
+	"request_id":	"r",
+	"actor":	{
+		"kind":	"web",
+		"id":	"tab-1"
+	},
+	"command":	{
+		"name":	"filter",
+		"on":	1
+	}
+}

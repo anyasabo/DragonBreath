@@ -8,6 +8,7 @@
 // of the UI) and checks each document against the schemas of api/openapi.yaml.
 #include "pb_api_v3_json.h"
 #include "pb_api_v3_printer.h"
+#include "pb_api_v3_command.h"
 
 #include <errno.h>
 #include <math.h>
@@ -549,6 +550,178 @@ static void check_low_memory(const pb_v3_state_in_t *state, const pb_v3_info_in_
     cJSON_free(full_info);
 }
 
+static void write_doc(const char *dir, const char *kind, const char *name, cJSON *o);
+
+// ---- commands (C7) ----------------------------------------------------------------------
+
+typedef struct {
+    const char *name;   // the fixture name
+    const char *body;
+} body_case_t;
+
+// Valid bodies: the parser accepts each one, and the schema check of
+// run_api_v3_host_test.sh checks each one against CommandRequest.
+static const body_case_t k_valid[] = {
+    { "off", "{\"request_id\":\"r1\",\"actor\":{\"kind\":\"web\",\"id\":\"tab-1\"},"
+             "\"command\":{\"name\":\"off\"}}" },
+    { "auto", "{\"request_id\":\"r2\",\"expected_revision\":7,\"actor\":{\"kind\":\"web\",\"id\":\"tab-1\"},"
+              "\"command\":{\"name\":\"auto\"}}" },
+    { "auto_bed_preheat", "{\"request_id\":\"r3\",\"expected_revision\":7,"
+              "\"actor\":{\"kind\":\"klipper\",\"id\":\"klipper\"},"
+              "\"command\":{\"name\":\"auto\",\"bed_preheat\":{\"enabled\":true,\"target_c\":55}}}" },
+    { "heat", "{\"request_id\":\"r4\",\"expected_revision\":0,\"actor\":{\"kind\":\"web\",\"id\":\"tab-1\"},"
+              "\"command\":{\"name\":\"heat\",\"target_c\":45.5,\"hours\":2}}" },
+    { "dry", "{\"request_id\":\"r5\",\"expected_revision\":7,\"actor\":{\"kind\":\"web\",\"id\":\"tab-1\"},"
+             "\"command\":{\"name\":\"dry\",\"target_c\":50,\"hours\":12}}" },
+    { "filter", "{\"request_id\":\"r6\",\"actor\":{\"kind\":\"web\",\"id\":\"tab-1\"},"
+                "\"command\":{\"name\":\"filter\",\"on\":true}}" },
+    { "clear_fault", "{\"request_id\":\"r7\",\"expected_revision\":7,"
+                     "\"actor\":{\"kind\":\"web\",\"id\":\"tab-1\"},\"command\":{\"name\":\"clear_fault\"}}" },
+};
+
+#define ACTOR "\"actor\":{\"kind\":\"web\",\"id\":\"tab-1\"}"
+// Bodies that the parser rejects with invalid_command. The schema check also
+// expects each one to fail CommandRequest, so the parser and the schema agree.
+static const body_case_t k_invalid[] = {
+    // The test of the roadmap: heat needs hours.
+    { "heat_no_hours", "{\"request_id\":\"r\",\"expected_revision\":1," ACTOR ","
+                       "\"command\":{\"name\":\"heat\",\"target_c\":45}}" },
+    { "heat_no_target", "{\"request_id\":\"r\",\"expected_revision\":1," ACTOR ","
+                        "\"command\":{\"name\":\"heat\",\"hours\":2}}" },
+    { "heat_hours_fraction", "{\"request_id\":\"r\",\"expected_revision\":1," ACTOR ","
+                             "\"command\":{\"name\":\"heat\",\"target_c\":45,\"hours\":1.5}}" },
+    { "heat_hours_zero", "{\"request_id\":\"r\",\"expected_revision\":1," ACTOR ","
+                         "\"command\":{\"name\":\"heat\",\"target_c\":45,\"hours\":0}}" },
+    { "heat_hours_25", "{\"request_id\":\"r\",\"expected_revision\":1," ACTOR ","
+                       "\"command\":{\"name\":\"heat\",\"target_c\":45,\"hours\":25}}" },
+    { "heat_target_string", "{\"request_id\":\"r\",\"expected_revision\":1," ACTOR ","
+                            "\"command\":{\"name\":\"heat\",\"target_c\":\"45\",\"hours\":2}}" },
+    { "heat_no_revision", "{\"request_id\":\"r\"," ACTOR ","
+                          "\"command\":{\"name\":\"heat\",\"target_c\":45,\"hours\":2}}" },
+    { "dry_no_revision", "{\"request_id\":\"r\"," ACTOR ","
+                         "\"command\":{\"name\":\"dry\",\"target_c\":45,\"hours\":2}}" },
+    { "auto_no_revision", "{\"request_id\":\"r\"," ACTOR ",\"command\":{\"name\":\"auto\"}}" },
+    { "auto_preheat_partial", "{\"request_id\":\"r\",\"expected_revision\":1," ACTOR ","
+                              "\"command\":{\"name\":\"auto\",\"bed_preheat\":{\"enabled\":true}}}" },
+    { "clear_fault_no_revision", "{\"request_id\":\"r\"," ACTOR ",\"command\":{\"name\":\"clear_fault\"}}" },
+    { "filter_no_on", "{\"request_id\":\"r\"," ACTOR ",\"command\":{\"name\":\"filter\"}}" },
+    { "filter_on_number", "{\"request_id\":\"r\"," ACTOR ",\"command\":{\"name\":\"filter\",\"on\":1}}" },
+    { "unknown_command", "{\"request_id\":\"r\"," ACTOR ",\"command\":{\"name\":\"power_on\"}}" },
+    { "no_command", "{\"request_id\":\"r\"," ACTOR "}" },
+    { "no_request_id", "{" ACTOR ",\"command\":{\"name\":\"off\"}}" },
+    { "empty_request_id", "{\"request_id\":\"\"," ACTOR ",\"command\":{\"name\":\"off\"}}" },
+    { "long_request_id", "{\"request_id\":\"0123456789012345678901234567890123456789012345678901234567890123x\","
+                         ACTOR ",\"command\":{\"name\":\"off\"}}" },
+    { "actor_kind_unknown", "{\"request_id\":\"r\",\"actor\":{\"kind\":\"ha\",\"id\":\"x\"},"
+                            "\"command\":{\"name\":\"off\"}}" },
+    { "actor_id_long", "{\"request_id\":\"r\",\"actor\":{\"kind\":\"web\","
+                       "\"id\":\"0123456789012345678901234567890123\"},\"command\":{\"name\":\"off\"}}" },
+    { "no_actor", "{\"request_id\":\"r\",\"command\":{\"name\":\"off\"}}" },
+    { "revision_negative", "{\"request_id\":\"r\",\"expected_revision\":-1," ACTOR ","
+                           "\"command\":{\"name\":\"off\"}}" },
+    { "revision_fraction", "{\"request_id\":\"r\",\"expected_revision\":1.5," ACTOR ","
+                           "\"command\":{\"name\":\"off\"}}" },
+    { "not_an_object", "[1,2]" },
+};
+#undef ACTOR
+
+static void check_commands(void)
+{
+    pb_v3_command_t c;
+    for (size_t i = 0; i < sizeof k_valid / sizeof k_valid[0]; i++) {
+        cJSON *o = cJSON_Parse(k_valid[i].body);
+        CHECK(o != NULL);
+        bool ok = pb_v3_command_parse(o, &c);
+        if (!ok) fprintf(stderr, "valid body rejected: %s\n", k_valid[i].name);
+        CHECK(ok);
+        cJSON_Delete(o);
+    }
+    for (size_t i = 0; i < sizeof k_invalid / sizeof k_invalid[0]; i++) {
+        cJSON *o = cJSON_Parse(k_invalid[i].body);
+        CHECK(o != NULL);
+        bool ok = pb_v3_command_parse(o, &c);
+        if (ok) fprintf(stderr, "invalid body accepted: %s\n", k_invalid[i].name);
+        CHECK(!ok);
+        cJSON_Delete(o);
+    }
+    CHECK(!pb_v3_command_parse(NULL, &c));
+
+    // The values of each command.
+    cJSON *o = cJSON_Parse(k_valid[3].body);   // heat
+    CHECK(pb_v3_command_parse(o, &c));
+    CHECK(c.name == PB_V3_COMMAND_NAME_HEAT && c.target_c == 45.5f && c.hours == 2);
+    CHECK(c.has_revision && c.revision == 0 && c.source == DB_SOURCE_WEB);
+    CHECK(!strcmp(c.request_id, "r4") && !strcmp(c.actor_id, "tab-1"));
+    cJSON_Delete(o);
+    o = cJSON_Parse(k_valid[2].body);          // auto with bed_preheat
+    CHECK(pb_v3_command_parse(o, &c));
+    CHECK(c.name == PB_V3_COMMAND_NAME_AUTO && c.has_bed_preheat && c.bed_preheat_enabled);
+    CHECK(c.target_c == 55.0f && c.source == DB_SOURCE_KLIPPER);
+    cJSON_Delete(o);
+    o = cJSON_Parse(k_valid[1].body);          // auto without bed_preheat
+    CHECK(pb_v3_command_parse(o, &c));
+    CHECK(c.name == PB_V3_COMMAND_NAME_AUTO && !c.has_bed_preheat);
+    cJSON_Delete(o);
+    o = cJSON_Parse(k_valid[5].body);          // filter
+    CHECK(pb_v3_command_parse(o, &c));
+    CHECK(c.name == PB_V3_COMMAND_NAME_FILTER && c.filter_on && !c.has_revision);
+    cJSON_Delete(o);
+
+    // The replay cache rule of v2: off and filter run again.
+    CHECK(!pb_v3_command_cacheable(PB_V3_COMMAND_NAME_OFF));
+    CHECK(!pb_v3_command_cacheable(PB_V3_COMMAND_NAME_FILTER));
+    CHECK(pb_v3_command_cacheable(PB_V3_COMMAND_NAME_HEAT));
+    CHECK(pb_v3_command_cacheable(PB_V3_COMMAND_NAME_CLEAR_FAULT));
+
+    // Each policy result has a code and a status.
+    const char *status = NULL;
+    CHECK(pb_v3_policy_error(PB_POLICY_INVALID, &status) == PB_V3_ERROR_CODE_INVALID_COMMAND);
+    CHECK(!strcmp(status, "400 Bad Request"));
+    CHECK(pb_v3_policy_error(PB_POLICY_REVISION_CONFLICT, &status) == PB_V3_ERROR_CODE_REVISION_CONFLICT);
+    CHECK(!strcmp(status, "409 Conflict"));
+    CHECK(pb_v3_policy_error(PB_POLICY_FAULT_LATCHED, &status) == PB_V3_ERROR_CODE_FAULT_LATCHED);
+    CHECK(pb_v3_policy_error(PB_POLICY_INHIBITED, &status) == PB_V3_ERROR_CODE_INHIBITED);
+    CHECK(pb_v3_policy_error(PB_POLICY_BUSY, &status) == PB_V3_ERROR_CODE_BUSY);
+    CHECK(!strcmp(status, "409 Conflict"));
+    CHECK(pb_v3_policy_error(PB_POLICY_PERSIST_FAILED, &status) == PB_V3_ERROR_CODE_PERSIST_FAILED);
+    CHECK(!strcmp(status, "500 Internal Server Error"));
+    CHECK(pb_v3_policy_error(PB_POLICY_STALE_LEASE, &status) == PB_V3_ERROR_CODE_INTERNAL);
+
+    // The response documents.
+    pb_v3_state_in_t in = base_state();
+    cJSON *r = pb_v3_command_response_json("r4", pb_v3_state_json(&in));
+    CHECK(str_is(r, "request_id", "r4"));
+    CHECK(num_is(r, "state.revision", 7));
+    cJSON_Delete(r);
+    r = pb_v3_error_json(PB_V3_ERROR_CODE_INVALID_COMMAND, "r", pb_v3_state_json(&in));
+    CHECK(str_is(r, "error", "invalid_command"));
+    CHECK(get(r, "message") == NULL);   // codes, no text
+    CHECK(cJSON_IsObject(get(r, "state")));
+    cJSON_Delete(r);
+    r = pb_v3_error_json(PB_V3_ERROR_CODE_NOT_FOUND, NULL, NULL);
+    CHECK(str_is(r, "error", "not_found"));
+    CHECK(get(r, "request_id") == NULL && get(r, "state") == NULL);
+    cJSON_Delete(r);
+    // A code out of range has no string: no document, not an empty code.
+    CHECK(pb_v3_error_json((pb_v3_error_code_t)PB_V3_ERROR_CODE__COUNT, NULL, NULL) == NULL);
+    // A failed state build gives no document: the handler sends 500.
+    CHECK(pb_v3_command_response_json("r", NULL) == NULL);
+}
+
+static void dump_commands(const char *dir)
+{
+    for (size_t i = 0; i < sizeof k_valid / sizeof k_valid[0]; i++)
+        write_doc(dir, "command", k_valid[i].name, cJSON_Parse(k_valid[i].body));
+    for (size_t i = 0; i < sizeof k_invalid / sizeof k_invalid[0]; i++)
+        write_doc(dir, "command_invalid", k_invalid[i].name, cJSON_Parse(k_invalid[i].body));
+    pb_v3_state_in_t in = base_state();
+    write_doc(dir, "command_response", "heat",
+              pb_v3_command_response_json("r4", pb_v3_state_json(&in)));
+    write_doc(dir, "error", "fault_latched",
+              pb_v3_error_json(PB_V3_ERROR_CODE_FAULT_LATCHED, "r4", pb_v3_state_json(&in)));
+    write_doc(dir, "error", "not_found", pb_v3_error_json(PB_V3_ERROR_CODE_NOT_FOUND, NULL, NULL));
+}
+
 // ---- dump --------------------------------------------------------------------------------
 
 static void write_doc(const char *dir, const char *kind, const char *name, cJSON *o)
@@ -579,6 +752,7 @@ int main(int argc, char **argv)
     check_safety(states, ns);
     check_boot();
     check_low_memory(&states[2].in, &infos[0].in);
+    check_commands();
 
     if (argc == 3 && strcmp(argv[1], "--dump") == 0) {
         if (mkdir(argv[2], 0755) != 0 && errno != EEXIST) { perror(argv[2]); return 2; }
@@ -586,6 +760,7 @@ int main(int argc, char **argv)
             write_doc(argv[2], "state", states[i].name, pb_v3_state_json(&states[i].in));
         for (size_t i = 0; i < ni; i++)
             write_doc(argv[2], "info", infos[i].name, pb_v3_info_json(&infos[i].in));
+        dump_commands(argv[2]);
     }
     if (s_fail) {
         fprintf(stderr, "pb_api_v3 host test: %d failures\n", s_fail);

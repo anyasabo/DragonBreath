@@ -7,7 +7,9 @@
 
     uv run --script tests/check_api_v3_schema.py api/openapi.yaml DIR
 
-DIR/KIND/NAME.json is checked against components.schemas[SCHEMAS[KIND]]. The check
+DIR/KIND/NAME.json is checked against components.schemas[SCHEMAS[KIND]]. A document
+of a kind in INVALID must fail its schema: the bodies that the firmware rejects, so
+that the parser and the schema agree. The check
 also fails if an object schema of /api/v3 (all schemas whose name does not start
 with "V1") allows other properties: each one must have additionalProperties: false,
 so that a field that the document does not list fails the check.
@@ -26,6 +28,13 @@ from referencing.jsonschema import DRAFT202012
 SCHEMAS = {
     "state": "State",
     "info": "Info",
+    "command": "CommandRequest",
+    "command_response": "CommandResponse",
+    "error": "Error",
+}
+# The kinds that must fail their schema.
+INVALID = {
+    "command_invalid": "CommandRequest",
 }
 
 
@@ -36,6 +45,8 @@ def open_objects(node, where):
         if is_object and node.get("additionalProperties") is not False:
             yield where
         for k, v in node.items():
+            if k == "if":   # a condition, not the shape of a document
+                continue
             yield from open_objects(v, f"{where}.{k}")
     elif isinstance(node, list):
         for i, v in enumerate(node):
@@ -59,7 +70,8 @@ def main(argv):
     registry = referencing.Registry().with_resource("urn:dragonbreath:openapi", resource)
     checked = 0
     for kind_dir in sorted(p for p in root.iterdir() if p.is_dir()):
-        schema_name = SCHEMAS.get(kind_dir.name)
+        must_fail = kind_dir.name in INVALID
+        schema_name = INVALID.get(kind_dir.name) or SCHEMAS.get(kind_dir.name)
         if schema_name is None:
             errors.append(f"{kind_dir}: no schema for the kind {kind_dir.name!r} (SCHEMAS)")
             continue
@@ -68,6 +80,11 @@ def main(argv):
             registry=registry, format_checker=jsonschema.FormatChecker())
         for f in sorted(kind_dir.glob("*.json")):
             checked += 1
+            if must_fail:
+                if validator.is_valid(json.loads(f.read_text())):
+                    errors.append(f"{f.relative_to(root)}: the firmware rejects it, "
+                                  f"but it matches {schema_name}")
+                continue
             for e in validator.iter_errors(json.loads(f.read_text())):
                 where = "/".join(str(x) for x in e.absolute_path) or "(document)"
                 errors.append(f"{f.relative_to(root)}: {where}: {e.message}")

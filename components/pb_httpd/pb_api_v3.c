@@ -8,6 +8,8 @@
 // It does not change the v2 handlers of pb_httpd.c: both call the same policy.
 #include "pb_api_v3_json.h"
 #include "pb_api_v3_printer.h"
+#include "pb_api_v3_command.h"
+#include "pb_httpd_replay.h"
 #include "pb_api_v3_routes.h"   // generated
 #include "pb_httpd.h"
 #include "pb_httpd_internal.h"
@@ -23,9 +25,14 @@
 #include "esp_log.h"
 #include "esp_ota_ops.h"
 
-#include <math.h>
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 
+#include <errno.h>
+#include <math.h>
 #include <stdio.h>
+#include <string.h>
+#include <sys/socket.h>
 
 // The top CMakeLists.txt defines both: DB_BUILD_RELEASE is 1 for a build of a
 // vX.Y.Z tag, DB_UPDATE_REPO is a CMake cache value.
@@ -33,7 +40,7 @@
 #error "DB_BUILD_RELEASE and DB_UPDATE_REPO come from CMakeLists.txt"
 #endif
 
-static const char *TAG = "pb_api_v3";
+static const char *TAG_V3 = "pb_api_v3";
 
 // The headers of each v3 response: the body is the live state, so no cache
 // keeps it, and a browser never reads JSON as another type.
@@ -61,7 +68,7 @@ static esp_err_t v3_send(httpd_req_t *req, cJSON *o)
     char *out = o ? cJSON_PrintUnformatted(o) : NULL;
     cJSON_Delete(o);
     if (!out) {
-        ESP_LOGW(TAG, "%s: no memory for the response", req->uri);
+        ESP_LOGW(TAG_V3, "%s: no memory for the response", req->uri);
         return v3_error(req, "500 Internal Server Error", PB_V3_ERROR_CODE_INTERNAL);
     }
     v3_headers(req);
@@ -190,7 +197,9 @@ static void heater_now(pb_v3_heater_t *out)
         ? (pb_v3_stock_hint_t)fh.stock_hint : PB_V3_STOCK_HINT_INVALID;
 }
 
-esp_err_t pb_v3_get_state(httpd_req_t *req)
+// The state document of a snapshot: GET /api/v3/state, the events and the
+// command responses. NULL if an allocation failed.
+static cJSON *state_doc(const pb_policy_snapshot_t *snap)
 {
     pb_v3_state_in_t in = {
         .device_id = pb_httpd_device_id(),
@@ -203,10 +212,227 @@ esp_err_t pb_v3_get_state(httpd_req_t *req)
     unsigned rr = pb_metrics_reset_reason();
     in.reset_reason = rr < PB_V3_RESET_REASON__COUNT ? (pb_v3_reset_reason_t)rr
                                                      : PB_V3_RESET_REASON_UNKNOWN;
-    pb_policy_get_snapshot(&in.snap);
+    in.snap = *snap;
     pb_api_v3_printer(&in.printer, in.snap.klipper_helper_present);
     heater_now(&in.heater);
-    return v3_send(req, pb_v3_state_json(&in));
+    return pb_v3_state_json(&in);
+}
+
+static cJSON *state_now(void)
+{
+    pb_policy_snapshot_t snap;
+    pb_policy_get_snapshot(&snap);
+    return state_doc(&snap);
+}
+
+esp_err_t pb_v3_get_state(httpd_req_t *req)
+{
+    return v3_send(req, state_now());
+}
+
+// ---- POST /api/v3/command ---------------------------------------------------------------
+
+// The responses of the commands, for a retry. The httpd task serves one request
+// at a time, and only this handler uses the cache, so it needs no lock.
+static void v3_replay_free(void *p) { cJSON_free(p); }
+static pb_replay_t s_v3_replay = { .free_fn = v3_replay_free };
+
+// Send a command error with the state: {"error", "request_id", "state"}.
+static esp_err_t command_error(httpd_req_t *req, const char *status, pb_v3_error_code_t code,
+                               const char *request_id)
+{
+    ESP_LOGI(TAG_V3, "command %s: %s", request_id ? request_id : "-", pb_v3_error_code_str(code));
+    cJSON *o = pb_v3_error_json(code, request_id, state_now());
+    char *out = o ? cJSON_PrintUnformatted(o) : NULL;
+    cJSON_Delete(o);
+    if (!out) return v3_error(req, "500 Internal Server Error", PB_V3_ERROR_CODE_INTERNAL);
+    httpd_resp_set_status(req, status);
+    v3_headers(req);
+    esp_err_t r = httpd_resp_sendstr(req, out);
+    cJSON_free(out);
+    return r;
+}
+
+// Run the command through the same policy functions as v2 (pb_httpd.c
+// command_post), so v3 has the same safety checks.
+static pb_policy_result_t run_command(const pb_v3_command_t *c)
+{
+    switch (c->name) {
+    case PB_V3_COMMAND_NAME_OFF:
+        pb_policy_set_mode_off(c->source);   // also ends a Dry run
+        return PB_POLICY_OK;
+    case PB_V3_COMMAND_NAME_FILTER:
+        return pb_policy_set_fan(c->filter_on ? 100 : 0, c->source);
+    case PB_V3_COMMAND_NAME_AUTO: {
+        // Without bed_preheat, AUTO keeps its remembered values. The policy
+        // also needs the bed threshold: the remembered one (D27, v3 does not
+        // show it).
+        pb_policy_params_t p;
+        pb_policy_get_params(&p);
+        float target = c->has_bed_preheat ? c->target_c : p.auto_target_c;
+        bool follow_bed = c->has_bed_preheat ? c->bed_preheat_enabled : p.auto_follow_bed;
+        return pb_policy_set_auto(target, p.auto_bed_threshold_c, follow_bed, c->source,
+                                  c->revision);
+    }
+    case PB_V3_COMMAND_NAME_HEAT:
+        return pb_policy_set_power_on_timed(c->target_c, c->hours, c->source, c->revision);
+    case PB_V3_COMMAND_NAME_DRY:
+        return pb_policy_start_drying(c->target_c, c->hours, c->source, c->revision);
+    case PB_V3_COMMAND_NAME_CLEAR_FAULT:
+        return pb_policy_clear_fault(c->source, c->revision);
+    default:
+        return PB_POLICY_INVALID;
+    }
+}
+
+esp_err_t pb_v3_post_command(httpd_req_t *req)
+{
+    pb_auth_result_t auth = pb_httpd_auth_check(req);
+    if (auth != PB_AUTH_OK) {
+        // ESP_FAIL: httpd closes the socket and does not read the body (pb_httpd.h).
+        if (auth == PB_AUTH_LOCKED)
+            v3_error(req, "429 Too Many Requests", PB_V3_ERROR_CODE_AUTH_LOCKED);
+        else if (auth == PB_AUTH_TOKEN_REQUIRED)
+            v3_error(req, "403 Forbidden", PB_V3_ERROR_CODE_TOKEN_REQUIRED);
+        else
+            v3_error(req, "403 Forbidden", PB_V3_ERROR_CODE_AUTH_FAILED);
+        return ESP_FAIL;
+    }
+    cJSON *root = pb_httpd_recv_json(req);
+    pb_v3_command_t c;
+    bool parsed = pb_v3_command_parse(root, &c);
+    cJSON_Delete(root);
+    if (!parsed)
+        return command_error(req, "400 Bad Request", PB_V3_ERROR_CODE_INVALID_COMMAND,
+                             c.request_id[0] ? c.request_id : NULL);
+
+    // A retry: the first response if the state did not change since, else a
+    // conflict. The rule of v2.
+    bool cacheable = pb_v3_command_cacheable(c.name);
+    const pb_replay_entry_t *prior = cacheable ? pb_replay_find(&s_v3_replay, c.actor_id, c.request_id)
+                                               : NULL;
+    if (prior) {
+        pb_policy_snapshot_t snap;
+        pb_policy_get_snapshot(&snap);
+        if (snap.state_revision != prior->revision)
+            return command_error(req, "409 Conflict", PB_V3_ERROR_CODE_REVISION_CONFLICT,
+                                 c.request_id);
+        v3_headers(req);
+        return httpd_resp_sendstr(req, prior->response);
+    }
+
+    pb_policy_result_t result = run_command(&c);
+    if (result != PB_POLICY_OK) {
+        const char *status;
+        pb_v3_error_code_t code = pb_v3_policy_error(result, &status);
+        return command_error(req, status, code, c.request_id);
+    }
+    ESP_LOGI(TAG_V3, "command %s: %s ok", c.request_id, pb_v3_command_name_str(c.name));
+
+    pb_policy_snapshot_t snap;
+    pb_policy_get_snapshot(&snap);
+    cJSON *o = pb_v3_command_response_json(c.request_id, state_doc(&snap));
+    char *out = o ? cJSON_PrintUnformatted(o) : NULL;
+    cJSON_Delete(o);
+    if (!out) {
+        // The command ran. A retry gets a revision conflict, and the client
+        // reads the state.
+        ESP_LOGW(TAG_V3, "command %s: no memory for the response", c.request_id);
+        return v3_error(req, "500 Internal Server Error", PB_V3_ERROR_CODE_INTERNAL);
+    }
+    v3_headers(req);
+    esp_err_t r = httpd_resp_sendstr(req, out);
+    if (cacheable)
+        pb_replay_store(&s_v3_replay, c.actor_id, c.request_id, snap.state_revision, out);  // takes out
+    else
+        cJSON_free(out);
+    return r;
+}
+
+// ---- GET /api/v3/events -----------------------------------------------------------------
+
+#define EVENTS_TELEMETRY_US 2000000
+
+static esp_err_t event_send(httpd_req_t *req, const char *event, uint32_t id,
+                            const pb_policy_snapshot_t *snap)
+{
+    cJSON *o = state_doc(snap);
+    char *json = o ? cJSON_PrintUnformatted(o) : NULL;
+    cJSON_Delete(o);
+    if (!json) return ESP_ERR_NO_MEM;
+    char head[64];
+    int n = id == UINT32_MAX
+        ? snprintf(head, sizeof head, "event: %s\n", event)
+        : snprintf(head, sizeof head, "event: %s\nid: %lu\n", event, (unsigned long)id);
+    esp_err_t r = httpd_resp_send_chunk(req, head, n);
+    if (r == ESP_OK) r = httpd_resp_send_chunk(req, "data: ", 6);
+    if (r == ESP_OK) r = httpd_resp_send_chunk(req, json, strlen(json));
+    if (r == ESP_OK) r = httpd_resp_send_chunk(req, "\n\n", 2);
+    cJSON_free(json);
+    return r;
+}
+
+// The same loop as the v2 stream (pb_httpd.c sse_task), with the v3 document.
+static void events_task(void *arg)
+{
+    httpd_req_t *req = arg;
+    int sockfd = httpd_req_to_sockfd(req);
+    uint32_t last_revision = UINT32_MAX;
+    int64_t last_telemetry_us = 0;
+    for (;;) {
+        // A client that closed or reset the stream frees its slot now. A live
+        // client never sends on the stream, so MSG_PEEK reads nothing.
+        if (sockfd >= 0) {
+            char probe;
+            int pk = recv(sockfd, &probe, 1, MSG_DONTWAIT | MSG_PEEK);
+            if (pk == 0 || (pk < 0 && errno != EWOULDBLOCK && errno != EAGAIN))
+                break;
+        }
+        pb_policy_snapshot_t snap;
+        pb_policy_get_snapshot(&snap);
+        int64_t now = esp_timer_get_time();
+        esp_err_t r = ESP_OK;
+        if (snap.state_revision != last_revision) {
+            r = event_send(req, "state", snap.state_revision, &snap);
+            last_revision = snap.state_revision;
+            last_telemetry_us = now;
+        } else if (now - last_telemetry_us >= EVENTS_TELEMETRY_US) {
+            r = event_send(req, "telemetry", UINT32_MAX, &snap);
+            last_telemetry_us = now;
+        }
+        if (r != ESP_OK) break;
+        vTaskDelay(pdMS_TO_TICKS(250));
+    }
+    httpd_req_async_handler_complete(req);
+    pb_httpd_sse_slot_give();
+    vTaskDelete(NULL);
+}
+
+esp_err_t pb_v3_get_events(httpd_req_t *req)
+{
+    // The stream task takes the socket, so refuse a body before the stream starts.
+    if (req->content_len > 0) {
+        v3_error(req, "400 Bad Request", PB_V3_ERROR_CODE_INVALID_COMMAND);
+        return ESP_FAIL;
+    }
+    if (!pb_httpd_sse_slot_take())
+        return v3_error(req, "503 Service Unavailable", PB_V3_ERROR_CODE_BUSY);
+    httpd_req_t *async_req = NULL;
+    if (httpd_req_async_handler_begin(req, &async_req) != ESP_OK) {
+        pb_httpd_sse_slot_give();
+        return v3_error(req, "503 Service Unavailable", PB_V3_ERROR_CODE_BUSY);
+    }
+    httpd_resp_set_type(async_req, "text/event-stream");
+    httpd_resp_set_hdr(async_req, "Cache-Control", "no-cache");
+    httpd_resp_set_hdr(async_req, "X-Content-Type-Options", "nosniff");
+    // The stack of the v2 stream task. The fuzz target and a stack check on the
+    // device (the high-water mark in /metrics) cover the v3 document.
+    if (xTaskCreate(events_task, "db_sse3", 6144, async_req, 3, NULL) != pdPASS) {
+        v3_error(async_req, "503 Service Unavailable", PB_V3_ERROR_CODE_BUSY);
+        httpd_req_async_handler_complete(async_req);
+        pb_httpd_sse_slot_give();
+    }
+    return ESP_OK;
 }
 
 esp_err_t pb_v3_get_info(httpd_req_t *req)

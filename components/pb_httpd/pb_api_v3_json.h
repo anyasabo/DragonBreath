@@ -71,3 +71,11 @@ typedef struct {
 
 cJSON *pb_v3_state_json(const pb_v3_state_in_t *in);
 cJSON *pb_v3_info_json(const pb_v3_info_in_t *in);
+
+// The response of a command: {request_id, state}. It takes state (from
+// pb_v3_state_json). NULL if state is NULL or an allocation failed.
+cJSON *pb_v3_command_response_json(const char *request_id, cJSON *state);
+
+// An error: {error, request_id, state}. request_id and state can be NULL, then
+// the document does not have them. It takes state. NULL if an allocation failed.
+cJSON *pb_v3_error_json(pb_v3_error_code_t code, const char *request_id, cJSON *state);

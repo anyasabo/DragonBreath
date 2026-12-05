@@ -257,7 +257,7 @@ BaseType_t xTaskCreate(TaskFunction_t fn, const char *name, uint32_t stack,
 {
     (void)stack; (void)prio;
     if (out) *out = (TaskHandle_t)1;
-    if (!strcmp(name, "db_sse")) {
+    if (!strncmp(name, "db_sse", 6)) {   // the v2 and v3 streams
         // Run the event stream task now. The fake send fails after a few
         // events, and vTaskDelay() moves the clock, so the task ends.
         s_in_sse = true;

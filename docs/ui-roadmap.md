@@ -452,6 +452,10 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
   - At build time, write one esp-idf-sbom manifest for each package of B8, for example `sbom_svelte.yml`. Each has `name`, `version`, `purl`, `license`, `url` and `supplier`. Reference them from the `sbom.yml` of `db_ui` with `virtpackages` or `manifests`. They are not in git. If esp-idf-sbom does not read them from the build tree, write them into the component directory and add them to `.gitignore`.
   - Then [`sbom.sh create`][db-sbom], the license check and Grype include them with no merge step.
   - Add the license text of each package to `licenses.txt`.
+  - Done: esp-idf-sbom reads `virtpackages` only from the component directory. Thus the CMake of `db_ui` runs `tools/sbom/ui_manifests.py` at configure time. It writes `sbom.yml` and `sbom_npm_NAME.yml` into `components/db_ui/`, which `.gitignore` has.
+  - Done: `ui_manifests.py` checks each license against `tools/sbom/license-policy.json`. Thus a copyleft or unknown license stops the firmware build, before the SBOM step.
+  - Done: the B8 plugin also writes `dist/bundle-licenses.txt` with the license file of each package, and the `supplier` of each package. `sbom.sh create` adds the texts to `licenses.txt`, because a virtual package has no files.
+  - Done: a local release build and `sbom.sh create` give `pkg:npm/svelte@5.60.2` with the license MIT in `dragonbreath.cdx.json`, the Svelte license in `licenses.txt`, and 0 license failures.
 - **Acceptance:** The CI image SBOM lists `pkg:npm/svelte@VERSION`. `licenses.txt` has the Svelte license.
 - **Test first:** `tests/test_ui_sbom.py`, next to [test_license_check.py][db-license-test]: a package list with a `GPL-3.0-only` package. The license check must fail.
 - **Depends on:** B7, B8. **Size:** M.

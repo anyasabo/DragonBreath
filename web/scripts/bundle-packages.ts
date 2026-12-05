@@ -1,12 +1,15 @@
 // The npm packages in the built page (roadmap B8). `npm sbom --omit dev` cannot give this list,
 // because svelte is a dev dependency: Vite copies its runtime into the page. The plugin reads the
 // modules of the output chunk and maps each node_modules path to its entry in package-lock.json.
-// It writes dist/bundle-packages.json. B9 turns the list into esp-idf-sbom manifests.
-import { readFileSync } from 'node:fs';
+// It writes dist/bundle-packages.json and the license texts in dist/bundle-licenses.txt.
+// B9 turns the list into esp-idf-sbom manifests, and tools/sbom/sbom.sh adds the texts to
+// licenses.txt.
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Plugin } from 'vite';
 
 export const BUNDLE_PACKAGES_FILE = 'bundle-packages.json';
+export const BUNDLE_LICENSES_FILE = 'bundle-licenses.txt';
 
 export interface LockEntry {
 	name?: string;
@@ -25,10 +28,17 @@ export interface BundlePackage {
 	license: string;
 	purl: string;
 	url: string;
+	/** The esp-idf-sbom form: "Person: NAME" or "Organization: NAME". */
+	supplier: string;
 }
 
-/** Reads the package.json of a package directory. */
-export type ManifestReader = (dir: string) => unknown;
+/** Reads the files of a package directory. */
+export interface PackageReader {
+	/** The parsed package.json. */
+	manifest: (dir: string) => unknown;
+	/** The text of the license file, or null if the package has none. */
+	licenseText: (dir: string) => string | null;
+}
 
 const NODE_MODULES = '/node_modules/';
 
@@ -54,21 +64,50 @@ function purl(name: string, version: string): string {
 	return `pkg:npm/${name.replace(/^@/, '%40')}@${version}`;
 }
 
-/** The URL of the project: the homepage, else the repository as an https URL. */
-function projectUrl(manifest: unknown, name: string): string {
-	const m = (manifest ?? {}) as { homepage?: unknown; repository?: unknown };
-	if (typeof m.homepage === 'string') return m.homepage;
+interface Manifest {
+	homepage?: unknown;
+	repository?: unknown;
+	author?: unknown;
+}
+
+/** The repository as an https URL, or null. */
+function repositoryUrl(m: Manifest): string | null {
 	const repo =
 		typeof m.repository === 'string'
 			? m.repository
 			: (m.repository as { url?: unknown } | undefined)?.url;
-	if (typeof repo === 'string') {
-		return repo
-			.replace(/^git\+/, '')
-			.replace(/^git:\/\//, 'https://')
-			.replace(/\.git$/, '');
+	if (typeof repo !== 'string') return null;
+	return repo
+		.replace(/^git\+/, '')
+		.replace(/^git:\/\//, 'https://')
+		.replace(/\.git$/, '');
+}
+
+/** The URL of the project: the homepage, else the repository, else the npm page. */
+function projectUrl(m: Manifest, name: string): string {
+	if (typeof m.homepage === 'string') return m.homepage;
+	return repositoryUrl(m) ?? `https://www.npmjs.com/package/${name}`;
+}
+
+/** The author as a person, else the owner of the GitHub repository, else the npm package. */
+function supplier(m: Manifest, name: string): string {
+	const author =
+		typeof m.author === 'string' ? m.author : (m.author as { name?: unknown } | null)?.name;
+	if (typeof author === 'string' && author.trim() !== '') {
+		return `Person: ${author.replace(/\s*[<(].*$/, '').trim()}`;
 	}
-	return `https://www.npmjs.com/package/${name}`;
+	const owner = /^https:\/\/github\.com\/([^/]+)\//.exec(repositoryUrl(m) ?? '')?.[1];
+	return `Organization: ${owner ?? `npm package ${name}`}`;
+}
+
+/** The lock keys of the packages of the module IDs. */
+function packageKeys(moduleIds: Iterable<string>, root: string): Set<string> {
+	const keys = new Set<string>();
+	for (const id of moduleIds) {
+		const key = lockKey(id, root);
+		if (key !== null) keys.add(key);
+	}
+	return keys;
 }
 
 /**
@@ -79,15 +118,10 @@ export function bundlePackages(
 	moduleIds: Iterable<string>,
 	root: string,
 	lock: PackageLock,
-	readManifest: ManifestReader
+	read: PackageReader
 ): BundlePackage[] {
-	const keys = new Set<string>();
-	for (const id of moduleIds) {
-		const key = lockKey(id, root);
-		if (key !== null) keys.add(key);
-	}
 	const list: BundlePackage[] = [];
-	for (const key of keys) {
+	for (const key of packageKeys(moduleIds, root)) {
 		const entry = lock.packages[key];
 		const name = packageName(key);
 		if (entry === undefined) throw new Error(`${key}: not in package-lock.json`);
@@ -95,16 +129,47 @@ export function bundlePackages(
 		if (entry.license === undefined || entry.license === '') {
 			throw new Error(`${name}: no license in package-lock.json`);
 		}
+		if (list.some((p) => p.name === name)) {
+			throw new Error(`${name}: two versions in the page`);
+		}
+		const manifest = (read.manifest(join(root, key)) ?? {}) as Manifest;
 		list.push({
 			name,
 			version: entry.version,
 			license: entry.license,
 			purl: purl(name, entry.version),
-			url: projectUrl(readManifest(join(root, key)), name)
+			url: projectUrl(manifest, name),
+			supplier: supplier(manifest, name)
 		});
 	}
 	return list.sort((a, b) => a.name.localeCompare(b.name));
 }
+
+/** The license texts of the packages, each with a heading. It throws if a package has no license file. */
+export function licenseTexts(
+	packages: readonly { name: string; version: string; key: string }[],
+	root: string,
+	read: PackageReader
+): string {
+	return packages
+		.map(({ name, version, key }) => {
+			const text = read.licenseText(join(root, key));
+			if (text === null) throw new Error(`${name}: no license file in ${key}`);
+			return `==== ${name} ${version} (npm) ====\n\n${text.trim()}\n`;
+		})
+		.join('\n');
+}
+
+/** The files of a package directory on disk. */
+const diskReader: PackageReader = {
+	manifest: (dir) => JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')) as unknown,
+	licenseText: (dir) => {
+		const file = readdirSync(dir)
+			.sort()
+			.find((f) => /^licen[cs]e(\.(md|txt))?$/i.test(f));
+		return file === undefined ? null : readFileSync(join(dir, file), 'utf8');
+	}
+};
 
 /** Write dist/bundle-packages.json from the rendered modules of the output chunks. */
 export function bundlePackagesPlugin(): Plugin {
@@ -125,13 +190,18 @@ export function bundlePackagesPlugin(): Plugin {
 				}
 			}
 			const lock = JSON.parse(readFileSync(join(root, 'package-lock.json'), 'utf8')) as PackageLock;
-			const read: ManifestReader = (dir) =>
-				JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')) as unknown;
-			const list = bundlePackages(ids, root, lock, read);
+			const list = bundlePackages(ids, root, lock, diskReader);
+			const keys = new Map([...packageKeys(ids, root)].map((k) => [packageName(k), k]));
+			const withKeys = list.map((p) => ({ ...p, key: keys.get(p.name) ?? '' }));
 			this.emitFile({
 				type: 'asset',
 				fileName: BUNDLE_PACKAGES_FILE,
 				source: JSON.stringify(list, null, '\t') + '\n'
+			});
+			this.emitFile({
+				type: 'asset',
+				fileName: BUNDLE_LICENSES_FILE,
+				source: licenseTexts(withKeys, root, diskReader)
 			});
 		}
 	};

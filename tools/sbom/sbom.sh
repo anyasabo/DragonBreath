@@ -60,6 +60,13 @@ create)
     else
         echo "sbom.sh: warning: COPYING.picolibc not found; licenses.txt has no picolibc text" >&2
     fi
+    # The npm packages in the web UI (components/db_ui) are virtual packages with no files, so
+    # esp-idf-sbom has no license text for them. The UI build writes the texts (web/dist).
+    if grep -q '"db_ui"' "$desc"; then
+        ui_licenses="$here/../../web/dist/bundle-licenses.txt"
+        [ -f "$ui_licenses" ] || { echo "sbom.sh: $ui_licenses not found. Run: mise run build:ui" >&2; exit 2; }
+        { printf '\n\n==== The npm packages of the web UI (web/dist/bundle-licenses.txt) ====\n\n'; cat "$ui_licenses"; } >> "$out/licenses.txt"
+    fi
     # The license check fails the script. Write its output to a file first: in a pipe to tee,
     # the exit status would be the one of tee.
     license_rc=0

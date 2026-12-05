@@ -4,6 +4,7 @@
 set(DB_UI_DIST "${PROJECT_DIR}/web/dist")
 set(DB_UI_PAGE "${DB_UI_DIST}/index.html.gz")
 set(DB_UI_HEADERS "${DB_UI_DIST}/headers.json")
+set(DB_UI_PACKAGES "${DB_UI_DIST}/bundle-packages.json")
 
 idf_component_register(
     SRCS "db_ui.c"
@@ -15,7 +16,7 @@ idf_component_register(
 
 # A build for a target needs the UI. The CMake scan of the component list (no target) does not.
 if(NOT CMAKE_BUILD_EARLY_EXPANSION)
-    foreach(file IN ITEMS "${DB_UI_PAGE}" "${DB_UI_HEADERS}")
+    foreach(file IN ITEMS "${DB_UI_PAGE}" "${DB_UI_HEADERS}" "${DB_UI_PACKAGES}")
         if(NOT EXISTS "${file}")
             message(FATAL_ERROR "db_ui: ${file} is missing. Run: mise run build:ui")
         endif()
@@ -39,6 +40,17 @@ foreach(name IN ITEMS Content-Security-Policy X-Content-Type-Options Referrer-Po
 endforeach()
 file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/db_ui_headers.h"
      CONTENT "// Generated from web/dist/headers.json by components/db_ui/CMakeLists.txt.\n#pragma once\n${defines}")
+
+# The npm packages of the page in the image SBOM (B9): esp-idf-sbom manifests in this directory,
+# not in git. A license that tools/sbom/license-policy.json does not allow stops the build.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${DB_UI_PACKAGES}")
+idf_build_get_property(python PYTHON)
+execute_process(
+    COMMAND "${python}" "${PROJECT_DIR}/tools/sbom/ui_manifests.py" "${DB_UI_PACKAGES}" "${COMPONENT_DIR}"
+    RESULT_VARIABLE manifests_result)
+if(NOT manifests_result EQUAL 0)
+    message(FATAL_ERROR "db_ui: tools/sbom/ui_manifests.py failed. A package of the page has a license that the policy does not allow.")
+endif()
 
 target_add_binary_data(${COMPONENT_LIB} "${DB_UI_PAGE}" BINARY)
 

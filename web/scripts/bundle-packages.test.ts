@@ -1,5 +1,10 @@
 import { describe, expect, test } from 'vitest';
-import { bundlePackages, type PackageLock } from './bundle-packages.ts';
+import {
+	bundlePackages,
+	licenseTexts,
+	type PackageLock,
+	type PackageReader
+} from './bundle-packages.ts';
 
 const ROOT = '/repo/web';
 
@@ -19,11 +24,15 @@ const lock: PackageLock = {
 
 const manifests: Record<string, object> = {
 	svelte: { repository: { type: 'git', url: 'git+https://github.com/sveltejs/svelte.git' } },
-	'@scope/lib': { homepage: 'https://example.org/lib' },
-	'@scope/lib/node_modules/inner': {}
+	'@scope/lib': { homepage: 'https://example.org/lib', author: { name: 'Ada Example' } },
+	'@scope/lib/node_modules/inner': { author: 'Bo Example <bo@example.org>' }
 };
 
-const read = (dir: string): unknown => manifests[dir.replace(`${ROOT}/node_modules/`, '')];
+const key = (dir: string): string => dir.replace(`${ROOT}/node_modules/`, '');
+const read: PackageReader = {
+	manifest: (dir) => manifests[key(dir)],
+	licenseText: (dir) => (key(dir) === 'ghost-license' ? null : `License of ${key(dir)}`)
+};
 
 describe('bundlePackages', () => {
 	test('lists the packages of the output modules, not the build tools', () => {
@@ -44,12 +53,15 @@ describe('bundlePackages', () => {
 			version: '5.60.2',
 			license: 'MIT',
 			purl: 'pkg:npm/svelte@5.60.2',
-			url: 'https://github.com/sveltejs/svelte'
+			url: 'https://github.com/sveltejs/svelte',
+			supplier: 'Organization: sveltejs'
 		});
 		expect(list.find((p) => p.name === '@scope/lib')).toMatchObject({
 			purl: 'pkg:npm/%40scope/lib@1.0.0',
-			url: 'https://example.org/lib'
+			url: 'https://example.org/lib',
+			supplier: 'Person: Ada Example'
 		});
+		expect(list.find((p) => p.name === 'inner')?.supplier).toBe('Person: Bo Example');
 		expect(list.map((p) => p.name)).not.toContain('acorn');
 	});
 
@@ -65,5 +77,24 @@ describe('bundlePackages', () => {
 		expect(() => bundlePackages([`${ROOT}/node_modules/ghost/a.js`], ROOT, lock, read)).toThrow(
 			/ghost/
 		);
+	});
+
+	test('the license texts have a heading for each package', () => {
+		const text = licenseTexts(
+			[{ name: 'svelte', version: '5.60.2', key: 'node_modules/svelte' }],
+			ROOT,
+			read
+		);
+		expect(text).toBe('==== svelte 5.60.2 (npm) ====\n\nLicense of svelte\n');
+	});
+
+	test('a package with no license file fails', () => {
+		expect(() =>
+			licenseTexts(
+				[{ name: 'ghost-license', version: '1.0.0', key: 'node_modules/ghost-license' }],
+				ROOT,
+				read
+			)
+		).toThrow(/ghost-license.*license file/);
 	});
 });

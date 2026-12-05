@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "pb_httpd.h"
 #include "pb_httpd_metrics.h"
+#include "pb_httpd_internal.h"
 #include "pb_metrics.h"
 #include "pb_metrics_fmt.h"
 #include "pb_auth.h"
@@ -45,6 +46,9 @@ static char s_device_id[32];
 static char s_boot_id[33];
 static portMUX_TYPE s_sse_mux = portMUX_INITIALIZER_UNLOCKED;
 static unsigned s_sse_clients;
+
+const char *pb_httpd_device_id(void) { return s_device_id; }
+const char *pb_httpd_boot_id(void) { return s_boot_id; }
 
 #define API_VERSION 2
 #define API_BODY_MAX 1536
@@ -504,8 +508,9 @@ bool pb_httpd_read_body(httpd_req_t *req, char *buf, size_t len)
 
 // The handlers of the routes from pb_httpd_register_route(). ROUTES_MAX must
 // be at least the number of product routes: 27 on upstream main, 28 on the
-// fork (anya adds /metrics). The margin is for new routes.
-#define ROUTES_MAX 48
+// fork (anya adds /metrics), and the /api/v3 routes. The margin is for new
+// routes. tests/check_openapi_routes.py fails if fewer than 4 are free.
+#define ROUTES_MAX 64
 typedef struct {
     esp_err_t (*handler)(httpd_req_t *req);
     void *user_ctx;
@@ -1594,6 +1599,11 @@ esp_err_t pb_httpd_register(httpd_handle_t server)
             return err;
         }
     }
-    ESP_LOGI(TAG, "HTTP API v2 registered (shared portal owns HTTP, provisioning and OTA)");
+    esp_err_t err = pb_api_v3_register(s_server);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "register /api/v3: %s", esp_err_to_name(err));
+        return err;
+    }
+    ESP_LOGI(TAG, "HTTP API v2 and v3 registered (shared portal owns HTTP, provisioning and OTA)");
     return ESP_OK;
 }

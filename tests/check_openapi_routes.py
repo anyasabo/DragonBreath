@@ -1,16 +1,19 @@
 #!/usr/bin/env python3
 # /// script
 # requires-python = ">=3.12"
-# dependencies = ["pyyaml==6.0.3"]
+# dependencies = ["pyyaml==6.0.4"]
 # ///
-"""Compare the /api/v1 and /api/v3 routes of the C source with api/openapi.yaml.
+"""Check the routes of the C source against api/openapi.yaml.
 
-- Each registration in the source must be a path and a method of the document, and the
-  reverse. A wildcard route (for example the 404 route "/api/v3/*") is not compared.
+- /api/v3: the build generates the route table from the document (tools/gen_api_v3.py),
+  so the source must not register a /api/v3 path by hand. Only a wildcard route (the
+  404 route "/api/v3/*") is in the source.
+- /api/v1 (the portal routes of dragon-core, not generated): each registration in the
+  source must be a path and a method of the document, and the reverse.
 - A registration is one line: { .uri = "...", .method = HTTP_X, ... }. A ".uri" line that
   does not have this form fails, so that the check never skips a route.
 - The handler budget: httpd.max_uri_handlers of db_portal.c and ROUTES_MAX of pb_httpd.c
-  must each keep at least 4 free handlers.
+  must each keep at least 4 free handlers. The /api/v3 operations of the document count.
 
 Sources: components/*/*.c and main/*.c of --root, and the dc_portal.c of dragon-core
 (--portal, default managed_components/dc_portal/dc_portal.c after an ESP-IDF build).
@@ -29,19 +32,21 @@ MIN_FREE = 4
 METHODS = ("get", "put", "post", "delete", "patch", "options", "head")
 URI_LINE = re.compile(r'\.uri\s*=\s*"([^"]*)"')
 ROUTE = re.compile(r'\.uri\s*=\s*"([^"]*)"\s*,\s*\.method\s*=\s*HTTP_([A-Z]+)')
-COMPARED = ("/api/v1/", "/api/v3/")
+V1 = "/api/v1/"
+V3 = "/api/v3/"
 
 
 def registrations(path):
     """Return ([(method, uri)], [errors]) for the route lines of one C file."""
     routes, errors = [], []
     for n, line in enumerate(path.read_text(errors="replace").splitlines(), 1):
-        if not URI_LINE.search(line):
+        uri = URI_LINE.search(line)
+        if not uri:
             continue
         m = ROUTE.search(line)
         if not m:
             errors.append(f"{path}:{n}: cannot read the route (put .uri and .method on one line): "
-                          f"{URI_LINE.search(line).group(1)}")
+                          f"{uri.group(1)}")
             continue
         routes.append((m.group(2), m.group(1)))
     return routes, errors
@@ -85,12 +90,19 @@ def main(argv=None):
         if f != portal:
             product += routes
 
-    source = {(m, u) for m, u in everything if u.startswith(COMPARED) and "*" not in u}
-    doc = document_routes(yaml.safe_load(openapi.read_text()))
+    doc_all = document_routes(yaml.safe_load(openapi.read_text()))
+    for m, u in sorted(r for r in everything if r[1].startswith(V3) and "*" not in r[1]):
+        errors.append(f"{m} {u}: registered by hand. Add it to {openapi.name}: the build "
+                      "generates the /api/v3 route table (tools/gen_api_v3.py)")
+    source = {(m, u) for m, u in everything if u.startswith(V1) and "*" not in u}
+    doc = {(m, u) for m, u in doc_all if u.startswith(V1)}
     for m, u in sorted(source - doc, key=lambda r: (r[1], r[0])):
         errors.append(f"{m} {u}: registered in the source, not in {openapi.name}")
     for m, u in sorted(doc - source, key=lambda r: (r[1], r[0])):
         errors.append(f"{m} {u}: in {openapi.name}, not registered in the source")
+    generated = sorted(r for r in doc_all if r[1].startswith(V3))
+    everything += generated
+    product += generated
 
     max_handlers = define(root / "components" / "db_portal" / "db_portal.c",
                           r"httpd\.max_uri_handlers\s*=\s*(\d+)", "httpd.max_uri_handlers")
@@ -105,7 +117,8 @@ def main(argv=None):
 
     for e in errors:
         print(e)
-    print(f"openapi routes: {len(source)} in the source, {len(doc)} in the document; "
+    print(f"openapi routes: {len(source)} v1 in the source, {len(doc)} v1 and {len(generated)} v3 "
+          "in the document; "
           f"handlers {len(everything)} of {max_handlers}; product routes {len(product)} of {routes_max}")
     return 1 if errors else 0
 

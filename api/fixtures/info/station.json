@@ -1,0 +1,15 @@
+{
+	"api_version":	3,
+	"device_id":	"dragonbreath-a060ac",
+	"firmware":	"v1.2.3",
+	"build":	"release",
+	"network_mode":	"station",
+	"update":	{
+		"repo":	"anyasabo/DragonBreath"
+	},
+	"inactive_slot":	{
+		"project":	"panda_breath",
+		"version":	"1.0.0",
+		"label":	"ota_1"
+	}
+}

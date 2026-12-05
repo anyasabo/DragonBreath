@@ -1,0 +1,11 @@
+{
+	"api_version":	3,
+	"device_id":	"dragonbreath-a060ac",
+	"firmware":	"9fef603",
+	"build":	"development",
+	"network_mode":	"ap",
+	"update":	{
+		"repo":	"anyasabo/DragonBreath"
+	},
+	"inactive_slot":	null
+}

@@ -70,8 +70,13 @@ typedef struct {
     void *user_ctx;
 } fuzz_route_t;
 
-// Find a route. Return NULL if there is none.
+// Find a route with exactly this URI pattern. Return NULL if there is none.
 const fuzz_route_t *fuzz_find_route(httpd_method_t method, const char *uri);
+
+// Find the route that serves a request, as httpd_uri_match_wildcard() does:
+// the first route in the order of registration. A pattern "/a/*" matches "/a",
+// "/a/" and each path below "/a/". Return NULL if no route matches.
+const fuzz_route_t *fuzz_match_route(httpd_method_t method, const char *uri);
 
 // Check that the code under test registered exactly these routes, for example
 // "GET /api/v2/info". A missing route makes a fuzzer that tests nothing.

@@ -26,6 +26,10 @@ work="${TMPDIR:-/tmp}/dragonbreath-fuzz"
 flags="-std=gnu17 -g -O1 -Wall -Wextra -Werror -Wno-unused-parameter -Wno-sign-compare -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all"
 
 mkdir -p "$work"
+# The API v3 headers that the build generates from api/openapi.yaml.
+sh "$root/tests/gen_api_v3.sh" "$work/gen"
+# The values that the top CMakeLists.txt gives to pb_api_v3.c.
+v3="-I$work/gen -DDB_BUILD_RELEASE=0 -DDB_UPDATE_REPO=\"fuzz/repo\""
 
 # The stubs come first: they replace the ESP-IDF and dragon-core headers.
 inc="-I$root/tests/fuzz/stubs -I$root/tests/fuzz -I$root/tests/vendor/cjson"
@@ -35,11 +39,13 @@ for c in pb_heater pb_ntc pb_leds pb_policy pb_buttons pb_fan pb_httpd db_portal
 done
 
 # shellcheck disable=SC2086
-"$cc" $flags $inc -I"$root/components/pb_httpd" \
+"$cc" $flags $v3 $inc -I"$root/components/pb_httpd" \
   "$root/tests/fuzz/fuzz_httpd.c" \
   "$root/tests/fuzz/fuzz_host.c" \
   "$root/components/pb_httpd/pb_auth.c" \
   "$root/components/pb_httpd/pb_httpd_replay.c" \
+  "$root/components/pb_httpd/pb_api_v3.c" \
+  "$root/components/pb_httpd/pb_api_v3_json.c" \
   "$root/components/pb_metrics/pb_metrics_fmt.c" \
   "$root/components/pb_metrics/pb_panic_record.c" \
   "$root/components/pb_policy/pb_policy.c" \
@@ -52,11 +58,13 @@ strict="-DCONFIG_DB_REQUIRE_CONTROL_TOKEN=1 -DCONFIG_DB_AUTH_LOCKOUT=1"
 strict="$strict -DCONFIG_DB_AUTH_LOCKOUT_MAX_FAILS=10 -DCONFIG_DB_AUTH_LOCKOUT_WINDOW_S=60"
 strict="$strict -DCONFIG_DB_AUTH_LOCKOUT_DURATION_S=60"
 # shellcheck disable=SC2086
-"$cc" $flags $strict $inc -I"$root/components/pb_httpd" \
+"$cc" $flags $v3 $strict $inc -I"$root/components/pb_httpd" \
   "$root/tests/fuzz/fuzz_httpd.c" \
   "$root/tests/fuzz/fuzz_host.c" \
   "$root/components/pb_httpd/pb_auth.c" \
   "$root/components/pb_httpd/pb_httpd_replay.c" \
+  "$root/components/pb_httpd/pb_api_v3.c" \
+  "$root/components/pb_httpd/pb_api_v3_json.c" \
   "$root/components/pb_metrics/pb_metrics_fmt.c" \
   "$root/components/pb_metrics/pb_panic_record.c" \
   "$root/components/pb_policy/pb_policy.c" \

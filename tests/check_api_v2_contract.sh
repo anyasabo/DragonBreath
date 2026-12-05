@@ -162,7 +162,10 @@ grep -q '\.uri = "/km-config"' "$adapter" || {
 grep -q '########## moonraker.conf ##########' "$adapter"
 grep -q '########## printer.cfg ##########' "$adapter"
 grep -q 'mosquitto ACL (least privilege)' "$adapter"
-grep -q 'httpd.max_uri_handlers = 48' "$adapter" || {
+# tests/check_openapi_routes.py counts the handlers against this limit. Here
+# only a floor: the v2 routes need 48.
+uri_max=$(sed -n 's/.*httpd\.max_uri_handlers = \([0-9]*\);.*/\1/p' "$adapter")
+[ -n "$uri_max" ] && [ "$uri_max" -ge 48 ] || {
     echo "DragonBreath product routes no longer have a sufficient handler budget" >&2
     exit 1
 }

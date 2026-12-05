@@ -22,11 +22,42 @@ servers:
   - url: http://dragonbreath.local
     description: A heater on the LAN (mDNS name, or its IP address).
 tags:
+  - name: state
+    description: The device and its state.
   - name: portal
     description: dragon-core portal routes (`/api/v1`).
 security:
   - controlHeader: []
 paths:
+  /api/v3/info:
+    get:
+      tags: [state]
+      operationId: getInfo
+      summary: The device, the firmware and the release repository.
+      security:
+        - {}
+      responses:
+        '200':
+          description: The device.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Info'}
+        '500': {$ref: '#/components/responses/Error'}
+  /api/v3/state:
+    get:
+      tags: [state]
+      operationId: getState
+      summary: The state of the heater.
+      description: The same document as the `state` event of `GET /api/v3/events` and the `state` of a command response.
+      security:
+        - {}
+      responses:
+        '200':
+          description: The state.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/State'}
+        '500': {$ref: '#/components/responses/Error'}
   /api/v1/provisioning:
     get:
       tags: [portal]
@@ -222,6 +253,11 @@ components:
       description: |
         The control token, or any value if no token is set. A cross-origin HTML form cannot set this header, so the header is also the CSRF gate.
   responses:
+    Error:
+      description: An error of `/api/v3`. A route that does not exist gives 404 `not_found`.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
     V1Error:
       description: A portal error with an English message.
       content:
@@ -243,6 +279,175 @@ components:
               ok: {const: true}
               rebooting: {const: true}
   schemas:
+    Celsius:
+      description: A temperature in °C with one decimal.
+      type: number
+    NullableCelsius:
+      description: A temperature in °C with one decimal, or null if there is no valid value.
+      type: [number, 'null']
+    Mode:
+      description: The control mode, in the Home Assistant climate vocabulary. `heat` is Manual.
+      type: string
+      enum: ['off', auto, heat, dry]
+    SensorStatus:
+      type: string
+      enum: [ok, open, short, uninit]
+    TargetSource:
+      description: |
+        What gives the target now. `printer_chamber`: AUTO follows the chamber target of the printer. `filament_zone`: AUTO uses the zone of the printing filament (a printer that sends no chamber target). `bed_preheat`: AUTO heats to `params.auto.bed_preheat.target_c` while the printer heats its bed (a fallback when the printer sends no chamber target and no zone applies). `none`: no target.
+      type: string
+      enum: [none, manual, drying, filament_zone, printer_chamber, bed_preheat]
+    FanReason:
+      description: Why the blower runs, in this order. `off`, the blower is off.
+      type: string
+      enum: ['off', fault, cooling_down, heater, auto_filter, filter]
+    BuildKind:
+      description: '`release`: a build of a `vX.Y.Z` tag. Only a release build checks for updates.'
+      type: string
+      enum: [release, development]
+    NetworkMode:
+      description: '`ap`: the setup access point serves the page (no Wi-Fi network yet).'
+      type: string
+      enum: [ap, station]
+    Sensor:
+      type: object
+      additionalProperties: false
+      required: [temperature_c, status]
+      properties:
+        temperature_c:
+          $ref: '#/components/schemas/NullableCelsius'
+          description: null unless the status is `ok`.
+        status: {$ref: '#/components/schemas/SensorStatus'}
+    ErrorCode:
+      type: string
+      enum: [not_found, internal]
+    Error:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error: {$ref: '#/components/schemas/ErrorCode'}
+    Info:
+      type: object
+      additionalProperties: false
+      required: [api_version, device_id, firmware, build, network_mode, update, inactive_slot]
+      properties:
+        api_version: {const: 3}
+        device_id: {type: string, examples: [dragonbreath-a060ac]}
+        firmware: {type: string, description: 'The tag of a release build (`v1.2.3`), else the short commit hash, with `-dirty` for a modified tree.'}
+        build: {$ref: '#/components/schemas/BuildKind'}
+        network_mode: {$ref: '#/components/schemas/NetworkMode'}
+        update:
+          type: object
+          additionalProperties: false
+          required: [repo]
+          properties:
+            repo: {type: string, description: The GitHub repository of the releases (owner/name).}
+        inactive_slot:
+          description: The image in the other firmware slot, or null if the slot has no image.
+          oneOf:
+            - type: 'null'
+            - type: object
+              additionalProperties: false
+              required: [project, version, label]
+              properties:
+                project: {type: string, description: '`dragonbreath`, or `panda_breath` for the stock firmware.'}
+                version: {type: string}
+                label: {type: string}
+    State:
+      type: object
+      additionalProperties: false
+      required: [api_version, device_id, boot_id, firmware, revision, mode, target, run, heater, sensors, fan, params]
+      properties:
+        api_version: {const: 3}
+        device_id: {type: string}
+        boot_id:
+          type: string
+          description: A random ID of this boot. A new value means that the device restarted.
+        firmware: {type: string}
+        revision:
+          type: integer
+          minimum: 0
+          description: Goes up at each change of the control state. Send it as `expected_revision` with a command.
+        mode: {$ref: '#/components/schemas/Mode'}
+        target:
+          type: object
+          additionalProperties: false
+          required: [source, requested_c, effective_c, maximum_c]
+          properties:
+            source: {$ref: '#/components/schemas/TargetSource'}
+            requested_c: {$ref: '#/components/schemas/NullableCelsius'}
+            effective_c:
+              $ref: '#/components/schemas/NullableCelsius'
+              description: The target that the heater uses now. 0 is no heat.
+            maximum_c:
+              $ref: '#/components/schemas/Celsius'
+              description: The maximum target (a setting).
+        run:
+          type: object
+          additionalProperties: false
+          required: [remaining_s]
+          properties:
+            remaining_s:
+              type: [integer, 'null']
+              minimum: 1
+              description: Seconds to the end of a Manual or Dry run. null if the mode has no end time.
+        heater:
+          type: object
+          additionalProperties: false
+          required: [demand, output]
+          properties:
+            demand: {type: boolean, description: A target is set and no fault is latched.}
+            output: {type: boolean, description: The relay is on now. It cycles while the heater holds a target.}
+        sensors:
+          type: object
+          additionalProperties: false
+          required: [chamber, ptc]
+          properties:
+            chamber: {$ref: '#/components/schemas/Sensor'}
+            ptc: {$ref: '#/components/schemas/Sensor'}
+        fan:
+          type: object
+          additionalProperties: false
+          required: ['on', filter, reason]
+          properties:
+            'on': {type: boolean}
+            filter: {type: boolean, description: 'The manual filter is on (command `filter`).'}
+            reason: {$ref: '#/components/schemas/FanReason'}
+        params:
+          type: object
+          additionalProperties: false
+          description: The values that each mode remembers. The UI fills in its fields from them.
+          required: [heat, auto, dry]
+          properties:
+            heat:
+              type: object
+              additionalProperties: false
+              required: [target_c]
+              properties:
+                target_c: {$ref: '#/components/schemas/NullableCelsius'}
+            auto:
+              type: object
+              additionalProperties: false
+              description: |
+                AUTO follows the chamber target of the printer during a print. These values apply only when the printer sends no chamber target.
+              required: [bed_preheat]
+              properties:
+                bed_preheat:
+                  type: object
+                  additionalProperties: false
+                  description: The fallback for a printer with no chamber target and no filament zone. While the printer heats its bed, AUTO heats to `target_c`.
+                  required: [enabled, target_c]
+                  properties:
+                    enabled: {type: boolean}
+                    target_c: {$ref: '#/components/schemas/NullableCelsius'}
+            dry:
+              type: object
+              additionalProperties: false
+              required: [target_c, hours]
+              properties:
+                target_c: {$ref: '#/components/schemas/NullableCelsius'}
+                hours: {type: integer, minimum: 0}
     V1Scanning:
       type: object
       required: [ok, scanning]

@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 TOOLS = ROOT / "tools"
 
 # Import name -> distribution name, where they differ.
-DISTRIBUTION = {"serial": "pyserial"}
+DISTRIBUTION = {"serial": "pyserial", "yaml": "pyyaml"}
 
 # The reference regex of PEP 723.
 BLOCK = re.compile(

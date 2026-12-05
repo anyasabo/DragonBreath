@@ -443,7 +443,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
     fuzz_request_t req;
     for (int n = 0; n < 16 && fuzz_next_request(&data, &size, &req); n++) {
         if (req.wait_s) continue;
-        const fuzz_route_t *route = fuzz_find_route(req.method, req.uri);
+        const fuzz_route_t *route = fuzz_match_route(req.method, req.uri);
         if (!route) continue;
         fuzz_response_t resp;
         fuzz_run(route, &req, &resp);

@@ -25,9 +25,10 @@ static const httpd_uri_t builtins[] = {
 static const httpd_uri_t catchall = { .uri = "/*", .method = HTTP_GET, .handler = spa_get };
 """
 
+# The /api/v3 routes come from the document (tools/gen_api_v3.py). The source has
+# only the 404 route.
 HTTPD = """\
 #define ROUTES_MAX 48
-httpd_uri_t state = { .uri = "/api/v3/state", .method = HTTP_GET, .handler = state_get };
 httpd_uri_t any = { .uri = "/api/v3/*", .method = HTTP_GET, .handler = not_found };
 """
 
@@ -73,20 +74,22 @@ class RouteCheckTest(unittest.TestCase):
         r = run(self.tree())
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
-    def test_route_in_source_not_in_document_fails(self):
-        doc = DOC.replace("  /api/v3/state:\n    get:\n      responses: {'200': {description: ok}}\n", "")
-        r = run(self.tree(doc=doc))
-        self.assertNotEqual(r.returncode, 0)
-        self.assertIn("GET /api/v3/state", r.stdout + r.stderr)
-
-    def test_route_in_document_not_in_source_fails(self):
-        httpd = HTTPD.replace('httpd_uri_t state = { .uri = "/api/v3/state", .method = HTTP_GET, .handler = state_get };\n', "")
+    def test_v3_route_by_hand_fails(self):
+        # A /api/v3 route must come from the document, so a registration in the
+        # source fails, also if the document has the path.
+        httpd = HTTPD + 'httpd_uri_t state = { .uri = "/api/v3/state", .method = HTTP_GET, .handler = state_get };\n'
         r = run(self.tree(httpd=httpd))
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("GET /api/v3/state", r.stdout + r.stderr)
 
-    def test_method_counts(self):
-        doc = DOC.replace("  /api/v3/state:\n    get:", "  /api/v3/state:\n    post:")
+    def test_v1_route_in_document_not_in_source_fails(self):
+        doc = DOC + "  /api/v1/system/other:\n    get:\n      responses: {'200': {description: ok}}\n"
+        r = run(self.tree(doc=doc))
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("GET /api/v1/system/other", r.stdout + r.stderr)
+
+    def test_v1_method_counts(self):
+        doc = DOC.replace("  /api/v1/system/logs:\n    get:", "  /api/v1/system/logs:\n    post:")
         r = run(self.tree(doc=doc))
         self.assertNotEqual(r.returncode, 0)
 
@@ -102,13 +105,13 @@ class RouteCheckTest(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
     def test_registration_that_the_check_cannot_read_fails(self):
-        httpd = HTTPD + 'httpd_uri_t odd = {\n    .uri = "/api/v3/odd",\n    .method = HTTP_GET };\n'
+        httpd = HTTPD + 'httpd_uri_t odd = {\n    .uri = "/api/v1/odd",\n    .method = HTTP_GET };\n'
         r = run(self.tree(httpd=httpd))
         self.assertNotEqual(r.returncode, 0)
-        self.assertIn("/api/v3/odd", r.stdout + r.stderr)
+        self.assertIn("/api/v1/odd", r.stdout + r.stderr)
 
     def test_fewer_than_four_free_handlers_fails(self):
-        # 5 registrations: 3 in the portal file, 2 in pb_httpd.c.
+        # 5 handlers: 3 in the portal file, 1 in pb_httpd.c, 1 v3 operation of the document.
         r = run(self.tree(db_portal="    httpd.max_uri_handlers = 8;\n"))
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("max_uri_handlers", r.stdout + r.stderr)

@@ -18,6 +18,7 @@
 
 #include "fuzz_host.h"
 #include "pb_fan.h"
+#include "dc_wifi.h"
 
 #include <assert.h>
 #include <strings.h>
@@ -400,6 +401,13 @@ esp_err_t esp_ota_get_partition_description(const esp_partition_t *p, esp_app_de
     return ESP_OK;
 }
 
+// The setup portal (an access point) or a station. A knob bit selects it.
+static bool s_ap_portal;
+dc_wifi_state_t dc_wifi_state(void)
+{
+    return s_ap_portal ? DC_WIFI_STATE_AP_PORTAL : DC_WIFI_STATE_STA_CONNECTED;
+}
+
 esp_err_t esp_ota_set_boot_partition(const esp_partition_t *p)
 {
     (void)p;
@@ -440,6 +448,7 @@ static void device_reset(const fuzz_knobs_t *k)
     s_fan = 0;
     s_source = (dc_ctl_source_t)((k->device[0] >> 4) % DC_SRC_MAX);
     s_random = 0;
+    s_ap_portal = k->device[1] & 0x80;
     zones_reset();
     memset(&s_fh, 0, sizeof s_fh);
     s_fh.stored = (pb_fh_stored_t)(k->device[1] & 0x03);
@@ -466,6 +475,9 @@ static void device_reset(const fuzz_knobs_t *k)
         "POST /api/v2/token", "GET /api/v2/calibration", "POST /api/v2/calibration",
         "GET /api/v2/zones", "POST /api/v2/zones", "GET /api/v2/heater_method",
         "POST /api/v2/heater_method", "GET /metrics",
+        // API v3: the operations of api/openapi.yaml, then the 404 routes.
+        "GET /api/v3/info", "GET /api/v3/state",
+        "GET /api/v3/*", "POST /api/v3/*",
     };
     fuzz_check_routes(routes, sizeof routes / sizeof routes[0]);
 }
@@ -504,7 +516,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
             }
             continue;
         }
-        const fuzz_route_t *route = fuzz_find_route(req.method, req.uri);
+        const fuzz_route_t *route = fuzz_match_route(req.method, req.uri);
         if (!route) continue;
 
         pb_policy_snapshot_t before;
@@ -525,6 +537,9 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
                       || !strcmp(req.uri, "/api/v2/boot-inactive")))
             FUZZ_CHECK(fuzz_mutation_count() == mutations,
                        "maintenance action ran while the heater was armed");
+        // Each v3 response is JSON: a document or {"error": CODE}.
+        if (!strncmp(req.uri, "/api/v3", 7))
+            FUZZ_CHECK(resp.json, "a /api/v3 response is not JSON");
         FUZZ_CHECK(isfinite(after.effective_target_c) || after.effective_target_c == 0.0f,
                    "non-finite effective target in the snapshot");
         fuzz_response_free(&resp);

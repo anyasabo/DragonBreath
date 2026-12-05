@@ -28,11 +28,12 @@ jobs:
 
       # clang-23 with libFuzzer and the sanitizer runtimes, from apt.llvm.org, as in
       # the devspace. run_fuzz.sh selects clang-23. clang needs the libstdc++
-      # headers of the newest GCC (see firmware-build.yml).
+      # headers of the newest GCC (see firmware-build.yml). python3-yaml:
+      # tools/gen_api_v3.py writes the API v3 headers (tests/gen_api_v3.sh).
       - name: Install clang
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends gcc-16 libstdc++-16-dev libc6-dev
+          apt-get install -y --no-install-recommends gcc-16 libstdc++-16-dev libc6-dev python3-yaml
           sh tools/ci/install-llvm.sh 23
 
       - name: Fuzz the HTTP handlers

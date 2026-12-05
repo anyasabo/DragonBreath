@@ -75,9 +75,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # The gcc entry also checks the API v3 documents against api/openapi.yaml
+          # (tests/run_api_v3_host_test.sh). That step needs uv.
           - name: gcc
             cc: gcc-16
             cflags: ''
+            api_schema: require
           - name: gcc-asan-ubsan
             cc: gcc-16
             cflags: -fsanitize=address,undefined -fno-sanitize-recover=all -g
@@ -93,16 +96,19 @@ jobs:
         # (-Wgcc-install-dir-libstdcxx). Fork-only: git is for the host tests that
         # fetch dc_pid at a commit (tests/fetch_dc_pid.sh). Fork-only: clang-23
         # from apt.llvm.org, the clang of the devspace (tools/ci/install-llvm.sh).
+        # python3-yaml: tools/gen_api_v3.py writes the API v3 headers (tests/gen_api_v3.sh).
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends ca-certificates curl git gcc-16 libstdc++-16-dev libc6-dev
+          apt-get install -y --no-install-recommends ca-certificates curl git gcc-16 libstdc++-16-dev libc6-dev python3-yaml pipx
           case "${{ matrix.cc }}" in clang-*) sh tools/ci/install-llvm.sh "${{ matrix.cc }}" ;; esac
+          if [ "${{ matrix.api_schema }}" = require ]; then pipx install uv && echo "$HOME/.local/bin" >> "$GITHUB_PATH"; fi
           "${{ matrix.cc }}" --version
 
       - name: Run host tests
         env:
           CC: ${{ matrix.cc }}
           HOST_TEST_CFLAGS: ${{ matrix.cflags }}
+          API_SCHEMA: ${{ matrix.api_schema }}
         run: sh tests/run_host_tests.sh
 
   # The API contract: api/openapi.yaml against the routes of the source, the Redocly
@@ -122,7 +128,7 @@ jobs:
           node --version
 
       - name: Test the OpenAPI checks
-        run: python3 -m unittest tests/test_openapi_routes.py
+        run: python3 -m unittest tests/test_openapi_routes.py tests/test_gen_api_v3.py
 
       - name: Check the OpenAPI document
         env:
@@ -138,7 +144,7 @@ jobs:
       - name: Install tools
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends ca-certificates curl git gcc-16 libc6-dev pipx
+          apt-get install -y --no-install-recommends ca-certificates curl git gcc-16 libc6-dev pipx python3-yaml
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 

@@ -50,6 +50,9 @@ All by Anya, 2026-12-05.
 - D22. The `dragonbreath_mode` labels change to the v3 names (`heat`, `dry`), with the dashboard (C4).
 - D23. The Bambu discovery routes stay in v2 until R3 moves them to v3.
 - D24. Until R3, the v2 and v3 event streams share one client limit.
+- D25. `api/openapi.yaml` is the one source of v3. The firmware build generates the v3 route table and the code tables from it (`tools/gen_api_v3.py`). The UI generates its types from it. Handler bodies are hand-written, and host tests check their output against the schemas.
+- D26. Logs use the field names of the Elastic Common Schema (ECS) by default: `@timestamp`, `log.level`, `message`, `event.code`, `event.action`.
+- D27. The v3 AUTO settings have names that tell what they do. AUTO follows the chamber target of the printer. If the printer sends no chamber target, the bed preheat is a fallback. The state tells which source gives the target (`target.source`).
 
 ## Feature parity
 
@@ -125,18 +128,18 @@ Checked on 2026-12-05. When an item starts, check each version again with `npm v
 
 Repos: DragonBreath.
 
-Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and their JSON builders in `pb_api_v3_json.c`. Both versions call the same `pb_policy`, `pb_auth` and body-reader functions. Do not rewrite v2 as a layer over v3: v2 leaves the image in R3, so a rewrite adds risk for no result. Do not change the v2 handlers.
+Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and their JSON builders in `pb_api_v3_json.c`. The build generates the v3 route table and the code tables from `api/openapi.yaml` (D25). Both versions call the same `pb_policy`, `pb_auth` and body-reader functions. Do not rewrite v2 as a layer over v3: v2 leaves the image in R3, so a rewrite adds risk for no result. Do not change the v2 handlers.
 
 ### C1. The OpenAPI document, the route check and the version check
 
 - **Change:**
   - Add `api/openapi.yaml` (OpenAPI 3.1) with `info.version: 3.0.0`. It describes `/api/v3`. List the v1 portal routes of dragon-core ([dc_portal.c:687-701][dc-builtins]) that the UI uses: provisioning, firmware update and logs.
-  - Add `tests/check_openapi_routes.py`. It reads each `/api/v3` and `/api/v1` registration in the C source and compares the set with `paths`, in both directions.
+  - Add `tests/check_openapi_routes.py`. It reads each `/api/v1` registration in the C source and compares the set with `paths`, in both directions. From C2, the build generates the `/api/v3` routes (D25), so the check fails for a `/api/v3` route that the source registers by hand. Only the wildcard 404 routes are in the source.
   - The same check counts the URI handlers against `max_uri_handlers` ([db_portal.c:993][db-uri-max], 48, with 42 in use: 14 of dc_portal, 21 of pb_httpd, 7 of db_portal). If fewer than 4 are free, it fails. It also counts the product routes against `ROUTES_MAX` of `pb_httpd.c` (48, 28 in use). Raise the limit to 80 in C2 and change the grep in `check_api_v2_contract.sh`.
   - Lint with `@redocly/cli lint`.
   - In CI, compare the document with the one of the last release tag that has it, with `oasdiff breaking`. A breaking change fails CI unless `info.version` has a new major number. `api/oasdiff-levels.txt` makes a removed optional response field an error: oasdiff rates it `info`.
   - Done: `sh tests/check_openapi.sh` runs the three checks, in CI (job `api`) and locally. `tools/ci/install-oasdiff.sh` has the oasdiff version. The tests are in `tests/test_openapi_routes.py`.
-- **Acceptance:** A route in the source and not in the document fails the check, and the reverse also. A removed field fails `oasdiff`.
+- **Acceptance:** A v1 route in the source and not in the document fails the check, and the reverse also. A v3 route in the source fails. A removed field fails `oasdiff`.
 - **Test first:** A document without `/api/v3/state` and a source with it. The route check must fail.
 - **Depends on:** nothing. **Size:** M.
 
@@ -144,13 +147,20 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
 
 - **Change:**
   - Add the v3 module and register `GET /api/v3/info` and `GET /api/v3/state`.
-  - `state` has `api_version: 3`, `device_id`, `boot_id`, `firmware`, `revision`, `mode`, `target`, `sensors`, `fan` and `params`.
+  - `tools/gen_api_v3.py` reads `api/openapi.yaml` and writes two headers into the build directory (D25). The CMake file of `pb_httpd` runs it with the Python of ESP-IDF, which has PyYAML. The host tests and the fuzzers run it through `tests/gen_api_v3.sh`.
+    - `pb_api_v3_routes.h`: one route for each `/api/v3` operation. The handler is `pb_v3_` and the `operationId` in snake case (`getState` gives `pb_v3_get_state`). A missing handler stops the link.
+    - `pb_api_v3_codes.h`: a C enum and a string table for each named string enum of `components.schemas` (`Mode`, `FanReason`, `ErrorCode`, ...). The firmware sends only these strings. An inline enum in a v3 schema stops the generator.
+  - `state` has `api_version: 3`, `device_id`, `boot_id`, `firmware` and `revision`. It also has `mode`, `target`, `run`, `heater`, `sensors`, `fan` and `params`.
   - `mode` is `off`, `auto`, `heat` or `dry`. Take the values from the policy snapshot, as `state_json()` does ([pb_httpd.c:257-448][db-state]). C3 to C6 add the other objects.
-  - `info` has `api_version`, `device_id`, `firmware`, `build`, `update.repo` and `inactive_slot`.
-  - `build` is `release` or `development`, from the version logic of [CMakeLists.txt:9-30][db-version]. `update.repo` is a CMake cache value, default `anyasabo/DragonBreath`.
-  - Register `/api/v3/*` for GET and POST last. It answers 404 `{"error":"not_found"}`.
-  - A host program prints the documents for snapshot fixtures: OFF, AUTO armed, AUTO heating, Manual, Dry, fault, inhibited, setup AP. Give the host build stubs for the getters of `pb_heater`, `dc_bambu`, `dc_moonraker` and `dc_prusa`, as `tests/stubs` does. Check each document against the schema with `additionalProperties: false`.
-  - The program also writes the documents as UI fixtures (B3).
+  - `target.source` tells what gives the target now: `none`, `manual`, `drying`, `filament_zone`, `printer_chamber` or `bed_preheat` (D27). `run.remaining_s` is the time to the device deadline of a Manual or Dry run, else `null`.
+  - `params` has the values that each mode remembers: `heat.target_c`, `auto.bed_preheat.enabled`, `auto.bed_preheat.target_c`, `dry.target_c` and `dry.hours` (D27). The policy also keeps `auto_bed_threshold_c`, but the AUTO tick does not use it ([pb_policy.c:1437-1467][db-auto-tick]), so v3 does not show it. AUTO has no setting that turns off the printer chamber target: AUTO always follows it.
+  - `info` has `api_version`, `device_id`, `firmware`, `build`, `network_mode`, `update.repo` and `inactive_slot`.
+  - `build` is `release` or `development`, from the version logic of [CMakeLists.txt:9-30][db-version]. `update.repo` is a CMake cache value, default `anyasabo/DragonBreath`. `network_mode` is `ap` while the setup access point serves the page, else `station` (F7 needs it).
+  - Register `/api/v3/*` for GET and POST last. It answers 404 `{"error":"not_found"}`. A builder with no memory gives 500 `{"error":"internal"}`, never a part of a document.
+  - Raise `max_uri_handlers` to 80 and `ROUTES_MAX` to 64.
+  - A host program prints the documents for snapshot fixtures: OFF, AUTO armed, AUTO heating, Manual, Dry, fault, inhibited, setup AP. The builders are pure: they take all inputs in a struct, so the host build needs no getter stubs. Check each document against the schema with `additionalProperties: false`.
+  - The program writes the documents to `api/fixtures/`, in git. If they are not current, the test fails. The UI reads them (B3).
+  - Done: `sh tests/run_api_v3_host_test.sh` (`--update` writes the fixtures). The generator tests are in `tests/test_gen_api_v3.py`.
 - **Acceptance:** The host test runs in the host-test job. A field that is not in the schema fails it.
 - **Test first:** Add `"x": 1` to the state builder. The check must fail.
 - **Depends on:** C1. **Size:** L.
@@ -176,7 +186,7 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
     - `fault_latched`, `inhibited`, `run_ended`
   - `holding`: a target is set, and the chamber is in the control band of the target. Write the band and its reason in the code.
   - The AUTO conditions are in [pb_policy.c:1437-1467][db-auto-tick].
-  - Add `status.target_source` (`none`, `manual`, `drying`, `filament_zone`, `printer_chamber`, `bed_preheat`) and `status.follow` from the follow status.
+  - Add `status.follow` from the follow status. C2 has the target source (`target.source`).
   - Add the metrics `dragonbreath_action{action}` and `dragonbreath_heat_reason{reason}`, in the form of `dragonbreath_mode` ([pb_metrics_fmt.c:398-403][db-metrics-mode]). Add a state timeline panel to the dashboard.
   - Change the `dragonbreath_mode` labels `power_on` and `drying` to `heat` and `dry` ([pb_metrics_fmt.c:10-12][db-metrics-modes]). Change each query of `~/dotfiles/homeserver/files/monitoring/dashboards/dragonbreath.json` that uses them, in the same item.
 - **Acceptance:** A host test covers each action and each reason. The dashboard shows the action. `rg -n 'power_on|drying' dragonbreath.json` finds no mode label.
@@ -204,7 +214,7 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
 - **Change:**
   - `POST /api/v3/command` with `request_id`, `expected_revision`, `actor` and `command`. The commands:
     - `off`. It also ends a drying run.
-    - `auto` with `target_c`, `bed_threshold_c` and `follow_bed`.
+    - `auto` with an optional `bed_preheat` object: `enabled` and `target_c` (D27). v2 keeps `follow_bed` and `bed_threshold_c`.
     - `heat` with `target_c` and `hours`. Both are required.
     - `dry` with `target_c` and `hours`.
     - `filter` with `on`, and `clear_fault`.
@@ -249,7 +259,7 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
 
 ### C10. Logs and device actions
 
-- **Change:** `GET /api/v3/logs` with `uptime_ms` for each entry. `POST /api/v3/device/restart`, `/api/v3/device/boot-inactive` and `/api/v3/device/factory-reset` (body `{"confirm":"factory-reset"}`). Keep the v2 rule: the device refuses them while it heats.
+- **Change:** `GET /api/v3/logs`. Each entry uses the ECS field names (D26): `@timestamp` (if the clock is set), `log.level`, `message`, `event.code` and `event.action`, and `uptime_ms`. The syslog output does not change in phase C. A later item changes it to ECS. `POST /api/v3/device/restart`, `/api/v3/device/boot-inactive` and `/api/v3/device/factory-reset` (body `{"confirm":"factory-reset"}`). Keep the v2 rule: the device refuses them while it heats.
 - **Acceptance:** Host tests of the refusal while the heater heats.
 - **Test first:** A restart while the heater heats. It expects 409 `heater_active`.
 - **Depends on:** C7. **Size:** S.
@@ -279,7 +289,7 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
   - `npm run gen` runs `openapi-typescript ../api/openapi.yaml -o src/api/schema.d.ts`. The output is not in git. `build`, `check` and `test` run `gen` first.
   - `src/api/client.ts`: a small `fetch` wrapper typed with `paths`. No runtime dependency.
   - Make request IDs with `crypto.getRandomValues()`. `crypto.randomUUID()` needs a secure context, and the heater serves plain HTTP.
-  - A unit test checks each fixture against the schemas with `ajv`.
+  - A unit test checks each fixture against the schemas with `ajv`. The C2 host test also checks them, with `jsonschema`.
 - **Acceptance:** `npm run check` passes with no `any` and no `@ts-expect-error`.
 - **Test first:** A fixture with `"mode": 3`. The unit test must fail.
 - **Depends on:** B1, C1. **Size:** S.
@@ -287,7 +297,7 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
 ### B3. Fixtures, mocks and the dev server
 
 - **Change:**
-  - `web/fixtures/` has the documents of the C2 host program.
+  - `api/fixtures/` has the documents of the C2 host program. The UI reads them from there: one copy.
   - `web/scripts/capture-fixtures.mjs HOST` sends GET requests to `/api/v3` only. It replaces `device_id`, `boot_id` and the SSIDs with placeholders. Only Anya runs it, after the heater has the phase C firmware.
   - MSW handlers in `web/src/mocks/`, typed from the generated types. The event stream sends a `state` event, then a `telemetry` event each 2 s.
   - A fixture that stops the stream and a fixture that fails each request.

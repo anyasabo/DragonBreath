@@ -1,0 +1,51 @@
+{
+	"api_version":	3,
+	"device_id":	"dragonbreath-a060ac",
+	"boot_id":	"0123456789abcdef0123456789abcdef",
+	"firmware":	"v1.2.3",
+	"revision":	0,
+	"mode":	"off",
+	"target":	{
+		"source":	"none",
+		"requested_c":	0.0,
+		"effective_c":	0.0,
+		"maximum_c":	70.0
+	},
+	"run":	{
+		"remaining_s":	null
+	},
+	"heater":	{
+		"demand":	false,
+		"output":	false
+	},
+	"sensors":	{
+		"chamber":	{
+			"temperature_c":	null,
+			"status":	"open"
+		},
+		"ptc":	{
+			"temperature_c":	25.0,
+			"status":	"ok"
+		}
+	},
+	"fan":	{
+		"on":	false,
+		"filter":	false,
+		"reason":	"off"
+	},
+	"params":	{
+		"heat":	{
+			"target_c":	45.0
+		},
+		"auto":	{
+			"bed_preheat":	{
+				"enabled":	false,
+				"target_c":	60.0
+			}
+		},
+		"dry":	{
+			"target_c":	50.0,
+			"hours":	4
+		}
+	}
+}

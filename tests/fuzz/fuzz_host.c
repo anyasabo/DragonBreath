@@ -300,6 +300,23 @@ const fuzz_route_t *fuzz_find_route(httpd_method_t method, const char *uri)
     return NULL;
 }
 
+static bool uri_matches(const char *pattern, const char *uri)
+{
+    size_t n = strlen(pattern);
+    if (n >= 2 && !strcmp(pattern + n - 2, "/*"))
+        return !strncmp(uri, pattern, n - 1)                              // "/a/" and below
+            || (strlen(uri) == n - 2 && !strncmp(uri, pattern, n - 2));   // "/a"
+    return !strcmp(pattern, uri);
+}
+
+const fuzz_route_t *fuzz_match_route(httpd_method_t method, const char *uri)
+{
+    for (unsigned i = 0; i < s_route_count; i++)
+        if (s_routes[i].method == method && uri_matches(s_routes[i].uri, uri))
+            return &s_routes[i];
+    return NULL;
+}
+
 void fuzz_check_routes(const char *const *routes, size_t count)
 {
     for (size_t i = 0; i < count; i++) {

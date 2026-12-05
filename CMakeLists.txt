@@ -181,3 +181,16 @@ message(STATUS "E1: -Wall -Wextra -Werror applied to ${DB_WERROR_APPLIED} first-
 if(DB_EXTRA_WARNINGS)
     message(STATUS "DB_EXTRA_WARNINGS: ${DB_EXTRA_WARNING_FLAGS} (not errors)")
 endif()
+
+# API v3 GET /api/v3/info: "build" and "update.repo". A release build is a build
+# of a vX.Y.Z tag (PROJECT_VER above). Only a release build checks for updates.
+set(DB_UPDATE_REPO "anyasabo/DragonBreath" CACHE STRING
+    "The GitHub repository (owner/name) of the releases for the update check")
+if(PROJECT_VER MATCHES "^v[0-9]+\\.[0-9]+\\.[0-9]+$")
+    set(DB_BUILD_RELEASE 1)
+else()
+    set(DB_BUILD_RELEASE 0)
+endif()
+target_compile_definitions(__idf_pb_httpd PRIVATE
+    DB_BUILD_RELEASE=${DB_BUILD_RELEASE} "DB_UPDATE_REPO=\"${DB_UPDATE_REPO}\"")
+message(STATUS "API v3: build release=${DB_BUILD_RELEASE}, update repo ${DB_UPDATE_REPO}")

@@ -1,0 +1,385 @@
+// SPDX-License-Identifier: MIT
+// Host test of the API v3 documents (components/pb_httpd/pb_api_v3_json.c).
+//
+//   pb_api_v3_host_test             run the checks
+//   pb_api_v3_host_test --dump DIR  also write each document to DIR/KIND/NAME.json
+//
+// tests/run_api_v3_host_test.sh compares the dump with api/fixtures (the fixtures
+// of the UI) and checks each document against the schemas of api/openapi.yaml.
+#include "pb_api_v3_json.h"
+
+#include <errno.h>
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+
+static int s_fail;
+
+#define CHECK(cond) do { if (!(cond)) { \
+    fprintf(stderr, "%s:%d: CHECK(%s) failed\n", __FILE__, __LINE__, #cond); s_fail++; } } while (0)
+
+// ---- fixed inputs --------------------------------------------------------------------
+
+static pb_v3_state_in_t base_state(void)
+{
+    pb_v3_state_in_t in = {
+        .device_id = "dragonbreath-a060ac",
+        .boot_id = "0123456789abcdef0123456789abcdef",
+        .firmware = "v1.2.3",
+        .max_target_c = 70.0f,
+    };
+    pb_policy_snapshot_t *s = &in.snap;
+    s->state_revision = 7;
+    s->mode = PB_MODE_OFF;
+    s->source = DB_SOURCE_WEB;
+    s->chamber_c = 24.3f;
+    s->ptc_c = 25.0f;
+    s->chamber_status = PB_NTC_OK;
+    s->ptc_status = PB_NTC_OK;
+    s->bed_c = 22.0f;
+    s->params = (pb_policy_params_t){
+        .manual_target_c = 45.0f, .auto_target_c = 60.0f, .auto_bed_threshold_c = 100.0f,
+        .dry_target_c = 50.0f, .dry_hours = 4, .filter_temp_c = 40.0f,
+        .follow_min_c = 40, .follow_max_c = 70, .boot_mode = PB_BOOT_MODE_OFF,
+    };
+    return in;
+}
+
+typedef struct {
+    const char *name;
+    pb_v3_state_in_t in;
+} state_case_t;
+
+static void make_states(state_case_t *c, size_t *n)
+{
+    size_t i = 0;
+    c[i] = (state_case_t){ "off", base_state() };
+    i++;
+
+    c[i] = (state_case_t){ "auto_armed", base_state() };
+    c[i].in.snap.mode = PB_MODE_AUTO;
+    c[i].in.snap.requested_target_c = 60.0f;
+    c[i].in.snap.moonraker_connected = true;
+    c[i].in.snap.target_source = PB_TARGET_SOURCE_PRINTER_CHAMBER;
+    c[i].in.snap.follow_status = PB_FOLLOW_NO_TARGET;
+    i++;
+
+    c[i] = (state_case_t){ "auto_heating", base_state() };
+    c[i].in.snap.mode = PB_MODE_AUTO;
+    c[i].in.snap.requested_target_c = 60.0f;
+    c[i].in.snap.effective_target_c = 60.0f;
+    c[i].in.snap.moonraker_connected = true;
+    c[i].in.snap.auto_engaged = true;
+    c[i].in.snap.heater_demand = true;
+    c[i].in.snap.heater_output = true;
+    c[i].in.snap.effective_fan_percent = 100;
+    c[i].in.snap.chamber_c = 41.5f;
+    c[i].in.snap.ptc_c = 92.4f;
+    c[i].in.snap.target_source = PB_TARGET_SOURCE_PRINTER_CHAMBER;
+    c[i].in.snap.follow_status = PB_FOLLOW_IN_RANGE;
+    c[i].in.snap.follow_requested_c = 60.0f;
+    c[i].in.snap.follow_applied_c = 60.0f;
+    i++;
+
+    c[i] = (state_case_t){ "manual", base_state() };
+    c[i].in.snap.mode = PB_MODE_POWER_ON;
+    c[i].in.snap.requested_target_c = 50.0f;
+    c[i].in.snap.effective_target_c = 50.0f;
+    c[i].in.snap.heater_demand = true;
+    c[i].in.snap.effective_fan_percent = 100;
+    c[i].in.snap.power_on_remaining_s = 7200;
+    c[i].in.snap.target_source = PB_TARGET_SOURCE_MANUAL;
+    i++;
+
+    c[i] = (state_case_t){ "dry", base_state() };
+    c[i].in.snap.mode = PB_MODE_DRYING;
+    c[i].in.snap.requested_target_c = 55.0f;
+    c[i].in.snap.effective_target_c = 55.0f;
+    c[i].in.snap.heater_demand = true;
+    c[i].in.snap.heater_output = true;
+    c[i].in.snap.effective_fan_percent = 100;
+    c[i].in.snap.drying = true;
+    c[i].in.snap.drying_remaining_s = 10800;
+    c[i].in.snap.target_source = PB_TARGET_SOURCE_DRYING;
+    i++;
+
+    c[i] = (state_case_t){ "fault", base_state() };
+    c[i].in.snap.state_revision = 9;
+    c[i].in.snap.source = DB_SOURCE_SAFETY;
+    c[i].in.snap.fault_latched = true;
+    c[i].in.snap.ptc_c = 106.0f;
+    c[i].in.snap.effective_fan_percent = 100;
+    snprintf(c[i].in.snap.fault_reason, sizeof c[i].in.snap.fault_reason, "PTC over-temp");
+    i++;
+
+    c[i] = (state_case_t){ "inhibited", base_state() };
+    c[i].in.snap.source = DB_SOURCE_SAFETY;
+    c[i].in.snap.fault_latched = true;
+    c[i].in.snap.inhibited = true;
+    c[i].in.snap.effective_fan_percent = 100;
+    i++;
+
+    c[i] = (state_case_t){ "setup_ap", base_state() };
+    c[i].in.snap.state_revision = 0;
+    c[i].in.snap.source = DB_SOURCE_BOOT;
+    c[i].in.snap.chamber_status = PB_NTC_OPEN;
+    c[i].in.snap.chamber_c = NAN;
+    i++;
+
+    *n = i;
+}
+
+typedef struct {
+    const char *name;
+    pb_v3_info_in_t in;
+} info_case_t;
+
+static void make_infos(info_case_t *c, size_t *n)
+{
+    const pb_v3_info_in_t station = {
+        .device_id = "dragonbreath-a060ac",
+        .firmware = "v1.2.3",
+        .release_build = true,
+        .update_repo = "anyasabo/DragonBreath",
+        .inactive_valid = true,
+        .inactive_project = "panda_breath",
+        .inactive_version = "1.0.0",
+        .inactive_label = "ota_1",
+    };
+    c[0] = (info_case_t){ "station", station };
+    c[1] = (info_case_t){ "setup_ap", station };
+    c[1].in.ap_mode = true;
+    c[1].in.firmware = "9fef603";
+    c[1].in.release_build = false;
+    c[1].in.inactive_valid = false;
+    *n = 2;
+}
+
+// ---- checks ----------------------------------------------------------------------------
+
+static const cJSON *get(const cJSON *o, const char *path)
+{
+    char buf[128];
+    snprintf(buf, sizeof buf, "%s", path);
+    const cJSON *cur = o;
+    for (char *save = NULL, *k = strtok_r(buf, ".", &save); k; k = strtok_r(NULL, ".", &save))
+        cur = cJSON_GetObjectItemCaseSensitive(cur, k);
+    return cur;
+}
+
+static bool str_is(const cJSON *o, const char *path, const char *want)
+{
+    const cJSON *v = get(o, path);
+    return cJSON_IsString(v) && strcmp(v->valuestring, want) == 0;
+}
+
+static bool num_is(const cJSON *o, const char *path, double want)
+{
+    const cJSON *v = get(o, path);
+    return cJSON_IsNumber(v) && fabs(v->valuedouble - want) < 1e-6;
+}
+
+// Print and parse the document, as a client does: the temperatures are raw
+// literals in the tree, numbers only after a parse.
+static cJSON *reparse(cJSON *o)
+{
+    if (!o) return NULL;
+    char *text = cJSON_PrintUnformatted(o);
+    cJSON_Delete(o);
+    cJSON *back = text ? cJSON_Parse(text) : NULL;
+    cJSON_free(text);
+    return back;
+}
+
+static cJSON *state_doc(const pb_v3_state_in_t *in) { return reparse(pb_v3_state_json(in)); }
+static cJSON *info_doc(const pb_v3_info_in_t *in) { return reparse(pb_v3_info_json(in)); }
+
+static void check_states(const state_case_t *c, size_t n)
+{
+    for (size_t i = 0; i < n; i++) {
+        cJSON *o = state_doc(&c[i].in);
+        CHECK(o != NULL);
+        if (!o) continue;
+        CHECK(num_is(o, "api_version", 3));
+        CHECK(num_is(o, "revision", c[i].in.snap.state_revision));
+        CHECK(str_is(o, "device_id", "dragonbreath-a060ac"));
+        cJSON_Delete(o);
+    }
+
+    // The v3 mode names.
+    CHECK(strcmp(pb_v3_mode_str(pb_v3_mode_of(PB_MODE_OFF)), "off") == 0);
+    CHECK(strcmp(pb_v3_mode_str(pb_v3_mode_of(PB_MODE_AUTO)), "auto") == 0);
+    CHECK(strcmp(pb_v3_mode_str(pb_v3_mode_of(PB_MODE_POWER_ON)), "heat") == 0);
+    CHECK(strcmp(pb_v3_mode_str(pb_v3_mode_of(PB_MODE_DRYING)), "dry") == 0);
+    // Each target source of the policy has its own v3 code.
+    for (int t = PB_TARGET_SOURCE_NONE; t <= PB_TARGET_SOURCE_BED_PREHEAT; t++)
+        for (int u = t + 1; u <= PB_TARGET_SOURCE_BED_PREHEAT; u++)
+            CHECK(pb_v3_target_source_of((pb_target_source_t)t)
+                  != pb_v3_target_source_of((pb_target_source_t)u));
+    CHECK(strcmp(pb_v3_target_source_str(pb_v3_target_source_of(PB_TARGET_SOURCE_PRINTER_CHAMBER)),
+                 "printer_chamber") == 0);
+
+    // A run with a deadline gives its time left. Else null.
+    pb_v3_state_in_t in = base_state();
+    in.snap.mode = PB_MODE_POWER_ON;
+    in.snap.power_on_remaining_s = 60;
+    cJSON *o = state_doc(&in);
+    CHECK(str_is(o, "mode", "heat"));
+    CHECK(num_is(o, "run.remaining_s", 60));
+    cJSON_Delete(o);
+    in.snap.power_on_remaining_s = 0;   // a v2 lease run: no deadline
+    o = state_doc(&in);
+    CHECK(cJSON_IsNull(get(o, "run.remaining_s")));
+    cJSON_Delete(o);
+    in = base_state();
+    in.snap.mode = PB_MODE_DRYING;
+    in.snap.drying_remaining_s = 120;
+    in.snap.power_on_remaining_s = 7;    // never read outside heat
+    o = state_doc(&in);
+    CHECK(num_is(o, "run.remaining_s", 120));
+    cJSON_Delete(o);
+
+    // A sensor with no valid value gives null, not a stale number.
+    in = base_state();
+    in.snap.chamber_status = PB_NTC_SHORT;
+    in.snap.chamber_c = NAN;
+    o = state_doc(&in);
+    CHECK(cJSON_IsNull(get(o, "sensors.chamber.temperature_c")));
+    CHECK(str_is(o, "sensors.chamber.status", "short"));
+    CHECK(num_is(o, "sensors.ptc.temperature_c", 25.0));
+    cJSON_Delete(o);
+
+    // AUTO values: named by what they do.
+    in = base_state();
+    in.snap.params.auto_follow_bed = true;
+    o = state_doc(&in);
+    CHECK(cJSON_IsTrue(get(o, "params.auto.bed_preheat.enabled")));
+    CHECK(num_is(o, "params.auto.bed_preheat.target_c", 60.0));
+    CHECK(num_is(o, "params.heat.target_c", 45.0));
+    CHECK(num_is(o, "params.dry.hours", 4));
+    cJSON_Delete(o);
+
+    // The fan: on, the manual filter request, and why.
+    in = base_state();
+    in.snap.requested_fan_percent = 100;
+    in.snap.effective_fan_percent = 100;
+    o = state_doc(&in);
+    CHECK(cJSON_IsTrue(get(o, "fan.on")) && cJSON_IsTrue(get(o, "fan.filter")));
+    CHECK(str_is(o, "fan.reason", "filter"));
+    cJSON_Delete(o);
+    in.snap.thermal_purge = true;
+    o = state_doc(&in);
+    CHECK(str_is(o, "fan.reason", "cooling_down"));
+    cJSON_Delete(o);
+    in.snap.fault_latched = true;
+    o = state_doc(&in);
+    CHECK(str_is(o, "fan.reason", "fault"));
+    cJSON_Delete(o);
+}
+
+static void check_infos(const info_case_t *c, size_t n)
+{
+    CHECK(n == 2);
+    cJSON *o = info_doc(&c[0].in);
+    CHECK(str_is(o, "build", "release"));
+    CHECK(str_is(o, "update.repo", "anyasabo/DragonBreath"));
+    CHECK(str_is(o, "network_mode", "station"));
+    CHECK(str_is(o, "inactive_slot.project", "panda_breath"));
+    cJSON_Delete(o);
+    o = info_doc(&c[1].in);
+    CHECK(str_is(o, "build", "development"));
+    CHECK(str_is(o, "network_mode", "ap"));
+    CHECK(cJSON_IsNull(get(o, "inactive_slot")));
+    cJSON_Delete(o);
+}
+
+// ---- low memory ------------------------------------------------------------------------
+// Fail the Nth allocation of cJSON, for each N. A builder must then give NULL or
+// the full document: never a document with a missing field.
+
+static long s_alloc_left = -1;   // -1: no failure
+
+static void *failing_malloc(size_t n)
+{
+    if (s_alloc_left == 0) return NULL;
+    if (s_alloc_left > 0) s_alloc_left--;
+    return malloc(n);
+}
+
+static char *print_and_delete(cJSON *o)
+{
+    char *t = o ? cJSON_PrintUnformatted(o) : NULL;
+    cJSON_Delete(o);
+    return t;
+}
+
+static void check_low_memory(const pb_v3_state_in_t *state, const pb_v3_info_in_t *info)
+{
+    char *full_state = print_and_delete(pb_v3_state_json(state));
+    char *full_info = print_and_delete(pb_v3_info_json(info));
+    cJSON_Hooks hooks = { .malloc_fn = failing_malloc, .free_fn = free };
+    cJSON_InitHooks(&hooks);
+    int nulls = 0;
+    for (long n = 0; n < 400; n++) {
+        s_alloc_left = n;
+        cJSON *a = pb_v3_state_json(state);
+        cJSON *b = pb_v3_info_json(info);
+        s_alloc_left = -1;
+        char *ta = print_and_delete(a);
+        char *tb = print_and_delete(b);
+        if (!a) nulls++;
+        CHECK(!a || (ta && strcmp(ta, full_state) == 0));
+        CHECK(!b || (tb && strcmp(tb, full_info) == 0));
+        cJSON_free(ta);
+        cJSON_free(tb);
+    }
+    cJSON_InitHooks(NULL);
+    CHECK(nulls > 10);   // the loop reached the failures
+    cJSON_free(full_state);
+    cJSON_free(full_info);
+}
+
+// ---- dump --------------------------------------------------------------------------------
+
+static void write_doc(const char *dir, const char *kind, const char *name, cJSON *o)
+{
+    char path[512];
+    snprintf(path, sizeof path, "%s/%s", dir, kind);
+    if (mkdir(path, 0755) != 0 && errno != EEXIST) { perror(path); exit(2); }
+    snprintf(path, sizeof path, "%s/%s/%s.json", dir, kind, name);
+    char *text = cJSON_Print(o);
+    FILE *f = fopen(path, "w");
+    if (!f || !text) { perror(path); exit(2); }
+    fprintf(f, "%s\n", text);
+    fclose(f);
+    cJSON_free(text);
+    cJSON_Delete(o);
+}
+
+int main(int argc, char **argv)
+{
+    state_case_t states[16];
+    info_case_t infos[4];
+    size_t ns, ni;
+    make_states(states, &ns);
+    make_infos(infos, &ni);
+    check_states(states, ns);
+    check_infos(infos, ni);
+    check_low_memory(&states[2].in, &infos[0].in);
+
+    if (argc == 3 && strcmp(argv[1], "--dump") == 0) {
+        if (mkdir(argv[2], 0755) != 0 && errno != EEXIST) { perror(argv[2]); return 2; }
+        for (size_t i = 0; i < ns; i++)
+            write_doc(argv[2], "state", states[i].name, pb_v3_state_json(&states[i].in));
+        for (size_t i = 0; i < ni; i++)
+            write_doc(argv[2], "info", infos[i].name, pb_v3_info_json(&infos[i].in));
+    }
+    if (s_fail) {
+        fprintf(stderr, "pb_api_v3 host test: %d failures\n", s_fail);
+        return 1;
+    }
+    printf("pb_api_v3 host test: PASS\n");
+    return 0;
+}

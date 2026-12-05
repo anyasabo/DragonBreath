@@ -180,17 +180,19 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
 ### C4. The thermostat status
 
 - **Change:**
-  - Add a pure function `pb_policy_status()` that returns an action and a reason from the snapshot and the printer state.
+  - Add a pure function `pb_policy_status()` (`pb_policy_status.c`) that returns an action and a reason from the snapshot and the printer state.
+  - The codes are enums of `api/openapi.yaml`. The new component `pb_api` generates them for `pb_policy`, `pb_metrics` and `pb_httpd` (D25), so the API, the metrics and the logs use one vocabulary. `pb_api` also generates the route table of C2.
   - Add `status.action`: `off`, `idle`, `waiting`, `heating`, `holding`, `drying`, `cooling_down`, `filtering` or `fault`. The Home Assistant `hvac_action` mapping: `waiting` and `holding` to `idle`, `cooling_down` and `filtering` to `fan`, `fault` to `off`. The others have the same name.
   - Add `status.reason`. While the heater heats or holds, it is `null`. Else it is one code of this list:
     - `mode_off`, `no_print`, `no_printer_target`, `printer_offline`, `source_not_configured`
     - `target_below_follow_min`, `target_above_follow_max`, `klipper_helper_owns_heat`
     - `fault_latched`, `inhibited`, `run_ended`
-  - `holding`: a target is set, and the chamber is in the control band of the target. Write the band and its reason in the code.
+  - `holding`: a target is set, and the chamber is at most 2 °C below the target, or above it (`PB_POLICY_STATUS_HOLD_BAND_C`). The bang-bang drive turns on 1 °C below the target, so a held target stays in the band.
   - The AUTO conditions are in [pb_policy.c:1437-1467][db-auto-tick].
   - Add `status.follow` from the follow status. C2 has the target source (`target.source`).
   - Add the metrics `dragonbreath_action{action}` and `dragonbreath_heat_reason{reason}`, in the form of `dragonbreath_mode` ([pb_metrics_fmt.c:398-403][db-metrics-mode]). Add a state timeline panel to the dashboard.
   - Change the `dragonbreath_mode` labels `power_on` and `drying` to `heat` and `dry` ([pb_metrics_fmt.c:10-12][db-metrics-modes]). Change each query of `~/dotfiles/homeserver/files/monitoring/dashboards/dragonbreath.json` that uses them, in the same item.
+  - Done: `tests/run_policy_status_host_test.sh`. No query of the dashboard used the old labels. Only the description of the Mode panel changed.
 - **Acceptance:** A host test covers each action and each reason. The dashboard shows the action. `rg -n 'power_on|drying' dragonbreath.json` finds no mode label.
 - **Test first:** Mode Off, printer printing with a target. The test expects `off` and `mode_off`.
 - **Depends on:** C3. **Size:** M.

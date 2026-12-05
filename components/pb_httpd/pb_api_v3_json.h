@@ -18,6 +18,7 @@
 #include "cJSON.h"
 #include "pb_api_v3_codes.h"   // generated from api/openapi.yaml (tools/gen_api_v3.py)
 #include "pb_policy.h"
+#include "pb_policy_status.h"
 
 #define PB_API_V3_VERSION 3
 
@@ -57,8 +58,3 @@ typedef struct {
 
 cJSON *pb_v3_state_json(const pb_v3_state_in_t *in);
 cJSON *pb_v3_info_json(const pb_v3_info_in_t *in);
-
-// The v3 code of a firmware value. pb_v3_mode_str() and the other generated
-// functions give the string.
-pb_v3_mode_t pb_v3_mode_of(pb_mode_t mode);
-pb_v3_target_source_t pb_v3_target_source_of(pb_target_source_t source);

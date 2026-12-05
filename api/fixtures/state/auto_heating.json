@@ -5,6 +5,11 @@
 	"firmware":	"v1.2.3",
 	"revision":	7,
 	"mode":	"auto",
+	"status":	{
+		"action":	"heating",
+		"reason":	null,
+		"follow":	"in_range"
+	},
 	"target":	{
 		"source":	"printer_chamber",
 		"requested_c":	60.0,

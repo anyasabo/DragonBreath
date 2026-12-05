@@ -474,7 +474,9 @@ Rules:
 | `dragonbreath_heater_demand` | gauge | | 1 if a target is armed and no fault is latched. |
 | `dragonbreath_heater_relay_on` | gauge | | 1 if the SSR output is on. |
 | `dragonbreath_fan_percent` | gauge | | Effective blower level. |
-| `dragonbreath_mode` | gauge | `mode` = `off`, `power_on`, `auto`, `drying` | Control mode (state set). |
+| `dragonbreath_mode` | gauge | `mode` = `off`, `auto`, `heat`, `dry` | Control mode (state set). The labels are the mode codes of API v3 (`heat` is `power_on` of v2, `dry` is `drying`). |
+| `dragonbreath_action` | gauge | `action` = the `Action` codes of `api/openapi.yaml` | What the heater does now (state set). The same value as `status.action` of the v3 state. |
+| `dragonbreath_heat_reason` | gauge | `reason` = the `HeatReason` codes of `api/openapi.yaml` | Why the heater does not heat (state set). All samples are 0 while it heats. |
 | `dragonbreath_target_celsius` | gauge | | Effective heater target. 0 when off. |
 | `dragonbreath_zone_target_celsius` | gauge | | Filament-zone target from the control source. No sample if no zone is known. |
 | `dragonbreath_fault_latched` | gauge | | 1 if a safety fault or an inhibit is latched. |

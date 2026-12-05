@@ -7,9 +7,7 @@
 #include <string.h>
 
 // Keep these tables in the order of the firmware enums named in the comments.
-static const char *const k_modes[] = {      // pb_mode_t
-    "off", "power_on", "auto", "drying",
-};
+// The mode, action and reason labels come from api/openapi.yaml (pb_api_v3_codes.h).
 static const char *const k_ntc_status[] = { // pb_ntc_status_t
     "ok", "short", "open", "uninit",
 };
@@ -396,10 +394,25 @@ long pb_metrics_format(const pb_metrics_snapshot_t *s, char *buf, size_t cap,
     gauge_u64(&w, "dragonbreath_fan_percent", "Effective blower level in percent.", s->fan_percent);
 
     family(&w, "dragonbreath_mode", "gauge", "Control mode. 1 for the current mode, 0 for the others.");
-    for (unsigned i = 0; i < COUNT_OF(k_modes); i++) {
+    for (unsigned i = 0; i < PB_V3_MODE__COUNT; i++) {
         sample(&w, "dragonbreath_mode");
-        label(&w, "mode", k_modes[i]);
+        label(&w, "mode", pb_v3_mode_str((pb_v3_mode_t)i));
         end_u64(&w, s->mode == i);
+    }
+    family(&w, "dragonbreath_action", "gauge",
+           "What the heater does now. 1 for the current action, 0 for the others.");
+    for (unsigned i = 0; i < PB_V3_ACTION__COUNT; i++) {
+        sample(&w, "dragonbreath_action");
+        label(&w, "action", pb_v3_action_str((pb_v3_action_t)i));
+        end_u64(&w, s->action == i);
+    }
+    family(&w, "dragonbreath_heat_reason", "gauge",
+           "Why the heater does not heat. 1 for the current reason, 0 for the others. "
+           "All 0 while it heats.");
+    for (unsigned i = 0; i < PB_V3_HEAT_REASON__COUNT; i++) {
+        sample(&w, "dragonbreath_heat_reason");
+        label(&w, "reason", pb_v3_heat_reason_str((pb_v3_heat_reason_t)i));
+        end_u64(&w, s->heat_reason == i);
     }
 
     tenths_gauge(&w, "dragonbreath_target_celsius", "Effective heater target. 0 when off.",

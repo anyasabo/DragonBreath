@@ -5,6 +5,11 @@
 	"firmware":	"v1.2.3",
 	"revision":	7,
 	"mode":	"heat",
+	"status":	{
+		"action":	"heating",
+		"reason":	null,
+		"follow":	"none"
+	},
 	"target":	{
 		"source":	"manual",
 		"requested_c":	50.0,

@@ -13,6 +13,8 @@
 #include "pb_netlog.h"
 #include "pb_ntc.h"
 #include "pb_policy.h"
+#include "pb_policy_status.h"
+#include "pb_httpd_internal.h"
 #include "dc_prusa.h"
 #include "dc_source.h"
 
@@ -47,8 +49,6 @@ _Static_assert(PB_FAULT_NONE == PB_METRICS_CAUSE_NONE &&
                PB_FAULT_HEATER_NO_RISE == PB_METRICS_CAUSE_HEATER_NO_RISE &&
                PB_FAULT_SENSOR_ROLES == PB_METRICS_CAUSE_SENSOR_ROLES,
                "fault cause table order");
-_Static_assert(PB_MODE_OFF == 0 && PB_MODE_POWER_ON == 1 && PB_MODE_AUTO == 2 &&
-               PB_MODE_DRYING == 3, "mode table order");
 _Static_assert(PB_NTC_OK == 0 && PB_NTC_SHORT == 1 && PB_NTC_OPEN == 2 &&
                PB_NTC_UNINIT == 3, "sensor status table order");
 _Static_assert(DC_PRUSA_DISABLED == 0 && DC_PRUSA_CONNECTING == 1 && DC_PRUSA_ONLINE == 2 &&
@@ -118,7 +118,13 @@ static void collect(pb_metrics_snapshot_t *m, httpd_req_t *req,
     m->heater_demand = s.heater_demand;
     m->relay_on = s.heater_output;
     m->fan_percent = s.effective_fan_percent;
-    m->mode = (uint8_t)s.mode;
+    m->mode = (uint8_t)pb_v3_mode_of(s.mode);
+    // The same action and reason as the v3 state (pb_api_v3_json.c).
+    pb_v3_printer_t printer;
+    pb_api_v3_printer(&printer, s.klipper_helper_present);
+    pb_policy_status_t st = pb_policy_status(&s, printer.state);
+    m->action = (uint8_t)st.action;
+    m->heat_reason = st.has_reason ? (uint8_t)st.reason : PB_METRICS_NO_REASON;
     m->target_dc = pb_metrics_tenths(s.effective_target_c);
     m->zone_target_dc = s.source_target_c > 0.0f
         ? pb_metrics_tenths(s.source_target_c) : PB_METRICS_TEMP_UNKNOWN;

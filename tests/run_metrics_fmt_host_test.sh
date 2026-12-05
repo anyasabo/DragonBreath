@@ -3,9 +3,11 @@ set -eu
 
 root="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 out="${TMPDIR:-/tmp}/dragonbreath-pb-metrics-fmt-test"
+sh "$root/tests/gen_api_v3.sh" "$out.gen"
 
 "${CC:-cc}" -std=c11 -Wall -Wextra -Werror ${HOST_TEST_CFLAGS:-} \
   -I"$root/components/pb_metrics/include" \
+  -I"$out.gen" \
   "$root/components/pb_metrics/pb_metrics_fmt.c" \
   "$root/components/pb_metrics/pb_metrics_airflow.c" \
   "$root/components/pb_metrics/pb_panic_record.c" \

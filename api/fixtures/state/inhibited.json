@@ -5,6 +5,11 @@
 	"firmware":	"v1.2.3",
 	"revision":	7,
 	"mode":	"off",
+	"status":	{
+		"action":	"fault",
+		"reason":	"inhibited",
+		"follow":	"none"
+	},
 	"target":	{
 		"source":	"none",
 		"requested_c":	0.0,

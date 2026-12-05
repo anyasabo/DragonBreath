@@ -297,6 +297,49 @@ components:
         What gives the target now. `printer_chamber`: AUTO follows the chamber target of the printer. `filament_zone`: AUTO uses the zone of the printing filament (a printer that sends no chamber target). `bed_preheat`: AUTO heats to `params.auto.bed_preheat.target_c` while the printer heats its bed (a fallback when the printer sends no chamber target and no zone applies). `none`: no target.
       type: string
       enum: [none, manual, drying, filament_zone, printer_chamber, bed_preheat]
+    Action:
+      description: |
+        What the heater does now. The Home Assistant `hvac_action` of each: `waiting` and `holding` give `idle`, `cooling_down` and `filtering` give `fan`, `fault` gives `off`. The others have the same name.
+        - `off`: mode Off, the blower is off.
+        - `idle`: a heat mode with no target.
+        - `waiting`: AUTO is armed and waits for a print with a target.
+        - `heating`: the heater heats to the target.
+        - `holding`: the chamber is in the control band of the target (2 °C below it, or above it).
+        - `drying`: a Dry run heats.
+        - `cooling_down`: the blower cools the heater after heat.
+        - `filtering`: the blower runs with no heat (the filter, or the AUTO filtration band).
+        - `fault`: a fault or an inhibit is latched.
+      type: string
+      enum: ['off', idle, waiting, heating, holding, drying, cooling_down, filtering, fault]
+    HeatReason:
+      description: |
+        Why the heater does not heat. null while it heats, holds or dries.
+        - `mode_off`: the mode is Off.
+        - `run_ended`: the time of a Manual or Dry run ended.
+        - `no_print`: AUTO waits: the printer does not print.
+        - `no_printer_target`: AUTO waits: the printer prints with no chamber target, no filament zone and no bed preheat.
+        - `printer_offline`: AUTO waits: the source is not connected.
+        - `source_not_configured`: AUTO waits: there is no printer source.
+        - `target_below_follow_min`, `target_above_follow_max`: the printer target is out of the follow range (no heat).
+        - `klipper_helper_owns_heat`: the Klipper helper controls the heat, so AUTO does not heat.
+        - `fault_latched`, `inhibited`: safety (see `safety`).
+      type: string
+      enum: [mode_off, run_ended, no_print, no_printer_target, printer_offline, source_not_configured, target_below_follow_min, target_above_follow_max, klipper_helper_owns_heat, fault_latched, inhibited]
+    FollowStatus:
+      description: The follow range result of a printer chamber target. `none` if the target does not come from the printer chamber.
+      type: string
+      enum: [none, no_target, in_range, below_min, above_max_clamped, above_max_ignored]
+    Status:
+      type: object
+      additionalProperties: false
+      required: [action, reason, follow]
+      properties:
+        action: {$ref: '#/components/schemas/Action'}
+        reason:
+          oneOf:
+            - type: 'null'
+            - $ref: '#/components/schemas/HeatReason'
+        follow: {$ref: '#/components/schemas/FollowStatus'}
     PrinterState:
       description: |
         The print state of the printer. `printing` and `paused`: a print runs (AUTO follows it). `idle`: no print. `offline`: the source is configured and not connected. `not_configured`: no source, or the source has no host. `unknown`: a source with no print state (Home Assistant, Klipper MQTT), or a state that DragonBreath does not know.
@@ -389,7 +432,7 @@ components:
     State:
       type: object
       additionalProperties: false
-      required: [api_version, device_id, boot_id, firmware, revision, mode, target, run, heater, sensors, fan, params, printer]
+      required: [api_version, device_id, boot_id, firmware, revision, mode, status, target, run, heater, sensors, fan, params, printer]
       properties:
         api_version: {const: 3}
         device_id: {type: string}
@@ -402,6 +445,7 @@ components:
           minimum: 0
           description: Goes up at each change of the control state. Send it as `expected_revision` with a command.
         mode: {$ref: '#/components/schemas/Mode'}
+        status: {$ref: '#/components/schemas/Status'}
         target:
           type: object
           additionalProperties: false

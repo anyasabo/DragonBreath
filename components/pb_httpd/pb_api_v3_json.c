@@ -60,18 +60,8 @@ static cJSON *done(bool ok, cJSON *o)
 
 // ---- codes ------------------------------------------------------------------------------
 // The strings come from the generated tables (pb_api_v3_codes.h). Here only the
-// map from a firmware value to a v3 code.
-
-pb_v3_mode_t pb_v3_mode_of(pb_mode_t mode)
-{
-    switch (mode) {
-    case PB_MODE_AUTO:     return PB_V3_MODE_AUTO;
-    case PB_MODE_POWER_ON: return PB_V3_MODE_HEAT;
-    case PB_MODE_DRYING:   return PB_V3_MODE_DRY;
-    case PB_MODE_OFF:
-    default:               return PB_V3_MODE_OFF;
-    }
-}
+// map from a firmware value to a v3 code. pb_policy_status.c has the maps of
+// the policy values.
 
 static pb_v3_sensor_status_t sensor_status(pb_ntc_status_t s)
 {
@@ -80,19 +70,6 @@ static pb_v3_sensor_status_t sensor_status(pb_ntc_status_t s)
     case PB_NTC_OPEN:  return PB_V3_SENSOR_STATUS_OPEN;
     case PB_NTC_SHORT: return PB_V3_SENSOR_STATUS_SHORT;
     default:           return PB_V3_SENSOR_STATUS_UNINIT;
-    }
-}
-
-pb_v3_target_source_t pb_v3_target_source_of(pb_target_source_t t)
-{
-    switch (t) {
-    case PB_TARGET_SOURCE_MANUAL:          return PB_V3_TARGET_SOURCE_MANUAL;
-    case PB_TARGET_SOURCE_DRYING:          return PB_V3_TARGET_SOURCE_DRYING;
-    case PB_TARGET_SOURCE_FILAMENT_ZONE:   return PB_V3_TARGET_SOURCE_FILAMENT_ZONE;
-    case PB_TARGET_SOURCE_PRINTER_CHAMBER: return PB_V3_TARGET_SOURCE_PRINTER_CHAMBER;
-    case PB_TARGET_SOURCE_BED_PREHEAT:     return PB_V3_TARGET_SOURCE_BED_PREHEAT;
-    case PB_TARGET_SOURCE_NONE:
-    default:                               return PB_V3_TARGET_SOURCE_NONE;
     }
 }
 
@@ -130,6 +107,15 @@ cJSON *pb_v3_state_json(const pb_v3_state_in_t *in)
     str(&ok, o, "firmware", in->firmware);
     num(&ok, o, "revision", s->state_revision);
     str(&ok, o, "mode", pb_v3_mode_str(pb_v3_mode_of(s->mode)));
+
+    pb_policy_status_t st = pb_policy_status(s, in->printer.state);
+    cJSON *status = obj(&ok, o, "status");
+    str(&ok, status, "action", pb_v3_action_str(st.action));
+    if (st.has_reason)
+        str(&ok, status, "reason", pb_v3_heat_reason_str(st.reason));
+    else
+        null(&ok, status, "reason");
+    str(&ok, status, "follow", pb_v3_follow_status_str(pb_v3_follow_of(s->follow_status)));
 
     cJSON *target = obj(&ok, o, "target");
     str(&ok, target, "source", pb_v3_target_source_str(pb_v3_target_source_of(s->target_source)));

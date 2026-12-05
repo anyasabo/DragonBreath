@@ -71,7 +71,9 @@ static void known_snapshot(pb_metrics_snapshot_t *s)
     s->heater_demand = true;
     s->relay_on = true;
     s->fan_percent = 100;
-    s->mode = 2;                       // auto
+    s->mode = PB_V3_MODE_AUTO;
+    s->action = PB_V3_ACTION_HOLDING;
+    s->heat_reason = PB_METRICS_NO_REASON;   // null: the heater holds
     s->target_dc = 450;
     s->zone_target_dc = 500;
     s->fault_code = 0;
@@ -173,9 +175,33 @@ static const char k_expected[] =
     "# HELP dragonbreath_mode Control mode. 1 for the current mode, 0 for the others.\n"
     "# TYPE dragonbreath_mode gauge\n"
     "dragonbreath_mode{mode=\"off\"} 0\n"
-    "dragonbreath_mode{mode=\"power_on\"} 0\n"
     "dragonbreath_mode{mode=\"auto\"} 1\n"
-    "dragonbreath_mode{mode=\"drying\"} 0\n"
+    "dragonbreath_mode{mode=\"heat\"} 0\n"
+    "dragonbreath_mode{mode=\"dry\"} 0\n"
+    "# HELP dragonbreath_action What the heater does now. 1 for the current action, 0 for the others.\n"
+    "# TYPE dragonbreath_action gauge\n"
+    "dragonbreath_action{action=\"off\"} 0\n"
+    "dragonbreath_action{action=\"idle\"} 0\n"
+    "dragonbreath_action{action=\"waiting\"} 0\n"
+    "dragonbreath_action{action=\"heating\"} 0\n"
+    "dragonbreath_action{action=\"holding\"} 1\n"
+    "dragonbreath_action{action=\"drying\"} 0\n"
+    "dragonbreath_action{action=\"cooling_down\"} 0\n"
+    "dragonbreath_action{action=\"filtering\"} 0\n"
+    "dragonbreath_action{action=\"fault\"} 0\n"
+    "# HELP dragonbreath_heat_reason Why the heater does not heat. 1 for the current reason, 0 for the others. All 0 while it heats.\n"
+    "# TYPE dragonbreath_heat_reason gauge\n"
+    "dragonbreath_heat_reason{reason=\"mode_off\"} 0\n"
+    "dragonbreath_heat_reason{reason=\"run_ended\"} 0\n"
+    "dragonbreath_heat_reason{reason=\"no_print\"} 0\n"
+    "dragonbreath_heat_reason{reason=\"no_printer_target\"} 0\n"
+    "dragonbreath_heat_reason{reason=\"printer_offline\"} 0\n"
+    "dragonbreath_heat_reason{reason=\"source_not_configured\"} 0\n"
+    "dragonbreath_heat_reason{reason=\"target_below_follow_min\"} 0\n"
+    "dragonbreath_heat_reason{reason=\"target_above_follow_max\"} 0\n"
+    "dragonbreath_heat_reason{reason=\"klipper_helper_owns_heat\"} 0\n"
+    "dragonbreath_heat_reason{reason=\"fault_latched\"} 0\n"
+    "dragonbreath_heat_reason{reason=\"inhibited\"} 0\n"
     "# HELP dragonbreath_target_celsius Effective heater target. 0 when off.\n"
     "# TYPE dragonbreath_target_celsius gauge\n"
     "dragonbreath_target_celsius 45.0\n"
@@ -514,12 +540,16 @@ static void test_state_sets_and_ranges(void)
     pb_metrics_snapshot_t s;
     known_snapshot(&s);
     s.mode = 9;                        // out of range: every mode is 0
+    s.action = 99;                     // out of range: every action is 0
+    s.heat_reason = PB_V3_HEAT_REASON_NO_PRINT;
     s.fault_code = 6;                  // panic_off
     s.reset_reason = 200;
     s.n_tasks = 60;                    // capped at PB_METRICS_MAX_TASKS
     CHECK(format(&s) > 0);
     CHECK(strstr(cap.data, "\ndragonbreath_mode{mode=\"off\"} 0\n") != NULL);
     CHECK(strstr(cap.data, "\ndragonbreath_mode{mode=\"auto\"} 0\n") != NULL);
+    CHECK(strstr(cap.data, "\ndragonbreath_action{action=\"holding\"} 0\n") != NULL);
+    CHECK(strstr(cap.data, "\ndragonbreath_heat_reason{reason=\"no_print\"} 1\n") != NULL);
     CHECK(strstr(cap.data, "\ndragonbreath_fault{cause=\"none\"} 0\n") != NULL);
     CHECK(strstr(cap.data, "\ndragonbreath_fault{cause=\"panic_off\"} 1\n") != NULL);
     CHECK(strstr(cap.data, "dragonbreath_reset_reason_info{reason=\"unknown\"} 1\n") != NULL);

@@ -1,7 +1,7 @@
 idf_component_register(
     SRCS "pb_metrics.c" "pb_metrics_fmt.c" "pb_metrics_airflow.c" "pb_panic.c" "pb_panic_record.c"
     INCLUDE_DIRS "include"
-    REQUIRES esp_system nvs_flash
+    REQUIRES esp_system nvs_flash pb_api
     PRIV_REQUIRES esp_event esp_wifi freertos heap riscv
 )
 

@@ -68,7 +68,7 @@ static esp_err_t v3_send(httpd_req_t *req, cJSON *o)
 
 // The printer, from the source of the setup page. A getter that fails gives
 // "offline": the page never shows an old value as current.
-static void collect_printer(pb_v3_printer_t *out, bool klipper_helper_present)
+void pb_api_v3_printer(pb_v3_printer_t *out, bool klipper_helper_present)
 {
     dc_ctl_source_t src = dc_source_get();
     switch (src) {
@@ -119,7 +119,7 @@ esp_err_t pb_v3_get_state(httpd_req_t *req)
         .max_target_c = pb_heater_get_max_target_c(),
     };
     pb_policy_get_snapshot(&in.snap);
-    collect_printer(&in.printer, in.snap.klipper_helper_present);
+    pb_api_v3_printer(&in.printer, in.snap.klipper_helper_present);
     return v3_send(req, pb_v3_state_json(&in));
 }
 

@@ -8,6 +8,7 @@
 // so it is cheap on the ESP32-C3 (no FPU). All of it compiles on the host.
 #pragma once
 
+#include "pb_api_v3_codes.h"   // generated (components/pb_api)
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -65,6 +66,9 @@ typedef struct {
     uint64_t cpu_us;                // sum of their run-time counters (1 us clock)
 } pb_metrics_task_t;
 
+// heat_reason while the heater heats: each sample of dragonbreath_heat_reason is 0.
+#define PB_METRICS_NO_REASON 0xff
+
 typedef struct {
     // Sensors. Temperatures are tenths of a degree C (-52 = -5.2 C).
     int32_t chamber_dc;             // PB_METRICS_TEMP_UNKNOWN: omit the sample
@@ -76,7 +80,9 @@ typedef struct {
     bool heater_demand;
     bool relay_on;
     uint8_t fan_percent;
-    uint8_t mode;                   // pb_mode_t: 0 off, 1 power_on, 2 auto, 3 drying
+    uint8_t mode;                   // pb_v3_mode_t (the labels are the v3 codes)
+    uint8_t action;                 // pb_v3_action_t (pb_policy_status())
+    uint8_t heat_reason;            // pb_v3_heat_reason_t, or PB_METRICS_NO_REASON
     int32_t target_dc;              // effective target, tenths of a degree C
     int32_t zone_target_dc;         // filament-zone target; UNKNOWN when no zone
     bool fault_latched;

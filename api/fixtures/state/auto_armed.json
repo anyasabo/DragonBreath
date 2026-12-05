@@ -5,6 +5,11 @@
 	"firmware":	"v1.2.3",
 	"revision":	7,
 	"mode":	"auto",
+	"status":	{
+		"action":	"waiting",
+		"reason":	"no_print",
+		"follow":	"no_target"
+	},
 	"target":	{
 		"source":	"printer_chamber",
 		"requested_c":	60.0,

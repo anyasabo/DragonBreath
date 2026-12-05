@@ -157,7 +157,13 @@ endforeach()
 set(DB_WERROR_APPLIED 0)
 set(DB_WERROR_APPLIED_DC 0)
 foreach(db_comp ${DB_OWN_COMPONENTS})
+    # A component with no source (pb_api: generated headers only) is an
+    # INTERFACE library. It compiles nothing, so it gets no flags.
+    set(db_type "")
     if(TARGET __idf_${db_comp})
+        get_target_property(db_type __idf_${db_comp} TYPE)
+    endif()
+    if(TARGET __idf_${db_comp} AND NOT db_type STREQUAL "INTERFACE_LIBRARY")
         if(db_comp MATCHES "^dc_")
             math(EXPR DB_WERROR_APPLIED_DC "${DB_WERROR_APPLIED_DC} + 1")
         endif()

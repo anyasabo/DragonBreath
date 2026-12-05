@@ -6,9 +6,10 @@
 # npm ci runs only if web/node_modules is older than web/package-lock.json, so a local run
 # does not install again each time. CI always starts with no node_modules.
 # The Playwright browser: in the devspace, PLAYWRIGHT_BROWSERS_PATH is in $DEVSPACE_DEPS, so a
-# reset keeps it. In CI, the default cache of Playwright. Run with `ulimit -c 0`: a browser crash
-# writes a core file in the devspace.
+# reset keeps it. In CI, the default cache of Playwright.
 set -eu
+# A browser crash writes no core file (in the devspace, the core files fill the disk).
+ulimit -c 0
 
 root="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 cd "$root/web"

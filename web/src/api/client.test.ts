@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { get, newRequestId, send } from './client';
+import { del, get, newRequestId, send } from './client';
 
 function jsonResponse(status: number, body: unknown): Response {
 	return new Response(JSON.stringify(body), {
@@ -47,6 +47,38 @@ describe('client', () => {
 		);
 		const r = await get('/api/v3/state');
 		expect(r).toEqual({ ok: false, status: 403, error: { error: 'auth_failed' } });
+	});
+
+	test('a 200 with no JSON body (a proxy or a captive portal page) is an error', async () => {
+		vi.stubGlobal(
+			'fetch',
+			vi
+				.fn<typeof fetch>()
+				.mockResolvedValue(
+					new Response('<html>sign in</html>', { headers: { 'Content-Type': 'text/html' } })
+				)
+		);
+		expect(await get('/api/v3/state')).toEqual({ ok: false, status: 200, error: null });
+	});
+
+	test('a 200 with a broken JSON body is an error', async () => {
+		vi.stubGlobal(
+			'fetch',
+			vi
+				.fn<typeof fetch>()
+				.mockResolvedValue(
+					new Response('{"mode":', { headers: { 'Content-Type': 'application/json' } })
+				)
+		);
+		expect(await get('/api/v3/state')).toEqual({ ok: false, status: 200, error: null });
+	});
+
+	test('a 204 with no body is a success', async () => {
+		vi.stubGlobal(
+			'fetch',
+			vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 204 }))
+		);
+		expect(await del('/api/v3/session')).toEqual({ ok: true, status: 204, data: null });
 	});
 
 	test('a network failure gives status 0', async () => {

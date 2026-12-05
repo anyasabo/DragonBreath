@@ -18,7 +18,7 @@ mise is the task runner and pins the tools (`mise.toml`, `mise.lock`). CI calls 
 - `mise run check`: the static checks (OpenAPI, API v2 contract, workflows, cppcheck). `check:api-v2` needs `managed_components/` from a firmware build.
 - `mise run test`: the C host tests, the Python tests and the UI tests.
 - `mise run build:ui`: build the UI into `web/dist/` (`index.html`, `index.html.gz`, `headers.json`). The firmware build embeds it at `/next` (`components/db_ui`). If it is missing, the firmware build fails. `mise run build` builds the UI, then the firmware.
-- `mise run test:ui`: `npm ci`, the Playwright browser, then `npm run all` in `web/` (svelte-check, Prettier, ESLint, Vitest, the build, Playwright with axe). Set `ulimit -c 0` first.
+- `mise run test:ui`: `npm ci`, the Playwright browser, then `npm run all` in `web/` (svelte-check, Prettier, ESLint, Vitest, the build, Playwright with axe), then the reproducible build check.
 - `mise run build:firmware [PROFILE ...]`: build firmware profiles (`dev`, `release`, `hil-devboard`, `hil-devboard-uart`, `debug-devboard-native`, `extra-warnings`). The script `tools/build-firmware.sh` lists the build directories.
 - `mise run check:firmware [BUILD_DIR]`: the ELF and stack checks of a release build.
 - `mise run test:fuzz [SECONDS]`, `mise run test:coverage`, `mise run sbom create BUILD_DIR OUT_DIR`.

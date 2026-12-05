@@ -35,8 +35,11 @@ type State = Schemas['State'];
 type CommandRequest = Schemas['CommandRequest'];
 type ErrorCode = Schemas['ErrorCode'];
 
+/** A header of each mock error. e2e/fixtures.spec.ts checks that the built file has no such text. */
+export const MOCK_MARKER = 'X-DragonBreath-Mock';
+
 function error(status: number, code: ErrorCode, extra: Record<string, unknown> = {}): Response {
-	return HttpResponse.json({ error: code, ...extra }, { status });
+	return HttpResponse.json({ error: code, ...extra }, { status, headers: { [MOCK_MARKER]: '1' } });
 }
 
 /** One event of the event stream (Server-Sent Events). */
@@ -101,7 +104,12 @@ export function createHandlers(fixture: FixtureName, stream: StreamMode, origin 
 		http.get(`${origin}/api/v3/logs`, () => HttpResponse.json(LOGS)),
 
 		http.post(`${origin}/api/v3/command`, async ({ request }) => {
-			const body = (await request.json()) as CommandRequest;
+			let body: CommandRequest;
+			try {
+				body = (await request.json()) as CommandRequest;
+			} catch {
+				return error(400, 'invalid_command');
+			}
 			const { name } = body.command;
 			const needsRevision = name !== 'off' && name !== 'filter';
 			if (needsRevision && body.expected_revision !== state.revision) {

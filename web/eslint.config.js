@@ -5,6 +5,13 @@ import globals from 'globals';
 import ts from 'typescript-eslint';
 import svelteConfig from './svelte.config.js';
 
+// A dialog of the browser is not accessible and blocks the page (CLAUDE.md).
+const DIALOGS = [
+	{ name: 'prompt', message: 'Use a <dialog> with a labelled field.' },
+	{ name: 'confirm', message: 'Use a <dialog>.' },
+	{ name: 'alert', message: 'Show the text next to its control.' }
+];
+
 export default defineConfig(
 	{ ignores: ['dist/', 'playwright-report/', 'test-results/', 'src/api/schema.d.ts'] },
 	js.configs.recommended,
@@ -31,13 +38,7 @@ export default defineConfig(
 			'@typescript-eslint/no-explicit-any': 'error',
 			'@typescript-eslint/no-floating-promises': 'error',
 			'@typescript-eslint/no-empty-function': 'error',
-			// A dialog of the browser is not accessible and blocks the page (CLAUDE.md).
-			'no-restricted-globals': [
-				'error',
-				{ name: 'prompt', message: 'Use a <dialog> with a labelled field.' },
-				{ name: 'confirm', message: 'Use a <dialog>.' },
-				{ name: 'alert', message: 'Show the text next to its control.' }
-			],
+			'no-restricted-globals': ['error', ...DIALOGS],
 			'no-restricted-properties': [
 				'error',
 				{ object: 'window', property: 'prompt', message: 'Use a <dialog> with a labelled field.' },
@@ -45,6 +46,26 @@ export default defineConfig(
 				{ object: 'window', property: 'alert', message: 'Show the text next to its control.' }
 			],
 			'svelte/no-at-html-tags': 'error'
+		}
+	},
+	{
+		// The browser code: tsconfig.json has the Node types for the tests and the tools, so
+		// TypeScript does not find a Node API in src/. This rule finds it.
+		files: ['src/**/*.ts', 'src/**/*.svelte'],
+		ignores: ['src/**/*.test.ts'],
+		rules: {
+			'no-restricted-imports': [
+				'error',
+				{ patterns: [{ group: ['node:*'], message: 'The page runs in a browser.' }] }
+			],
+			'no-restricted-globals': [
+				'error',
+				...DIALOGS,
+				...['process', 'Buffer', 'global', 'require', '__dirname', '__filename'].map((name) => ({
+					name,
+					message: 'The page runs in a browser.'
+				}))
+			]
 		}
 	}
 );

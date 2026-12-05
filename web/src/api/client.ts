@@ -38,7 +38,8 @@ type RequestBody<P extends keyof paths, M extends Method> =
 
 /**
  * The result of a request. `error` is the error document of the device, or null if the
- * response has no JSON body (a proxy error, for example). A network failure gives status 0.
+ * response has no JSON body (a proxy error, for example). A 2xx with no JSON body, except
+ * a 204, is not ok. A network failure gives status 0.
  */
 export type ApiResult<P extends keyof paths, M extends Method> =
 	| { ok: true; status: number; data: SuccessBody<P, M> }
@@ -75,6 +76,11 @@ async function request<P extends keyof paths, M extends Method>(
 		} catch {
 			json = null;
 		}
+	}
+	// A 2xx with no JSON document is not the device: a TLS proxy or a captive portal can
+	// answer 200 with a page. Only a 204 has no body. The page never guesses a state.
+	if (response.ok && json === null && response.status !== 204) {
+		return { ok: false, status: response.status, error: null };
 	}
 	if (response.ok) {
 		// The device answers with the document of the schema. The host tests check it (C2).

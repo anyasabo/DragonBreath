@@ -1,5 +1,5 @@
 // The documents of api/fixtures/ (C2 host program, D17): one copy, in the repo root. The list
-// of names is here, and src/mocks/fixtures.test.ts checks it against the directory.
+// of names is here, and src/mocks/handlers.test.ts checks it against the directory.
 // The fixture test of B2 checks each document against its schema, so the casts are safe.
 import type { Schemas } from '../api/client';
 import autoArmed from '../../../api/fixtures/state/auto_armed.json' with { type: 'json' };

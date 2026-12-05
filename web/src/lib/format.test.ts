@@ -23,9 +23,24 @@ describe('format', () => {
 		});
 
 		test('durations use hours and minutes', () => {
-			vi.stubGlobal('Intl', Object.create(Intl, { DurationFormat: { value: undefined } }));
+			// Only the fallback uses ListFormat: the spy proves that the fallback ran.
+			const RealListFormat = Intl.ListFormat;
+			const listFormat = vi.fn(function (
+				this: unknown,
+				...args: ConstructorParameters<typeof Intl.ListFormat>
+			) {
+				return new RealListFormat(...args);
+			});
+			vi.stubGlobal(
+				'Intl',
+				Object.create(Intl, {
+					DurationFormat: { value: undefined },
+					ListFormat: { value: listFormat }
+				})
+			);
 			expect(formatDuration(125 * 60)).toBe('2 hr, 5 min');
 			expect(formatDuration(59)).toBe('0 min');
+			expect(listFormat).toHaveBeenCalledTimes(2);
 		});
 	});
 });

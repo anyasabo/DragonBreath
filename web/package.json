@@ -13,8 +13,8 @@
 		"lint": "npm run gen && prettier --check . && eslint --max-warnings 0 .",
 		"format": "prettier --write .",
 		"test:unit": "npm run gen && vitest run",
-		"test:e2e": "playwright test",
-		"all": "npm run check && npm run lint && npm run test:unit && npm run build && npm run test:e2e"
+		"test:e2e": "npm run build && playwright test",
+		"all": "npm run check && npm run lint && npm run test:unit && npm run test:e2e"
 	},
 	"devDependencies": {
 		"@axe-core/playwright": "4.14.1",

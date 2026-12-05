@@ -37,9 +37,9 @@ export function rawTexts(source: string): string[] {
 	const found: string[] = [];
 	const lineOf = (pos: unknown): number =>
 		typeof pos === 'number' ? source.slice(0, pos).split('\n').length : 0;
-	const walk = (node: unknown, inStyleOrScript: boolean): void => {
+	const walk = (node: unknown): void => {
 		if (Array.isArray(node)) {
-			for (const n of node) walk(n, inStyleOrScript);
+			for (const n of node) walk(n);
 			return;
 		}
 		if (!isNode(node)) return;
@@ -63,10 +63,10 @@ export function rawTexts(source: string): string[] {
 		}
 		for (const [key, child] of Object.entries(node)) {
 			if (key === 'parent') continue;
-			walk(child, inStyleOrScript);
+			walk(child);
 		}
 	};
-	walk(ast.fragment, false);
+	walk(ast.fragment);
 	return found;
 }
 

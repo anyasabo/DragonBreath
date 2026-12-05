@@ -1,7 +1,7 @@
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { getResponse } from 'msw';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import type { Schemas } from '../api/client';
 import { STATES } from './fixtures';
 import { createHandlers, FIXTURE_NAMES } from './handlers';
@@ -73,6 +73,35 @@ describe('the mock handlers', () => {
 		const text = await r.text();
 		expect(text).toMatch(/^event: state\nid: \d+\ndata: \{.*\}\n\nevent: telemetry\ndata: /);
 		expect(text.endsWith('retry: 2000\n\n')).toBe(true);
+	});
+
+	test('a body that is not JSON gives 400 invalid_command, as the device does', async () => {
+		const r = await getResponse(
+			createHandlers('off', 'batch'),
+			new Request(`${BASE}/api/v3/command`, { method: 'POST', body: '{"command":' }),
+			{ baseUrl: BASE }
+		);
+		expect(r?.status).toBe(400);
+		expect(await r?.json()).toEqual({ error: 'invalid_command' });
+	});
+
+	test('the live stream sends state, then telemetry each 2 s', async () => {
+		vi.useFakeTimers();
+		try {
+			const r = await call(createHandlers('manual', 'live'), 'GET', '/api/v3/events');
+			const reader = r.body?.getReader();
+			if (reader === undefined) throw new Error('no body');
+			const text = async (): Promise<string> =>
+				new TextDecoder().decode((await reader.read()).value);
+			expect(await text()).toMatch(/^event: state\nid: \d+\ndata: /);
+			await vi.advanceTimersByTimeAsync(2000);
+			expect(await text()).toMatch(/^event: telemetry\ndata: /);
+			await vi.advanceTimersByTimeAsync(2000);
+			expect(await text()).toMatch(/^event: telemetry\n/);
+			await reader.cancel();
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	test('offline fails each request', async () => {

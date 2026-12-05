@@ -103,6 +103,18 @@ static void make_states(state_case_t *c, size_t *n)
     c[i].in.printer.klipper_helper_present = true;
     i++;
 
+    // A restart 10 min ago after a brownout: AUTO did not arm (S10 restart banner).
+    c[i] = (state_case_t){ "restarted", base_state() };
+    c[i].in.reset_reason = PB_V3_RESET_REASON_BROWNOUT;
+    c[i].in.uptime_s = 600;
+    c[i].in.snap.boot_mode_result = PB_V3_BOOT_MODE_RESULT_AUTO_SKIPPED_UNCLEAN_RESET;
+    i++;
+
+    // The stored first-heat result needs action (S10 first-heat banner).
+    c[i] = (state_case_t){ "first_heat_wrong_roles", base_state() };
+    c[i].in.heater.fh_stored = PB_V3_FIRST_HEAT_STORED_WRONG_ROLES;
+    i++;
+
     c[i] = (state_case_t){ "auto_armed", base_state() };
     c[i].in.snap.mode = PB_MODE_AUTO;
     c[i].in.snap.requested_target_c = 60.0f;

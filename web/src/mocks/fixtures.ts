@@ -12,6 +12,8 @@ import manualOverAuto from '../../../api/fixtures/state/manual_over_auto.json' w
 import off from '../../../api/fixtures/state/off.json' with { type: 'json' };
 import offKlipper from '../../../api/fixtures/state/off_klipper.json' with { type: 'json' };
 import offKlipperHelper from '../../../api/fixtures/state/off_klipper_helper.json' with { type: 'json' };
+import restarted from '../../../api/fixtures/state/restarted.json' with { type: 'json' };
+import firstHeatWrongRoles from '../../../api/fixtures/state/first_heat_wrong_roles.json' with { type: 'json' };
 import offPrinting from '../../../api/fixtures/state/off_printing.json' with { type: 'json' };
 import setupAp from '../../../api/fixtures/state/setup_ap.json' with { type: 'json' };
 import infoSetupAp from '../../../api/fixtures/info/setup_ap.json' with { type: 'json' };
@@ -32,6 +34,8 @@ const states = {
 	off_klipper: offKlipper,
 	off_klipper_helper: offKlipperHelper,
 	off_printing: offPrinting,
+	restarted: restarted,
+	first_heat_wrong_roles: firstHeatWrongRoles,
 	setup_ap: setupAp
 };
 

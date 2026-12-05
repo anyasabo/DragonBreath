@@ -1,50 +1,149 @@
 <script lang="ts">
+	import { tick } from 'svelte';
 	import type { Schemas } from '../api/client';
+	import { banners, firstHeatAction } from '../lib/attention';
 	import { CommandRunner } from '../lib/command.svelte';
+	import type { Connection } from '../lib/connection';
 	import { getLive } from '../lib/context';
 	import { faultCause } from '../lib/fault';
+	import { formatClock } from '../lib/format';
 	import { t } from '../lib/i18n';
+	import { BOOT_RESULT_KEYS, MODE_KEYS, RESET_REASON_KEYS } from '../lib/labels';
+	import { modeView, ui } from '../lib/ui.svelte';
 	import CommandStatus from './CommandStatus.svelte';
 
-	// The banners of things that need attention (S10), at the top of the dashboard. A banner
-	// never sends a heat command.
-	let { doc, stale }: { doc: Schemas['State']; stale: boolean } = $props();
+	// The banners of things that need attention (S10), at the top of the dashboard. Each has a
+	// text and one control. A banner never sends a heat command: "Set up AUTO" only opens the
+	// AUTO panel. `role="alert"` for a fault, `role="status"` for the others.
+	let {
+		doc,
+		stale,
+		connection,
+		receivedAt
+	}: { doc: Schemas['State']; stale: boolean; connection: Connection; receivedAt: number } =
+		$props();
 
-	const clearFault = new CommandRunner(getLive(), () => 'result.clear_fault');
+	const live = getLive();
+	const clearFault = new CommandRunner(live, () => 'result.clear_fault');
 	let outcome: HTMLElement | undefined = $state();
 
-	// A cleared fault removes the banner and its button. The outcome stays after the banner,
+	const list = $derived(
+		banners(doc).filter((b) => b !== 'restart' || ui.hiddenRestart !== doc.boot_id)
+	);
+	// The sign-in form tells its own state: no stale banner with it.
+	const showStale = $derived(stale && connection.kind !== 'sign_in');
+	const restartAt = $derived(formatClock(new Date(receivedAt - doc.boot.uptime_s * 1000)));
+	const firstHeat = $derived(firstHeatAction(doc.first_heat));
+
+	// A cleared fault removes the banner and its button. The outcome stays after the banners,
 	// and the focus goes to it.
 	async function onClearFault(): Promise<void> {
 		await clearFault.run({ name: 'clear_fault' });
 		if (!doc.safety.fault_latched) outcome?.focus();
 	}
+
+	// Show the AUTO panel and put the focus on its radio. Nothing is sent (D13).
+	async function setUpAuto(): Promise<void> {
+		modeView.selected = 'auto';
+		await tick();
+		document.querySelector<HTMLInputElement>('#mode-card input[value="auto"]')?.focus();
+	}
 </script>
 
-<div class="banners">
-	{#if doc.safety.inhibited}
-		<section class="banner danger" aria-labelledby="banner-inhibited">
-			<h2 id="banner-inhibited">{t('inhibited.title')}</h2>
-			<p role="alert">{t('inhibited.text')}</p>
-		</section>
-	{:else if doc.safety.fault_latched}
-		<section class="banner danger" aria-labelledby="banner-fault">
-			<h2 id="banner-fault">{t('fault.title')}</h2>
-			<p role="alert">{t('fault.stopped', { cause: faultCause(doc.safety) })}</p>
-			<div>
-				<button
-					type="button"
-					disabled={stale || clearFault.busy}
-					onclick={() => void onClearFault()}
-				>
-					{t('fault.clear')}
-				</button>
-			</div>
-		</section>
-	{/if}
-	<div class="outcome" tabindex="-1" bind:this={outcome}>
-		<CommandStatus runner={clearFault} {doc} />
-	</div>
+{#if list.length > 0 || showStale}
+	<section class="banners" aria-label={t('banner.area')}>
+		{#if showStale}
+			<section class="banner notice" aria-labelledby="banner-stale">
+				<h2 id="banner-stale">{t('banner.stale_title')}</h2>
+				<p role="status">
+					{connection.kind === 'offline'
+						? t('banner.offline', { time: formatClock(new Date(receivedAt)) })
+						: t('banner.stale', { time: formatClock(new Date(receivedAt)) })}
+				</p>
+				<div>
+					<button
+						type="button"
+						onclick={() => {
+							live.retryNow();
+						}}
+					>
+						{t('banner.retry')}
+					</button>
+				</div>
+			</section>
+		{/if}
+		{#each list as b (b)}
+			{#if b === 'inhibited'}
+				<section class="banner danger" aria-labelledby="banner-inhibited">
+					<h2 id="banner-inhibited">{t('inhibited.title')}</h2>
+					<p role="alert">{t('inhibited.text')}</p>
+				</section>
+			{:else if b === 'fault'}
+				<section class="banner danger" aria-labelledby="banner-fault">
+					<h2 id="banner-fault">{t('fault.title')}</h2>
+					<p role="alert">{t('fault.stopped', { cause: faultCause(doc.safety) })}</p>
+					<div>
+						<button
+							type="button"
+							disabled={stale || clearFault.busy}
+							onclick={() => void onClearFault()}
+						>
+							{t('fault.clear')}
+						</button>
+					</div>
+				</section>
+			{:else if b === 'print'}
+				<section class="banner notice" aria-labelledby="banner-print">
+					<h2 id="banner-print">{t('banner.print_title')}</h2>
+					<p role="status">
+						{doc.printer.material === null
+							? t('banner.print', { mode: t(MODE_KEYS[doc.mode]) })
+							: t('banner.print_material', {
+									material: doc.printer.material,
+									mode: t(MODE_KEYS[doc.mode])
+								})}
+					</p>
+					<div>
+						<button type="button" onclick={() => void setUpAuto()}>
+							{t('banner.set_up_auto')}
+						</button>
+					</div>
+				</section>
+			{:else if b === 'restart'}
+				<section class="banner" aria-labelledby="banner-restart">
+					<h2 id="banner-restart">{t('banner.restart_title')}</h2>
+					<p role="status">
+						{t('banner.restart', {
+							time: restartAt,
+							cause: t(RESET_REASON_KEYS[doc.boot.reset_reason])
+						})}
+						{t(BOOT_RESULT_KEYS[doc.boot.boot_mode_result])}
+					</p>
+					<div>
+						<button
+							type="button"
+							onclick={() => {
+								ui.hiddenRestart = doc.boot_id;
+							}}
+						>
+							{t('banner.hide')}
+						</button>
+					</div>
+				</section>
+			{:else}
+				<section class="banner notice" aria-labelledby="banner-first-heat">
+					<h2 id="banner-first-heat">{t('banner.first_heat_title')}</h2>
+					<p role="status">
+						{firstHeat === 'no_rise' ? t('banner.no_rise') : t('banner.wrong_roles')}
+					</p>
+					<p><a href="/">{t('settings.classic_link')}</a></p>
+				</section>
+			{/if}
+		{/each}
+	</section>
+{/if}
+<div class="outcome" tabindex="-1" bind:this={outcome}>
+	<CommandStatus runner={clearFault} {doc} />
 </div>
 
 <style>
@@ -53,9 +152,14 @@
 		gap: 0.5rem;
 	}
 
-	/* No banner and no outcome: the live region stays in the page, with no gap of the grid. */
-	.banners:not(:has(section, form, p:not(:empty))) {
-		margin-bottom: -1rem;
+	/* No outcome: the live region stays in the page (not display: none, so that a later result
+	   is announced), out of the grid of main, so that it adds no gap. */
+	.outcome:not(:has(form, p:not(:empty))) {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip-path: inset(50%);
 	}
 
 	.outcome:focus {
@@ -66,12 +170,18 @@
 		display: grid;
 		gap: 0.5rem;
 		padding: 1rem;
+		background: var(--surface);
 		border: 1px solid var(--border);
+		border-left: 0.5rem solid var(--border);
 		border-radius: 0.5rem;
+	}
+
+	.notice {
+		background: var(--notice-bg);
 	}
 
 	.danger {
 		background: var(--danger-bg);
-		border-left: 0.5rem solid var(--danger);
+		border-left-color: var(--danger);
 	}
 </style>

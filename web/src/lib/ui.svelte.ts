@@ -6,3 +6,6 @@ import type { Schemas } from '../api/client';
  * null: the radio of the device mode. The print banner (S10) selects AUTO.
  */
 export const modeView: { selected: Schemas['Mode'] | null } = $state({ selected: null });
+
+/** The page state of the banners. `hiddenRestart`: the boot_id of a restart banner that "Hide" hid. */
+export const ui: { hiddenRestart: string | null } = $state({ hiddenRestart: null });

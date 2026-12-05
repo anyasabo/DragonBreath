@@ -59,7 +59,7 @@
 	</section>
 {/if}
 {#if snap.doc !== null && snap.receivedAt !== null}
-	<Banners doc={snap.doc} {stale} />
+	<Banners doc={snap.doc} {stale} connection={snap.connection} receivedAt={snap.receivedAt} />
 	<div class="columns">
 		<StatusCard doc={snap.doc} receivedAt={snap.receivedAt} {stale} />
 		<ModeCard doc={snap.doc} {stale} />

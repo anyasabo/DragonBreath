@@ -608,6 +608,10 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
   - A restart in the last 30 min (C6): "The heater restarted at 21:30 after a power loss. It started in Off."
   - Stale or offline data (S2).
   - A first-heat result that needs action (C5): a link to the sensors group.
+  - Done: the restart banner has the button "Hide" for this boot. After 30 min of uptime, it goes away.
+  - Done: the first-heat banner links to the classic page. The settings place of the new page has no sensors group yet (phase F).
+  - Done: the stale banner has "Try again", and it polls at once. With the sign-in form, it is not shown.
+  - Done: `lib/attention.ts` gives the banners of a state. A unit test checks each fixture. The C2 host program writes the fixtures `restarted` and `first_heat_wrong_roles`.
 - **Acceptance:** A state with no attention shows no banner.
 - **Test first:** The fixture "Off while the printer prints" expects the print banner.
 - **Depends on:** S3, S4, C6. **Size:** M.

@@ -61,3 +61,32 @@ export const FOLLOW_KEYS = {
 	above_max_clamped: 'follow.above_max_clamped',
 	above_max_ignored: 'follow.above_max_ignored'
 } as const satisfies Record<Exclude<Schemas['FollowStatus'], 'none'>, MessageKey>;
+
+/** The cause of the last restart (C6), after "The heater restarted at TIME after …". */
+export const RESET_REASON_KEYS = {
+	unknown: 'reset.unknown',
+	poweron: 'reset.poweron',
+	ext: 'reset.ext',
+	sw: 'reset.sw',
+	panic: 'reset.panic',
+	int_wdt: 'reset.wdt',
+	task_wdt: 'reset.wdt',
+	wdt: 'reset.wdt',
+	deepsleep: 'reset.deepsleep',
+	brownout: 'reset.brownout',
+	sdio: 'reset.ext',
+	usb: 'reset.ext',
+	jtag: 'reset.ext',
+	efuse: 'reset.efuse',
+	pwr_glitch: 'reset.pwr_glitch',
+	cpu_lockup: 'reset.panic'
+} as const satisfies Record<Schemas['ResetReason'], MessageKey>;
+
+/** What the boot mode did at this boot (C6). */
+export const BOOT_RESULT_KEYS = {
+	off: 'boot.off',
+	auto_armed: 'boot.auto_armed',
+	auto_blocked_fault: 'boot.auto_blocked_fault',
+	auto_blocked_inhibited: 'boot.auto_blocked_inhibited',
+	auto_skipped_unclean_reset: 'boot.auto_skipped_unclean_reset'
+} as const satisfies Record<Schemas['BootModeResult'], MessageKey>;

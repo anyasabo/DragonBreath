@@ -64,6 +64,28 @@ describe('bundlePackages', () => {
 		expect(list.map((p) => p.name)).not.toContain('acorn');
 	});
 
+	test('a repository shorthand of package.json gives the URL of its host', () => {
+		// The forms of https://docs.npmjs.com/cli/v11/configuring-npm/package-json#repository.
+		// clsx 2.1.1 has "lukeed/clsx", and esp-idf-sbom refuses a url that is not a URL.
+		const forms: Record<string, string> = {
+			'lukeed/clsx': 'https://github.com/lukeed/clsx',
+			'github:lukeed/clsx': 'https://github.com/lukeed/clsx',
+			'gitlab:a/b': 'https://gitlab.com/a/b',
+			'bitbucket:a/b': 'https://bitbucket.org/a/b'
+		};
+		for (const [repository, url] of Object.entries(forms)) {
+			const ids = [`${ROOT}/node_modules/svelte/src/index.js`];
+			const one: PackageReader = { ...read, manifest: () => ({ repository }) };
+			expect(bundlePackages(ids, ROOT, lock, one)[0]?.url).toBe(url);
+		}
+	});
+
+	test('a package URL that is not https fails', () => {
+		const ids = [`${ROOT}/node_modules/svelte/src/index.js`];
+		const one: PackageReader = { ...read, manifest: () => ({ repository: 'gist:11081aaa' }) };
+		expect(() => bundlePackages(ids, ROOT, lock, one)).toThrow(/svelte.*https/);
+	});
+
 	test('a package with no license in the lock fails', () => {
 		const ids = [`${ROOT}/node_modules/@scope/lib/node_modules/inner/x.js`];
 		const bad: PackageLock = {

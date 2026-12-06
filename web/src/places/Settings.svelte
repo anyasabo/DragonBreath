@@ -155,7 +155,7 @@
 </script>
 
 {#snippet menu(side: boolean)}
-	<nav aria-label={t('settings.sections')} class={side ? 'side' : 'list'}>
+	<nav aria-label={t('settings.sections')} class:side class:list={!side}>
 		<ul>
 			{#each order as s (s)}
 				<li>

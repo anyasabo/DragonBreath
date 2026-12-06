@@ -77,6 +77,12 @@ function repositoryUrl(m: Manifest): string | null {
 			? m.repository
 			: (m.repository as { url?: unknown } | undefined)?.url;
 	if (typeof repo !== 'string') return null;
+	// The shorthands of npm: "user/repo" and "github:user/repo" are on GitHub.
+	const short = /^(?:(github|gitlab|bitbucket):)?([\w.-]+\/[\w.-]+)$/.exec(repo);
+	if (short?.[2] !== undefined) {
+		const host = { github: 'github.com', gitlab: 'gitlab.com', bitbucket: 'bitbucket.org' };
+		return `https://${host[(short[1] ?? 'github') as keyof typeof host]}/${short[2]}`;
+	}
 	return repo
 		.replace(/^git\+/, '')
 		.replace(/^git:\/\//, 'https://')
@@ -85,8 +91,15 @@ function repositoryUrl(m: Manifest): string | null {
 
 /** The URL of the project: the homepage, else the repository, else the npm page. */
 function projectUrl(m: Manifest, name: string): string {
-	if (typeof m.homepage === 'string') return m.homepage;
-	return repositoryUrl(m) ?? `https://www.npmjs.com/package/${name}`;
+	const url =
+		typeof m.homepage === 'string'
+			? m.homepage
+			: (repositoryUrl(m) ?? `https://www.npmjs.com/package/${name}`);
+	// esp-idf-sbom refuses a url that is not a URL (B9): fail here, before the firmware build.
+	if (!/^https:\/\/[^\s/]+/.test(url)) {
+		throw new Error(`${name}: the project URL "${url}" does not start with https://`);
+	}
+	return url;
 }
 
 /** The author as a person, else the owner of the GitHub repository, else the npm package. */

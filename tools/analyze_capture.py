@@ -409,6 +409,18 @@ def section_cold(cap, ambient_c=None):
     return out
 
 
+def fb_cut_c(settings):
+    """The foldback cut of the header settings, 0 for the automatic value.
+
+    API v3 (since R2): foldback_cut_c.value, null for the automatic value. A capture
+    before R2 has the v2 /settings document with fb_cut, 0 for the automatic value."""
+    if not isinstance(settings, dict):
+        return 0.0
+    v3 = settings.get("foldback_cut_c")
+    v = v3.get("value") if isinstance(v3, dict) else settings.get("fb_cut")
+    return float(v or 0)
+
+
 def _heating_hours(rows):
     h = 0.0
     for a, b in zip(rows, rows[1:]):
@@ -438,7 +450,7 @@ def section_airflow(cap):
     ratios = [s["ratio"] for s in starts if s["ratio"] is not None]
     hours = _heating_hours(rows)
     rref = cap.rref_kohm or 82
-    fbc = float((cap.header.get("settings") or {}).get("fb_cut") or 0)
+    fbc = fb_cut_c(cap.header.get("settings"))
     cut, _ = hm.foldback_thresholds(rref, fbc)
     if cap.has("constraint"):
         fb_count = sum(1 for a, b in zip(rows, rows[1:]) if b.get("constraint") == "element_foldback"
@@ -686,7 +698,7 @@ def numbers_table(res):
             o = c["suggest_offsets"]
             T.append(("calibration offsets (new values)", f"chamber {o['chamber_offset_c']:+.1f} C, "
                       f"PTC {o['ptc_offset_c']:+.1f} C",
-                      "runtime: POST /api/v2/calibration replaces the stored offsets "
+                      "runtime: PATCH /api/v3/settings (chamber_offset_c, ptc_offset_c) replaces the stored offsets "
                       f"(basis: {o['basis']}, max +-5 C). Not a constant"))
     a = res["airflow"]
     if a["ratio_median"] is not None:

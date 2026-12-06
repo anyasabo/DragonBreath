@@ -4,7 +4,7 @@
 A capture is one directory:
 
     header.json        firmware, board Rref, settings, host time, scenario, notes
-    state.csv          one row for each GET /api/v2/state (columns: STATE_COLUMNS)
+    state.csv          one row for each GET /api/v3/state (columns: STATE_COLUMNS)
     state.jsonl.gz     the raw JSON of each state (gzip members, append-only)
     metrics/index.csv  t_s,file of each GET /metrics snapshot
     metrics/*.prom     the raw Prometheus text
@@ -33,7 +33,8 @@ FLOAT_COLS = {"t_s", "unix_s", "chamber_c", "ptc_c", "duty", "target_c", "fan_pc
               "printer_chamber_c", "fh_ptc_rise_c", "fh_ch_rise_c"}
 BOOL_COLS = {"relay", "demand", "fault", "inhibited"}
 INT_COLS = {"revision"}
-HEAT_MODES = ("power_on", "auto", "drying")
+# The modes that can heat. A capture before R2 (API v2) has the names power_on and drying.
+HEAT_MODES = ("heat", "auto", "dry", "power_on", "drying")
 
 
 def _get(d, *path):
@@ -52,9 +53,12 @@ def _num(v):
     return "" if v is None or isinstance(v, bool) else v
 
 
-def flatten_state(st, t_s, unix_s):
-    """One state.csv row from a GET /api/v2/state answer. Missing fields stay empty."""
-    fh = _get(st, "first_heat") or {}
+def flatten_state(st, t_s, unix_s, method=None):
+    """One state.csv row from a GET /api/v3/state answer. Missing fields stay empty.
+
+    The state has no heater method: method comes from the settings of the capture header.
+    Since R2, "source" is target.source and "reason" is safety.code (API v2: the control
+    source and the English fault reason)."""
     row = {
         "t_s": f"{t_s:.2f}", "unix_s": f"{unix_s:.3f}",
         "chamber_c": _num(_get(st, "sensors", "chamber", "temperature_c")),
@@ -63,23 +67,23 @@ def flatten_state(st, t_s, unix_s):
         "ptc_status": _get(st, "sensors", "ptc", "status") or "",
         "relay": _bool01(_get(st, "heater", "output")),
         "demand": _bool01(_get(st, "heater", "demand")),
-        "duty": _num(_get(st, "heater", "commanded_duty")),
+        "duty": _num(_get(st, "heater", "duty")),
         "constraint": _get(st, "heater", "constraint") or "",
-        "method": _get(st, "heater", "method") or "",
+        "method": method or "",
         "mode": _get(st, "mode") or "",
-        "source": _get(st, "source") or "",
+        "source": _get(st, "target", "source") or "",
         "target_c": _num(_get(st, "target", "effective_c")),
-        "fan_pct": _num(_get(st, "fan", "effective_percent")),
+        "fan_pct": _num(_get(st, "fan", "percent")),
         "fan_reason": _get(st, "fan", "reason") or "",
         "fault": _bool01(_get(st, "safety", "fault_latched")),
         "inhibited": _bool01(_get(st, "safety", "inhibited")),
-        "reason": _get(st, "safety", "reason") or "",
-        "revision": _num(_get(st, "state_revision")),
+        "reason": _get(st, "safety", "code") or "",
+        "revision": _num(_get(st, "revision")),
         "boot_id": _get(st, "boot_id") or "",
-        "printer_chamber_c": _num(_get(st, "environment", "printer_chamber_temperature_c")),
-        "fh_state": fh.get("state") or "" if isinstance(fh, dict) else "",
-        "fh_ptc_rise_c": _num(fh.get("ptc_rise_c")) if isinstance(fh, dict) else "",
-        "fh_ch_rise_c": _num(fh.get("ch_rise_c")) if isinstance(fh, dict) else "",
+        "printer_chamber_c": _num(_get(st, "printer", "chamber_c")),
+        "fh_state": _get(st, "first_heat", "state") or "",
+        "fh_ptc_rise_c": _num(_get(st, "first_heat", "ptc_rise_c")),
+        "fh_ch_rise_c": _num(_get(st, "first_heat", "chamber_rise_c")),
     }
     return row
 

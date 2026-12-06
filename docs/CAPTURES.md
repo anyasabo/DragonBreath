@@ -15,37 +15,29 @@ library. They run on any computer on the heater LAN.
 | `tools/ntc_model.py` | Python port of the `pb_ntc` conversion. |
 | `tools/heater_model.py` | Python model of the bang-bang tick and the first-heat rule. It is not the firmware. |
 
-`tools/diag.py` stays the simple logger for issue reports. `analyze_capture.py`
-also reads its CSV.
+`tools/diag.py` stays the simple logger for issue reports. `analyze_capture.py` also reads its CSV.
+
+The tools use API v3 (`api/openapi.yaml`) since roadmap item R2. `analyze_capture.py` also reads a capture that an older version recorded with API v2.
 
 ## Safety
 
 - A capture is read-only unless you give `--allow-control --token-file FILE`
   (or `--token TOKEN`). Without them, the tool tells you what to press and waits
   for it. Prefer the file: other users can see a command line.
-- With control, the tool sends only `POST /api/v2/command` (`power_on` at the
-  scenario target, `off`) and `POST /api/v2/heartbeat` for its own lease. It never
-  changes a setting, a calibration offset or a limit. It never clears a fault.
-- An accepted `power_on` also stores its target as `params.manual_target_c` on
-  the device (`docs/api-v2.md`). The front-panel On button then uses that target.
-- The tool sends OFF only to its own heat. If another heat is on (a print in
-  AUTO, Klipper, a button), the tool asks you to stop it.
-- The heartbeat runs in its own thread, so a slow GET cannot let the lease
-  expire. If the main loop stops, the heartbeat stops too, and the firmware
-  comms watchdog stops the heat.
-- The target is 30–60 °C and not above the device `max`.
+- With control, the tool sends only `POST /api/v3/command`: `heat` at the scenario target, and `off`. It never changes a setting, a calibration offset or a limit. It never clears a fault.
+- An accepted `heat` also stores its target as `params.heat.target_c` on the device. The front-panel On button then uses that target.
+- The tool sends OFF only to its own heat. If another heat is on (a print in AUTO, Klipper, a button), the tool asks you to stop it.
+- API v3 has no lease and no heartbeat (`docs/ui-roadmap.md`, D21). The `heat` command has a device deadline: the maximum duration of the scenario, rounded up to whole hours (1 to 24 h). Example: `step` has a maximum of 2.5 h, so the deadline is 3 h. If the tool stops without its OFF (a crash, a lost network), the heat continues until this deadline. The firmware limits stay active. Before R2, the v2 lease stopped the heat after the comms timeout. Stay at the heater during a capture with control.
+- The target is 30–60 °C and not above the `max_target_c` setting of the device.
 - Before heat, the tool compares `--mains-v` with `--rated-v`. If they differ by
   more than 15 %, it refuses heat. `--allow-mains-mismatch` overrides this.
 - The tool does not start heat in these conditions: a fault is latched, the mode
   is not `off`, a sensor is not `ok`, or the chamber is above target − 2 °C.
-- The tool asks before `power_on`. `--yes` removes the question.
-- While its `power_on` can be active, each exit path (end, error, Ctrl-C,
-  SIGTERM, SIGHUP) sends OFF and checks that the relay is off within 3 s. The
-  tool ignores these signals while the OFF runs. If the relay does not go off,
-  it prints "Switch the heater off at the mains NOW".
+- The tool asks before `heat`. `--yes` removes the question.
+- While its heat run can be active, each exit path sends OFF and checks that the relay is off within 3 s. The exit paths are the end, an error, Ctrl-C, SIGTERM and SIGHUP. The tool ignores these signals while the OFF runs. If the relay does not go off, it prints "Switch the heater off at the mains NOW".
 - The exit code is 0 only for a capture that reached its stop condition. An
   interrupt, an abort or a failed OFF gives 1.
-- If another controller takes the heater, the tool does not send OFF over it.
+- If another controller takes the heater, the tool does not send OFF over it. v3 does not tell who started a run. Thus the tool counts only a `heat` run at its own target as its own run.
 - The tool also stops its own heat in these conditions: a fault latches, the
   mode changes, the chamber is 10 °C above the target, or the PTC is at 104 °C
   for 20 s. The firmware limits stay the real protection (see `SAFETY.md`).
@@ -78,12 +70,8 @@ step gives an uncertain time constant and gain.
 
 One directory `captures/YYYYmmddTHHMMSSZ-SCENARIO/`:
 
-- `header.json`: `/api/v2/info` (firmware, `rref_kohm`), `/settings`,
-  `/api/v2/calibration`, `/api/v2/heater_method`, `/api/v2/health`, host time,
-  scenario, notes, `ambient_c`, mains voltage, the stop reason.
-- `state.csv`: one row for each `/api/v2/state`. The columns are in
-  `tools/dbcapture_common.py` (`STATE_COLUMNS`). A field that the firmware does
-  not send stays empty, for example `first_heat` before `feat/first-heat-check`.
+- `header.json`: `/api/v3/info` (firmware, `rref_kohm`), `/api/v3/settings`, host time, scenario, notes, `ambient_c`, mains voltage, the stop reason. `calibration` and `heater_method` are copies of the values of the settings. `tool_version` is 2 since R2 (API v3).
+- `state.csv`: one row for each `/api/v3/state`. The columns are in `tools/dbcapture_common.py` (`STATE_COLUMNS`). A field that the firmware does not send stays empty. Since R2, `method` comes from the settings, `source` is `target.source` and `reason` is `safety.code`. In a capture before R2, `source` is the control source of API v2, and `reason` is the English fault reason.
 - `state.jsonl.gz`: the raw JSON of each state, for fields added later.
 - `metrics/`: each `/metrics` answer. A firmware without `/metrics` gives a note.
 - `events.csv`: prompts, commands, reboots and errors.

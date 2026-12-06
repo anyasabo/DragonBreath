@@ -943,11 +943,17 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
 ### R2. The tools use v3
 
 - **Change:** Move these files from v2 and `/settings` to v3:
-  - `tools/capture.py`, `tools/smoke.py`, `tools/hil.py`, `tools/diag.py`, `tools/dbcapture_common.py` and their tests
-  - `docs/CAPTURES.md`, `docs/SMOKE_TEST.md` and `docs/HIL.md`
-- **Acceptance:** `rg -n 'api/v2|/settings' tools tests/*.py` finds nothing. The Python tests pass.
+  - `tools/capture.py`, `tools/smoke.py`, `tools/diag.py`, `tools/dbcapture_common.py` and their tests
+  - `docs/CAPTURES.md` and `docs/SMOKE_TEST.md`
+  - (Changed: `tools/hil.py` and `docs/HIL.md` use only the serial protocol DBHIL, not the HTTP API. They have nothing to move. `tools/synth_capture.py` and `tools/analyze_capture.py` read the rows and the header of `capture.py`, so they move too.)
+- **Acceptance:** `rg -n 'api/v2|/settings\b' tools tests/*.py` finds only four places. They are the lease of smoke step 3, its mock, the test of the route check (`tests/test_openapi_routes.py`) and a comment of `analyze_capture.py` about old captures. (Changed: v3 has no lease (D21), so the lease watchdog of smoke step 3 needs v2.) The Python tests pass.
 - **Test first:** The smoke test with a v3 fixture. It fails on the v2 parser.
 - **Depends on:** C10. **Size:** M.
+- Done: [8c1bc75][db-r2-api] adds the values that `analyze_capture.py` needs to v3: `heater.duty`, `heater.constraint` (the code `HeaterConstraint`), `fan.percent`, `printer.chamber_c`, `first_heat.ptc_rise_c`, `first_heat.chamber_rise_c` and `Info.rref_kohm`. They are additions (D5). (Changed: the item did not name them. Without them, a v3 capture loses columns that the analysis reads.)
+- Done: `smoke.py` uses v3, and `/api/v1/system/console` for the token check. Step 3 sends the v2 `power_on` with a lease and the v2 heartbeat. A test makes sure that no other step sends a v2 request. Step 5 passes on the fault code `panic_off`, because v3 has no control source and no lease. When R3 removes v2, step 3 needs a new design, or a v3 lease (D21).
+- Done: `capture.py` sends the v3 `heat` with a device deadline: the maximum duration of the scenario in whole hours. It has no heartbeat thread now. If the tool stops without its OFF, the heat continues until the deadline, as a Manual run of the page. Before R2, the lease stopped the heat after the comms timeout. Anya decides about a v3 lease for captures.
+- Done: v3 does not tell who started a run. The tools count a `heat` run at their own target as their own run. Another run is not theirs, and the tools do not send OFF over it.
+- Done: `state.csv` keeps its columns. Since R2, `method` comes from the settings, `source` is `target.source` and `reason` is `safety.code`. `analyze_capture.py` also reads the header of a capture before R2. `diag.py` has its first test (`tests/test_diag.py`). The flags of the tools do not change. The output of `smoke.py` says `comms_timeout_s` (seconds) in place of `comms_ms`.
 
 ### R3. Remove the old page and v2
 
@@ -1062,3 +1068,4 @@ Do not do these items of the web-quality and frontend-design skills:
 [esp32-sveltekit]: https://github.com/theelims/ESP32-sveltekit/blob/81827a2af9410b91741ece1a23cf6ee95877b757/scripts/build_interface.py#L106-L155
 [db-metrics-modes]: https://github.com/anyasabo/DragonBreath/blob/f304f500d2365f768e5cb4c76624611154b611c2/components/pb_metrics/pb_metrics_fmt.c#L10-L12
 [mbedtls-mlkem]: https://github.com/Mbed-TLS/mbedtls/issues/9803
+[db-r2-api]: https://github.com/anyasabo/DragonBreath/commit/8c1bc75530a33289ae191a81cbee20c7285dafb7

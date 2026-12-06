@@ -13,19 +13,21 @@ Scenarios (each has a guided prompt and an automatic stop):
   cooldown    from heater OFF until the fan stops and PTC and chamber agree
   soak        hours of low-rate samples (default 4 h, state every 10 s)
 
-READ-ONLY BY DEFAULT. The tool reads GET /api/v2/info, /api/v2/state, /settings,
-/api/v2/calibration, /api/v2/heater_method, /api/v2/health and /metrics. In a scenario
-that needs heat, it tells you what to press on the heater or the dashboard.
+READ-ONLY BY DEFAULT. The tool reads GET /api/v3/info, /api/v3/state, /api/v3/settings
+and /metrics. In a scenario that needs heat, it tells you what to press on the heater
+or the dashboard.
 
 With --allow-control and --token-file FILE (or --token TOKEN) the tool sends only
-documented API v2 commands: POST /api/v2/command (power_on at the scenario target, off)
-and POST /api/v2/heartbeat for its own lease. An accepted power_on also stores its
-target as params.manual_target_c on the device (docs/api-v2.md); the front-panel On
-button then uses that target. The tool never changes a setting, a calibration or a
-safety limit, and never clears a fault. It sends OFF only to its own heat. While its
-POWER_ON can be active, each exit path (end, error, Ctrl-C, SIGTERM, SIGHUP) sends OFF
-and checks that the relay is off. Signals are ignored while that OFF runs.
-Before heat, the tool compares --mains-v with --rated-v and refuses a mismatch.
+POST /api/v3/command: heat at the scenario target, and off. API v3 has no lease
+(docs/ui-roadmap.md, D21): the heat run has a device deadline of heat_hours() of the
+maximum duration of the scenario. If the tool stops without its OFF, the device stops
+the heat at that deadline. An accepted heat also stores its target as
+params.heat.target_c on the device; the front-panel On button then uses that target.
+The tool never changes a setting, a calibration or a safety limit, and never clears a
+fault. It sends OFF only to its own heat. While its heat run can be active, each exit
+path (end, error, Ctrl-C, SIGTERM, SIGHUP) sends OFF and checks that the relay is off.
+Signals are ignored while that OFF runs. Before heat, the tool compares --mains-v with
+--rated-v and refuses a mismatch.
 
 Output: CAPTURES_DIR/YYYYmmddTHHMMSSZ-SCENARIO/ (see tools/dbcapture_common.py).
 Then run: python3 tools/analyze_capture.py THAT_DIR
@@ -34,6 +36,7 @@ Standard library only.
 import argparse
 import datetime
 import json
+import math
 import os
 import signal
 import sys
@@ -46,10 +49,11 @@ import uuid
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dbcapture_common as common  # noqa: E402
 
-TOOL_VERSION = "1"
+TOOL_VERSION = "2"                          # 2: API v3 (R2)
 ACTOR = {"kind": "web", "id": "capture-tool"}
 MIN_TARGET_C, MAX_TARGET_C = 30.0, 60.0     # tool ceiling, below the 70 C firmware cap
 MAINS_TOLERANCE = 0.15                      # mains vs rated voltage
+MAX_HEAT_HOURS = 24                         # the limit of the v3 heat command
 STOP_SIGNALS = tuple(s for s in (getattr(signal, n, None) for n in ("SIGINT", "SIGTERM", "SIGHUP"))
                      if s is not None)
 SCENARIOS = {
@@ -78,6 +82,11 @@ DONE_REASONS = ("duration reached", "first heat recorded", "hold time reached",
 
 class Abort(Exception):
     pass
+
+
+def heat_hours(max_s):
+    """The hours of a v3 heat run that covers max_s seconds: the device deadline."""
+    return max(1, min(MAX_HEAT_HOURS, math.ceil(max_s / 3600)))
 
 
 class Client:
@@ -118,19 +127,11 @@ class Client:
         return status, raw.decode("utf-8", "replace")
 
     def command(self, name, revision=None, **args):
-        body = {"api_version": 2, "request_id": uuid.uuid4().hex, "actor": ACTOR,
-                "command": dict(name=name, **args)}
+        """POST /api/v3/command. A 200 answer is a success."""
+        body = {"request_id": uuid.uuid4().hex, "actor": ACTOR, "command": dict(name=name, **args)}
         if revision is not None:
             body["expected_revision"] = revision
-        status, raw = self.request("POST", "/api/v2/command", body, auth=True)
-        try:
-            return status, json.loads(raw or b"{}")
-        except ValueError:
-            return status, {}
-
-    def heartbeat(self, lease):
-        status, raw = self.request("POST", "/api/v2/heartbeat",
-                                   {"api_version": 2, "lease_id": lease}, auth=True)
+        status, raw = self.request("POST", "/api/v3/command", body, auth=True)
         try:
             return status, json.loads(raw or b"{}")
         except ValueError:
@@ -154,13 +155,8 @@ class Capturer:
         self.last = None             # last good state
         self.next_sample = self.next_metrics = 0.0
         self.metrics_ok = True
-        self.armed = False           # our POWER_ON can be active
-        self.lease = None
-        self.beat_period = 2.0
-        self.lease_lock = threading.Lock()
-        self.beat_stop = threading.Event()
-        self.beat_thread = None
-        self.loop_alive = 0.0        # time.monotonic() of the last main-loop pass
+        self.armed = False           # our heat run can be active
+        self.method = None           # the heater method of the settings, for each state row
         self.boot_id = None
         self.stop_reason = None
         self.hot_since = None
@@ -187,9 +183,9 @@ class Capturer:
     # ---- start --------------------------------------------------------------
 
     def open(self):
-        info = self.c.get_json("/api/v2/info")
+        info = self.c.get_json("/api/v3/info")
         if info is None:
-            raise Abort(f"no answer from {self.c.base}/api/v2/info. Check the host and the network.")
+            raise Abort(f"no answer from {self.c.base}/api/v3/info. Check the host and the network.")
         hdr = {
             "tool": "tools/capture.py", "tool_version": TOOL_VERSION,
             "scenario": self.a.scenario, "notes": self.a.notes, "host": self.a.host,
@@ -201,17 +197,16 @@ class Capturer:
             "params": {k: v for k, v in vars(self.a).items() if k != "token"},
             "info": info, "rref_kohm": info.get("rref_kohm"),
         }
-        for key, path in (("settings", "/settings"), ("calibration", "/api/v2/calibration"),
-                          ("health", "/api/v2/health")):
-            try:
-                hdr[key] = self.c.get_json(path)
-            except OSError:
-                hdr[key] = None
         try:
-            hm = self.c.get_json("/api/v2/heater_method")
-            hdr["heater_method"] = (hm or {}).get("method")
+            settings = self.c.get_json("/api/v3/settings")
         except OSError:
-            hdr["heater_method"] = None
+            settings = None
+        hdr["settings"] = settings
+        # tools/analyze_capture.py reads the offsets and the method from these keys.
+        hdr["calibration"] = None if not settings else {
+            "chamber_offset_c": _g(settings, "chamber_offset_c", "value"),
+            "ptc_offset_c": _g(settings, "ptc_offset_c", "value")}
+        hdr["heater_method"] = self.method = _g(settings, "heater_method", "value")
         stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
         out = os.path.join(self.a.out, f"{stamp}-{self.a.scenario}")
         self.w = common.CaptureWriter(out, hdr)
@@ -230,7 +225,7 @@ class Capturer:
         if t >= self.next_sample:
             self.next_sample = t + 1.0 / self.a.rate
             try:
-                st = self.c.get_json("/api/v2/state")
+                st = self.c.get_json("/api/v3/state")
             except OSError as e:
                 self.event("error", f"state: {e}")
             if isinstance(st, dict) and isinstance(st.get("sensors"), dict):
@@ -238,7 +233,7 @@ class Capturer:
                 if self.boot_id and bid and bid != self.boot_id:
                     self.event("warn", f"the device rebooted (boot_id {self.boot_id} -> {bid})")
                 self.boot_id = bid or self.boot_id
-                self.w.state(common.flatten_state(st, t, time.time()), st)
+                self.w.state(common.flatten_state(st, t, time.time(), self.method), st)
                 self.last = st
             elif st is not None:
                 self.event("error", "state: the answer is not a state")
@@ -258,53 +253,15 @@ class Capturer:
                 self.event("error", f"metrics: {e}")
         return st
 
-    def _beat_loop(self, client):
-        """Heartbeat thread. The state and /metrics GETs cannot delay it. If the main loop
-        stops for more than two periods, the thread stops too: then the lease expires and
-        the firmware comms watchdog stops the heat."""
-        while not self.beat_stop.wait(self.beat_period):
-            with self.lease_lock:
-                lease = self.lease
-            if not lease:
-                return
-            if time.monotonic() - self.loop_alive > 2 * self.beat_period + 1.0:
-                continue
-            try:
-                status, data = client.heartbeat(lease)
-            except OSError:
-                continue
-            if status != 200 or not data.get("ok"):
-                with self.lease_lock:
-                    if self.lease == lease:
-                        self.lease = None
-                self.event("warn", f"heartbeat refused ({data.get('error') or status}): the lease ended")
-                return
-
-    def start_beat(self, lease, ttl_s):
-        self.beat_period = max(0.5, min(2.0, ttl_s / 4))
-        with self.lease_lock:
-            self.lease = lease
-        self.loop_alive = time.monotonic()
-        self.beat_stop.clear()
-        client = Client(self.a.host, self.a.token, timeout=max(0.5, min(2.0, ttl_s / 5)))
-        self.beat_thread = threading.Thread(target=self._beat_loop, args=(client,),
-                                            name="heartbeat", daemon=True)
-        self.beat_thread.start()
-
-    def stop_beat(self):
-        with self.lease_lock:
-            self.lease = None
-        self.beat_stop.set()
-
     def guard(self, st):
         """Tool-side guard while armed. It can only stop heat."""
         if not self.armed or not st:
             return None
         if _g(st, "safety", "fault_latched"):
-            return f"a fault latched: {_g(st, 'safety', 'reason')}"
-        owner = _g(st, "control", "lease", "owner")
-        if st.get("mode") != "power_on" or (owner and owner != ACTOR["id"]):
-            return f"the mode changed (mode {st.get('mode')}, source {st.get('source')})"
+            return f"a fault latched: {_g(st, 'safety', 'code')}"
+        if not self.our_run(st):
+            return (f"the mode changed (mode {st.get('mode')}, target "
+                    f"{_g(st, 'target', 'requested_c')} C)")
         ptc = _g(st, "sensors", "ptc", "temperature_c")
         ch = _g(st, "sensors", "chamber", "temperature_c")
         if ch is not None and ch > self.a.target + 10:
@@ -321,7 +278,6 @@ class Capturer:
         """Sample until cond(state, t) is true or max_s passes. Return the stop reason."""
         start = self.now()
         while True:
-            self.loop_alive = time.monotonic()
             st = self.sample()
             if st is not None:
                 g = self.guard(st)
@@ -348,17 +304,20 @@ class Capturer:
 
     def precheck(self):
         self.check_mains()
-        st = self.c.get_json("/api/v2/state")
-        settings = self.c.get_json("/settings") or {}
+        st = self.c.get_json("/api/v3/state")
+        settings = self.c.get_json("/api/v3/settings") or {}
         if not st:
             raise Abort("no state from the device")
-        if self.a.target > float(settings.get("max", MAX_TARGET_C)):
-            raise Abort(f"target {self.a.target:.0f} C is above the device max {settings.get('max')} C")
+        device_max = _g(settings, "max_target_c", "value")
+        if device_max is None:
+            raise Abort("no max_target_c in the settings of the device")
+        if self.a.target > float(device_max):
+            raise Abort(f"target {self.a.target:.0f} C is above the device max {device_max} C")
         if _g(st, "safety", "fault_latched") or _g(st, "safety", "inhibited"):
-            raise Abort(f"a fault is latched ({_g(st, 'safety', 'reason')}). The tool never clears "
+            raise Abort(f"a fault is latched ({_g(st, 'safety', 'code')}). The tool never clears "
                         "a fault. Find the cause, then clear it on the dashboard.")
         if st.get("mode") != "off":
-            raise Abort(f"mode is {st.get('mode')} (source {st.get('source')}). Stop it first.")
+            raise Abort(f"mode is {st.get('mode')} ({_g(st, 'status', 'action')}). Stop it first.")
         for name in ("chamber", "ptc"):
             if _g(st, "sensors", name, "status") != "ok":
                 raise Abort(f"{name} sensor status is {_g(st, 'sensors', name, 'status')}")
@@ -367,31 +326,33 @@ class Capturer:
             raise Abort(f"chamber {ch:.1f} C is above target - 2 C. Let it cool or use a higher target.")
         return st
 
-    def power_on(self):
+    def our_run(self, st):
+        """v3 does not tell who started a run: a heat run at the target of the tool is ours."""
+        return st.get("mode") == "heat" and _g(st, "target", "requested_c") == self.a.target
+
+    def send_heat(self):
         st = self.precheck()
-        if self.ask(f"The tool sends power_on at {self.a.target:.0f} C. Stay at the heater.") not in (
-                "y", "yes"):
+        hours = heat_hours(self.a.duration)
+        if self.ask(f"The tool sends heat at {self.a.target:.0f} C (the device stops it after "
+                    f"{hours} h). Stay at the heater.") not in ("y", "yes"):
             raise Abort("declined by the operator")
         self.armed = True
         try:
-            status, r = self.c.command("power_on", st.get("state_revision"), target_c=self.a.target)
+            status, r = self.c.command("heat", st.get("revision"), target_c=self.a.target, hours=hours)
         except OSError as e:
-            raise Abort(f"no answer to power_on ({e})") from e
-        if status != 200 or not r.get("ok"):
+            raise Abort(f"no answer to heat ({e})") from e
+        if status != 200:
             self.armed = False
-            raise Abort(f"power_on refused: {r.get('error') or status}")
-        ttl = (_g(r, "state", "config", "comms_ms") or 300000) / 1000.0
-        self.start_beat(r.get("lease_id"), ttl)
-        self.event("command", f"power_on target {self.a.target:.0f} C")
+            raise Abort(f"heat refused: {r.get('error') or status}")
+        self.event("command", f"heat target {self.a.target:.0f} C for at most {hours} h")
 
     def disarm_other(self, st):
         """If another controller has the heater now, do not send OFF over it."""
-        owner = _g(st, "control", "lease", "owner")
-        if self.armed and st.get("mode") != "off" and owner and owner != ACTOR["id"]:
+        if self.armed and st.get("mode") != "off" and not self.our_run(st):
             self.armed = False
-            self.stop_beat()
-            self.event("warn", f"another controller has the heater (owner {owner}). The tool does "
-                       "not send OFF. Watch the heater.")
+            self.event("warn", f"another controller has the heater (mode {st.get('mode')}, target "
+                       f"{_g(st, 'target', 'requested_c')} C). The tool does not send OFF. Watch "
+                       "the heater.")
 
     def safe_off(self):
         """Never raises. Used on each exit path while armed. Stop signals are ignored while it runs,
@@ -412,12 +373,11 @@ class Capturer:
                 signal.signal(sig, h)
 
     def _off_and_check(self):
-        self.stop_beat()
         sent = False
         for _ in range(5):
             try:
-                status, r = self.c.command("off")
-                if status == 200 and r.get("ok"):
+                status, _ = self.c.command("off")
+                if status == 200:
                     self.event("command", "off")
                     sent = True
                     break
@@ -427,7 +387,7 @@ class Capturer:
         deadline = time.monotonic() + 3.0
         while time.monotonic() < deadline:
             try:
-                st = self.c.get_json("/api/v2/state")
+                st = self.c.get_json("/api/v3/state")
             except BaseException:  # noqa: BLE001
                 st = None
             if st and not _g(st, "heater", "output") and st.get("mode") == "off":
@@ -452,7 +412,7 @@ class Capturer:
     def start_heat(self, wait_s):
         """Start heat at the target: by command, or by the operator. Return when armed."""
         if self.a.allow_control:
-            self.power_on()
+            self.send_heat()
             return
         self.event("prompt", f"Start heat now: Manual heat at {self.a.target:.0f} C on the dashboard, "
                    "or press On on the heater.")
@@ -520,7 +480,7 @@ class Capturer:
         quiet = {}
 
         def done(s, t):
-            fan = _g(s, "fan", "effective_percent")
+            fan = _g(s, "fan", "percent")
             ptc = _g(s, "sensors", "ptc", "temperature_c")
             ch = _g(s, "sensors", "chamber", "temperature_c")
             calm = (not fan and not _g(s, "heater", "output") and ptc is not None and ch is not None
@@ -583,14 +543,14 @@ def parse_args(argv):
     p.add_argument("--tail", type=float, default=60.0, help="first-heat: seconds after OFF")
     p.add_argument("--wait", type=float, default=600.0, help="seconds to wait for heat to start")
     p.add_argument("--allow-control", action="store_true",
-                   help="let the tool send power_on/off and its heartbeat (needs --token)")
+                   help="let the tool send heat and off (needs --token)")
     p.add_argument("--token", default=None,
                    help="control token (only with --allow-control). Prefer --token-file: a command "
                         "line is visible to other users")
     p.add_argument("--token-file", default=None, help="file that holds the control token")
     p.add_argument("--allow-mains-mismatch", action="store_true",
                    help="heat although --mains-v and --rated-v do not agree")
-    p.add_argument("--yes", action="store_true", help="do not ask before power_on")
+    p.add_argument("--yes", action="store_true", help="do not ask before heat")
     a = p.parse_args(argv)
     rate, mevery, dur = SCENARIOS[a.scenario]
     a.rate = a.rate or rate

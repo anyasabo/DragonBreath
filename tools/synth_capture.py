@@ -32,6 +32,11 @@ import dbcapture_common as common  # noqa: E402
 import heater_model as hm  # noqa: E402
 import ntc_model as ntc  # noqa: E402
 
+# safety.code of API v3 for a trip of the model (heater_model.BangBangModel.trip) and for
+# a first-heat result.
+FAULT_CODES = {"ptc_overtemp": "ptc_overtemp", "chamber_overtemp": "chamber_overtemp",
+               "sensor": "ptc_sensor", "crossed": "sensor_roles", "no_rise": "heater_no_rise"}
+
 SCENARIOS = ("normal", "crossed", "dead_element", "stalled_fan", "wrong_rref", "ptc_offset")
 TICK_S = 0.5
 
@@ -104,8 +109,10 @@ def generate(scenario, out_dir, ambient_c=22.0, idle_s=900.0, heat_s=4200.0, coo
         "ambient_c": ambient_c, "host": "synthetic",
         "started_utc": datetime.datetime(2026, 1, 1, tzinfo=datetime.timezone.utc).isoformat(),
         "info": {"firmware": "synthetic", "rref_kohm": fw_rref, "device_id": "synthetic"},
-        "settings": {"fb_cut": 0, "fb_cut_default": hm.foldback_thresholds(fw_rref)[0],
-                     "cool_release": hm.COOL_RELEASE_C},
+        # The shape of GET /api/v3/settings (only the values that the analysis reads).
+        "settings": {"api_version": 3,
+                     "foldback_cut_c": {"value": None, "auto_c": hm.foldback_thresholds(fw_rref)[0]},
+                     "cool_release_c": {"value": hm.COOL_RELEASE_C}},
         "heater_method": "bangbang",
         "params": {"target_c": target_c, "idle_s": idle_s, "heat_s": heat_s, "cool_s": cool_s},
     }
@@ -121,11 +128,11 @@ def generate(scenario, out_dir, ambient_c=22.0, idle_s=900.0, heat_s=4200.0, coo
     for i in range(n + 1):
         t = i * TICK_S
         heating_phase = idle_s <= t < idle_s + heat_s
-        new_mode = "power_on" if heating_phase and not ctl.latched else "off"
+        new_mode = "heat" if heating_phase and not ctl.latched else "off"
         if new_mode != mode:
             rev += 1
             mode = new_mode
-            w.event(t, "phase", "heat" if mode == "power_on" else "off")
+            w.event(t, "phase", mode)
         # true -> sensor -> firmware reading
         ptc_true, ch_true = plant.s_ptc, plant.s_out
         if scenario == "crossed":
@@ -140,15 +147,15 @@ def generate(scenario, out_dir, ambient_c=22.0, idle_s=900.0, heat_s=4200.0, coo
             ptc_r = ptc_r + 24.0 + 2.5 * math.sin(t / 40.0)
         ptc_r = round(max(ntc.T_MIN_C, min(ntc.T_MAX_C, ptc_r + rnd.gauss(0, 0.05))), 1)
         ch_r = round(max(ntc.T_MIN_C, min(ntc.T_MAX_C, ch_r + rnd.gauss(0, 0.05))), 1)
-        target = target_c if mode == "power_on" else 0.0
+        target = target_c if mode == "heat" else 0.0
         relay, constraint = ctl.step(ch_r, ptc_r, target)
         if ctl.latched and fault_reason is None:
-            fault_reason = ctl.trip
+            fault_reason = FAULT_CODES.get(str(ctl.trip), "emergency")
             rev += 1
         if fh_columns:
             fh.feed(t, int(relay), ptc_r, ch_r)
             if fh.state in ("crossed", "no_rise") and not ctl.latched:
-                ctl.latched, ctl.trip, fault_reason = True, "first_heat_" + fh.state, fh.state
+                ctl.latched, ctl.trip, fault_reason = True, "first_heat_" + fh.state, FAULT_CODES[fh.state]
                 relay, rev = False, rev + 1
         if relay:
             session_heat = True
@@ -161,28 +168,29 @@ def generate(scenario, out_dir, ambient_c=22.0, idle_s=900.0, heat_s=4200.0, coo
         armed = target > 0 and not ctl.latched
         fan = armed or purge or ctl.latched
         fan_reason = ("fault" if ctl.latched else "heater" if armed else
-                      "thermal_purge" if purge else "off")
+                      "cooling_down" if purge else "off")
         win["ptc"] = (win["ptc"] + [ptc_r])[-5:]
         win["ch"] = (win["ch"] + [ch_r])[-5:]
         if i % every == 0:
+            # A part of the GET /api/v3/state document.
             st = {
-                "api_version": 2, "boot_id": "synthetic", "state_revision": rev, "mode": mode,
-                "source": "web", "firmware": "synthetic",
-                "target": {"effective_c": target},
+                "api_version": 3, "boot_id": "synthetic", "revision": rev, "mode": mode,
+                "firmware": "synthetic",
+                "target": {"source": "manual" if target else "none", "effective_c": target},
                 "heater": {"demand": armed, "output": relay, "constraint": constraint,
-                           "method": "bangbang", "commanded_duty": 1.0 if relay else 0.0},
-                "fan": {"effective_percent": 100 if fan else 0, "reason": fan_reason},
+                           "duty": 1.0 if relay else 0.0},
+                "fan": {"on": fan, "percent": 100 if fan else 0, "reason": fan_reason},
                 "sensors": {"chamber": {"temperature_c": round(sum(win["ch"]) / len(win["ch"]), 1),
                                         "status": "ok"},
                             "ptc": {"temperature_c": round(sum(win["ptc"]) / len(win["ptc"]), 1),
                                     "status": "ok"}},
                 "safety": {"fault_latched": ctl.latched, "inhibited": False,
-                           "reason": fault_reason},
+                           "code": fault_reason or "none"},
             }
             if fh_columns:
                 st["first_heat"] = {"state": fh.state, "ptc_rise_c": fh.ptc_rise_c,
-                                    "ch_rise_c": fh.ch_rise_c, "stock_hint": "none"}
-            w.state(common.flatten_state(st, t, 1767225600.0 + t), st)
+                                    "chamber_rise_c": fh.ch_rise_c, "stock_hint": "none"}
+            w.state(common.flatten_state(st, t, 1767225600.0 + t, "bangbang"), st)
         if i % int(15 / TICK_S) == 0:
             w.metrics(t, _metrics_text(t, ticks, 0, relay_s))
         plant.step(relay, fan, TICK_S)

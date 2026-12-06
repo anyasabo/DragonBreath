@@ -1,10 +1,11 @@
 """Tests of the capture kit: tools/ntc_model.py, priors.py, synth_capture.py,
-analyze_capture.py, replay_capture.py and capture.py (against a mock API v2 device).
+analyze_capture.py, replay_capture.py and capture.py (against a mock API v3 device).
 
 Run: python3 -m unittest tests/test_capture_tools.py
 Standard library only.
 """
 import contextlib
+import copy
 import io
 import json
 import math
@@ -239,6 +240,20 @@ class SyntheticAnalysisTest(unittest.TestCase):
         self.assertGreaterEqual(sg["PB_FH_CROSS_RISE_DC"], sg["PB_FH_PASS_RISE_DC"])
         self.assertNotIn("FAIL", [lvl for lvl, _ in r["flags"]])
 
+    def test_synthetic_rows_have_the_v3_columns(self):
+        cap, r = self.res["stalled_fan"]
+        for col in ("duty", "constraint", "fan_pct", "fan_reason", "revision", "source"):
+            self.assertTrue(cap.has(col), col)
+        self.assertEqual(r["airflow"]["foldback_source"], "heater.constraint")
+        self.assertTrue(r["airflow"]["fan_column"])
+        self.assertEqual(cap.header["settings"]["api_version"], 3)
+
+    def test_foldback_cut_of_v3_and_v2_settings(self):
+        self.assertEqual(analyze_capture.fb_cut_c({"foldback_cut_c": {"value": 95.0}}), 95.0)
+        self.assertEqual(analyze_capture.fb_cut_c({"foldback_cut_c": {"value": None}}), 0.0)
+        self.assertEqual(analyze_capture.fb_cut_c({"fb_cut": 97}), 97.0)     # a capture before R2
+        self.assertEqual(analyze_capture.fb_cut_c(None), 0.0)
+
     def test_crossed(self):
         _, r = self.res["crossed"]
         self.assertEqual(r["first_heat"]["model"]["model_state"], "crossed")
@@ -321,6 +336,7 @@ class SyntheticAnalysisTest(unittest.TestCase):
         self.assertEqual(rp["first_heat"]["model_state"], "crossed")
         self.assertTrue(rp["ok"])
         self.assertTrue(any(r["fault"] for r in cap.rows))
+        self.assertTrue(cap.has("fh_ptc_rise_c") and cap.has("fh_ch_rise_c"))
 
 
 class RecordedCaptureTest(unittest.TestCase):
@@ -388,60 +404,93 @@ class ReplayTest(unittest.TestCase):
 # ------------------------------------------------------------------- capture tool + mock device
 
 TOKEN = "tok"
+FIXTURES = ROOT / "api" / "fixtures"
+
+
+def fixture(kind, name):
+    return json.loads((FIXTURES / kind / f"{name}.json").read_text())
+
+
+class FlattenStateTest(unittest.TestCase):
+    def test_v3_state_row(self):
+        st = fixture("state", "auto_heating")
+        row = common.flatten_state(st, 1.5, 1700000000.0, method="pid")
+        want = {"t_s": "1.50", "chamber_c": 41.5, "chamber_status": "ok", "ptc_c": 92.4, "relay": 1,
+                "demand": 1, "duty": 1.0, "constraint": "none", "method": "pid", "mode": "auto",
+                "source": "printer_chamber", "target_c": 60.0, "fan_pct": 100, "fan_reason": "heater",
+                "fault": 0, "inhibited": 0, "reason": "none", "revision": 7,
+                "boot_id": st["boot_id"], "printer_chamber_c": 41.0, "fh_state": "pass",
+                "fh_ptc_rise_c": 12.3, "fh_ch_rise_c": 0.8}
+        self.assertEqual({k: row[k] for k in want}, want)
+        self.assertEqual(set(row), set(common.STATE_COLUMNS))
+
+    def test_v3_fault_and_nulls(self):
+        st = fixture("state", "setup_ap")
+        row = common.flatten_state(st, 0.0, 0.0)
+        self.assertEqual((row["chamber_c"], row["chamber_status"]), ("", "open"))
+        self.assertEqual((row["printer_chamber_c"], row["method"]), ("", ""))
+        row = common.flatten_state(fixture("state", "fault"), 0.0, 0.0)
+        self.assertEqual((row["fault"], row["reason"]), (1, "ptc_overtemp"))
+
+    def test_heat_modes_have_the_v3_names(self):
+        self.assertIn("heat", common.HEAT_MODES)
+        self.assertIn("dry", common.HEAT_MODES)
 
 
 class MockDevice:
-    """A small API v2 device: a thermal model that runs SPEED times faster than real time."""
+    """A small API v3 device: a thermal model that runs SPEED times faster than real time.
+    The state documents start from the fixture api/fixtures/state/off.json."""
     SPEED = 20.0
+    STATE = fixture("state", "off")
 
     def __init__(self, metrics=True):
         self.lock = threading.Lock()
         self.metrics = metrics
         self.rev = 1
         self.mode, self.target, self.output = "off", 0.0, False
-        self.fault, self.reason = False, None
-        self.lease = None
+        self.fault, self.code = False, "none"
+        self.run_s = 0
         self.chamber, self.ptc = 22.0, 22.0
         self.last = time.monotonic()
         self.requests = []
         self.fan = 0
-        self.comms_ms = 300000
-        self.beat_at = None
-        self.beats = 0
         self.metrics_delay = 0.0
 
     def advance(self):
         now = time.monotonic()
-        if self.lease and now - self.beat_at > self.comms_ms / 1000.0:
-            self.fault, self.reason = True, "Controller lease expired"
-            self.mode, self.lease = "off", None
         dt = (now - self.last) * self.SPEED
         self.last = now
-        if self.mode == "power_on" and not self.fault:
+        if self.mode == "heat" and not self.fault:
             if self.chamber < self.target - 1:
                 self.output = True
             elif self.chamber >= self.target:
                 self.output = False
         else:
             self.output = False
-        self.fan = 100 if self.mode == "power_on" or self.ptc > 40 else 0
+        self.fan = 100 if self.mode == "heat" or self.ptc > 40 else 0
         self.ptc += dt * ((2.0 if self.output else 0.0) - 0.08 * (self.ptc - self.chamber))
         self.chamber += dt * (0.01 * (self.ptc - self.chamber) - 0.002 * (self.chamber - 22.0))
 
     def state(self):
-        return {
-            "api_version": 2, "device_id": "mock", "boot_id": "b" * 32, "firmware": "9.9.9-mock",
-            "state_revision": self.rev, "mode": self.mode, "source": "web",
-            "target": {"requested_c": self.target, "effective_c": self.target, "maximum_c": 70.0},
-            "config": {"max": 70.0, "max_abs": 70.0, "comms_ms": self.comms_ms},
-            "heater": {"demand": self.mode == "power_on", "output": self.output, "method": "bangbang"},
-            "fan": {"requested_percent": self.fan, "effective_percent": self.fan, "reason": "heater"},
-            "sensors": {"chamber": {"temperature_c": round(self.chamber, 1), "status": "ok"},
-                        "ptc": {"temperature_c": round(self.ptc, 1), "status": "ok"}},
-            "control": {"lease": {"active": self.lease is not None,
-                                  "owner": "capture-tool" if self.lease else None}},
-            "safety": {"fault_latched": self.fault, "inhibited": False, "reason": self.reason},
-        }
+        st = copy.deepcopy(self.STATE)
+        st.update(device_id="mock", boot_id="b" * 32, firmware="9.9.9-mock", revision=self.rev,
+                  mode=self.mode)
+        st["target"].update(requested_c=self.target, effective_c=self.target)
+        st["run"] = ({"remaining_s": self.run_s, "next_mode": "off"} if self.mode == "heat"
+                     else {"remaining_s": None, "next_mode": None})
+        st["heater"].update(demand=self.mode == "heat", output=self.output,
+                            duty=1.0 if self.output else 0.0,
+                            constraint="none" if self.mode == "heat" else "off")
+        st["fan"].update({"on": self.fan > 0, "percent": self.fan, "reason": "heater" if self.fan else "off"})
+        st["sensors"] = {"chamber": {"temperature_c": round(self.chamber, 1), "status": "ok"},
+                         "ptc": {"temperature_c": round(self.ptc, 1), "status": "ok"}}
+        st["safety"].update(fault_latched=self.fault, code=self.code)
+        return st
+
+    def settings(self):
+        st = fixture("settings", "default")
+        st["chamber_offset_c"]["value"] = -0.5
+        return st
 
 
 def make_handler(dev):
@@ -461,19 +510,12 @@ def make_handler(dev):
             with dev.lock:
                 dev.requests.append(("GET", self.path))
                 dev.advance()
-                if self.path == "/api/v2/info":
-                    return self.send(200, {"api_version": 2, "device_id": "mock", "firmware": "9.9.9-mock",
-                                           "rref_kohm": 82})
-                if self.path == "/api/v2/state":
+                if self.path == "/api/v3/info":
+                    return self.send(200, fixture("info", "station"))
+                if self.path == "/api/v3/state":
                     return self.send(200, dev.state())
-                if self.path == "/settings":
-                    return self.send(200, {"max": 70.0, "fb_cut": 0, "fb_cut_default": 102})
-                if self.path == "/api/v2/calibration":
-                    return self.send(200, {"api_version": 2, "chamber_offset_c": 0, "ptc_offset_c": 0})
-                if self.path == "/api/v2/heater_method":
-                    return self.send(200, {"api_version": 2, "method": "bangbang"})
-                if self.path == "/api/v2/health":
-                    return self.send(200, {"uptime_s": 100})
+                if self.path == "/api/v3/settings":
+                    return self.send(200, dev.settings())
                 if self.path == "/metrics" and dev.metrics:
                     if dev.metrics_delay:
                         dev.lock.release()
@@ -492,29 +534,26 @@ def make_handler(dev):
                 dev.requests.append(("POST", self.path, body))
                 dev.advance()
                 if self.headers.get("X-DragonBreath-Auth") != TOKEN:
-                    return self.send(403, {"ok": False, "error": "auth_failed"})
-                if self.path == "/api/v2/command":
-                    name = body["command"]["name"]
-                    if name == "off":
-                        dev.mode, dev.target, dev.output, dev.lease = "off", 0.0, False, None
-                        dev.rev += 1
-                        return self.send(200, {"ok": True, "state": dev.state()})
-                    if name == "power_on":
-                        if body.get("expected_revision") != dev.rev:
-                            return self.send(409, {"ok": False, "error": "revision_conflict"})
-                        dev.mode, dev.target, dev.lease = "power_on", body["command"]["target_c"], "L" * 32
-                        dev.beat_at = time.monotonic()
-                        dev.rev += 1
-                        dev.advance()
-                        return self.send(200, {"ok": True, "lease_id": dev.lease, "state": dev.state()})
-                    return self.send(400, {"ok": False, "error": "invalid_command"})
-                if self.path == "/api/v2/heartbeat":
-                    ok = body.get("lease_id") == dev.lease and dev.lease is not None
-                    if ok:
-                        dev.beat_at, dev.beats = time.monotonic(), dev.beats + 1
-                    return self.send(200 if ok else 409, {"ok": ok} if ok else {"ok": False,
-                                                                                "error": "stale_lease"})
-                return self.send(404, {"error": "not_found"})
+                    return self.send(403, {"error": "auth_failed"})
+                if self.path != "/api/v3/command":
+                    return self.send(404, {"error": "not_found"})
+                if "api_version" in body or body.get("actor") != capture.ACTOR or not body.get("request_id"):
+                    return self.send(400, {"error": "invalid_command"})
+                cmd = body["command"]
+                if cmd["name"] == "off":
+                    dev.mode, dev.target, dev.output, dev.run_s = "off", 0.0, False, 0
+                    dev.rev += 1
+                    return self.send(200, {"request_id": body["request_id"], "state": dev.state()})
+                if cmd["name"] == "heat":
+                    if body.get("expected_revision") != dev.rev:
+                        return self.send(409, {"error": "revision_conflict"})
+                    if set(cmd) != {"name", "target_c", "hours"} or not 1 <= cmd["hours"] <= 24:
+                        return self.send(400, {"error": "invalid_command"})
+                    dev.mode, dev.target, dev.run_s = "heat", cmd["target_c"], cmd["hours"] * 3600
+                    dev.rev += 1
+                    dev.advance()
+                    return self.send(200, {"request_id": body["request_id"], "state": dev.state()})
+                return self.send(400, {"error": "invalid_command"})
     return H
 
 
@@ -540,6 +579,13 @@ class CaptureToolTest(unittest.TestCase):
     def posts(self):
         return [r for r in self.dev.requests if r[0] == "POST"]
 
+    def commands(self):
+        return [p[2]["command"]["name"] for p in self.posts() if p[1] == "/api/v3/command"]
+
+    def assert_only_v3(self):
+        paths = {r[1] for r in self.dev.requests}
+        self.assertTrue(all(p.startswith("/api/v3/") or p == "/metrics" for p in paths), paths)
+
     def test_idle_is_read_only_and_writes_a_capture(self):
         rc, out, d = self.run_tool("idle", "--duration", "1.5", "--rate", "10", "--metrics-every", "0.5",
                                    "--notes", "bench", "--ambient-c", "21.5")
@@ -552,8 +598,13 @@ class CaptureToolTest(unittest.TestCase):
         self.assertEqual(cap.header["notes"], "bench")
         self.assertEqual(cap.header["rref_kohm"], 82)
         self.assertEqual(cap.header["heater_method"], "bangbang")
+        self.assertEqual(cap.header["calibration"], {"chamber_offset_c": -0.5, "ptc_offset_c": -1.5})
+        self.assertEqual(cap.header["settings"]["api_version"], 3)
         self.assertNotIn("token", cap.header["params"])
         self.assertTrue(os.path.exists(os.path.join(d, "state.jsonl.gz")))
+        self.assertEqual({r["method"] for r in cap.rows}, {"bangbang"})
+        self.assertEqual({r["fan_pct"] for r in cap.rows}, {0.0})
+        self.assert_only_v3()
 
     def test_metrics_404_is_a_note(self):
         self.dev.metrics = False
@@ -581,12 +632,12 @@ class CaptureToolTest(unittest.TestCase):
                                    "--baseline", "0.5", "--heat-seconds", "1", "--tail", "0.5",
                                    "--metrics-every", "0.5")
         self.assertEqual(rc, 0, out)
-        posts = self.posts()
-        self.assertTrue(all(p[1] in ("/api/v2/command", "/api/v2/heartbeat") for p in posts))
-        names = [p[2]["command"]["name"] for p in posts if p[1] == "/api/v2/command"]
-        self.assertEqual(names[0], "power_on")
-        self.assertEqual(names[-1], "off")
-        self.assertEqual(set(names), {"power_on", "off"})
+        self.assert_only_v3()
+        self.assertTrue(all(p[1] == "/api/v3/command" for p in self.posts()))
+        names = self.commands()
+        self.assertEqual(names, ["heat", "off"])
+        heat = self.posts()[0][2]["command"]
+        self.assertEqual(heat, {"name": "heat", "target_c": 40.0, "hours": 1})
         self.assertEqual(self.dev.mode, "off")
         self.assertFalse(self.dev.output)
         cap = common.load_capture(d)
@@ -597,7 +648,7 @@ class CaptureToolTest(unittest.TestCase):
         def operator():
             time.sleep(0.6)
             with self.dev.lock:               # the operator presses On
-                self.dev.mode, self.dev.target = "power_on", 40.0
+                self.dev.mode, self.dev.target = "heat", 40.0
             time.sleep(1.2)
             with self.dev.lock:               # the operator presses Power
                 self.dev.mode, self.dev.target = "off", 0.0
@@ -635,8 +686,7 @@ class CaptureToolTest(unittest.TestCase):
         finally:
             capture.Capturer.sample = real
         self.assertEqual(rc, 1, out)                  # an interrupted capture is not a success
-        names = [p[2]["command"]["name"] for p in self.posts() if p[1] == "/api/v2/command"]
-        self.assertEqual(names, ["power_on", "off"])
+        self.assertEqual(self.commands(), ["heat", "off"])
         self.assertEqual(self.dev.mode, "off")
         self.assertEqual(common.load_capture(d).header["stop_reason"], "interrupted")
 
@@ -665,8 +715,7 @@ class CaptureToolTest(unittest.TestCase):
             capture.Client.command, capture.Capturer.sample = real_cmd, real_sample
         self.assertEqual(rc, 1, out)
         self.assertGreaterEqual(state["off_calls"], 2)
-        names = [p[2]["command"]["name"] for p in self.posts() if p[1] == "/api/v2/command"]
-        self.assertEqual(names, ["power_on", "off"])
+        self.assertEqual(self.commands(), ["heat", "off"])
         self.assertEqual(self.dev.mode, "off")
         self.assertFalse(self.dev.output)
 
@@ -691,19 +740,48 @@ class CaptureToolTest(unittest.TestCase):
         self.assertEqual(seen["term"], sig.SIG_IGN)
         self.assertNotEqual(sig.getsignal(sig.SIGINT), sig.SIG_IGN)
 
-    def test_heartbeat_is_not_delayed_by_slow_gets(self):
-        self.dev.comms_ms = 2000                     # lease TTL 2 s, heartbeat each 0.5 s
-        self.dev.metrics_delay = 1.2                 # each /metrics GET blocks the main loop 1.2 s
-        rc, out, d = self.run_tool("first-heat", "--allow-control", "--token", TOKEN, "--rate", "10",
-                                   "--metrics-every", "0.2", "--baseline", "0.2", "--heat-seconds", "4",
-                                   "--tail", "0.2")
-        self.assertEqual(rc, 0, out)
-        self.assertFalse(self.dev.fault, self.dev.reason)
-        self.assertGreaterEqual(self.dev.beats, 5)
+    def test_heat_hours_cover_the_maximum_duration(self):
+        # The device deadline of the v3 heat run stops the heat if the tool stops (D21).
+        self.assertEqual(capture.heat_hours(9000.0), 3)
+        self.assertEqual(capture.heat_hours(900.0), 1)
+        self.assertEqual(capture.heat_hours(3600.0), 1)
+        self.assertEqual(capture.heat_hours(200 * 3600.0), 24)
+        calls = {"n": 0}
+        real = capture.Capturer.sample
+
+        def sample(self_):
+            calls["n"] += 1
+            if calls["n"] == 5:
+                raise KeyboardInterrupt
+            return real(self_)
+        capture.Capturer.sample = sample
+        try:
+            self.run_tool("step", "--allow-control", "--token", TOKEN, "--rate", "10", "--yes")
+        finally:
+            capture.Capturer.sample = real
+        self.assertEqual(self.posts()[0][2]["command"]["hours"], 3)
+
+    def test_other_controller_is_not_stopped(self):
+        """Another controller starts heat at another target: the tool stops, and sends no OFF."""
+        def other():
+            while True:
+                time.sleep(0.05)
+                with self.dev.lock:
+                    if self.dev.mode == "heat":
+                        self.dev.target = 55.0
+                        self.dev.rev += 1
+                        return
+        threading.Thread(target=other, daemon=True).start()
+        rc, out, d = self.run_tool("step", "--allow-control", "--token", TOKEN, "--rate", "10", "--yes",
+                                   "--duration", "20")
+        self.assertEqual(rc, 1, out)
+        self.assertEqual(self.commands(), ["heat"])
+        self.assertIn("another controller", out)
+        self.assertEqual((self.dev.mode, self.dev.target), ("heat", 55.0))
 
     def test_cooldown_never_stops_foreign_heat(self):
         with self.dev.lock:
-            self.dev.mode, self.dev.target = "power_on", 40.0     # a print in AUTO, or a button
+            self.dev.mode, self.dev.target = "heat", 40.0     # a print in AUTO, or a button
         def operator():
             time.sleep(1.0)
             with self.dev.lock:
@@ -732,11 +810,12 @@ class CaptureToolTest(unittest.TestCase):
         self.assertEqual(a.token, TOKEN)
 
     def test_fault_latched_refuses_control(self):
-        self.dev.fault, self.dev.reason = True, "PTC element over-temp"
+        self.dev.fault, self.dev.code = True, "ptc_overtemp"
         rc, out, d = self.run_tool("step", "--allow-control", "--token", TOKEN, "--yes", "--rate", "10")
         self.assertEqual(rc, 1)
         self.assertEqual(self.posts(), [])
         self.assertIn("never clears", common.load_capture(d).header["stop_reason"])
+        self.assertIn("ptc_overtemp", common.load_capture(d).header["stop_reason"])
 
 
 if __name__ == "__main__":

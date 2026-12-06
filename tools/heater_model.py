@@ -9,7 +9,7 @@ and of the constants in pb_heater.h, for the bang-bang method only:
   3. element foldback: cut at PTC >= cut, hold off until PTC < resume
   4. bang-bang: heat below target - 1 C, stop at target
 
-The firmware uses the instantaneous sample. /api/v2/state reports a 5-sample
+The firmware uses the instantaneous sample. The state (API v2 and v3) reports a 5-sample
 moving average. Thus a replay of a capture can disagree near a threshold. The
 replay counts such samples as "ambiguous", not as a mismatch.
 

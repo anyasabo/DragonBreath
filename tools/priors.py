@@ -275,7 +275,7 @@ def render(ambient_c=None, rref=82, idle=None, mains_v=None, rated_v=None,
 def main(argv=None):
     p = argparse.ArgumentParser(description="Expected values for a DragonBreath capture.")
     p.add_argument("--ambient-c", type=float, help="room temperature from a thermometer")
-    p.add_argument("--rref", type=int, default=82, choices=(82, 33), help="rref_kohm from /api/v2/info")
+    p.add_argument("--rref", type=int, default=82, choices=(82, 33), help="rref_kohm from /api/v3/info")
     p.add_argument("--idle", type=float, nargs=2, metavar=("CHAMBER_C", "PTC_C"),
                    help="idle reading pair after a long time with no heat")
     p.add_argument("--mains-v", type=float, help="mains voltage at the outlet")

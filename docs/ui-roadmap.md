@@ -82,6 +82,7 @@ The old page ([app.html][dc-app]) does these things for DragonBreath. The last c
 | Progress bar from 0 °C ([2599-2603][dc-app-progress]) | v2 `state` | Removed |
 | Chart of 4 min, one axis for chamber and PTC ([1885-1925][dc-app-chart]) | v2 `state` | S11 |
 | One-tap temperature presets ([2771-2773][dc-app-quick]) | v2 `presets` | Presets fill the Manual target only (D13, S6) |
+| Edit the four quick-control presets ([920-931][dc-app-presets]) | v2 `presets` | Removed: fixed presets (D31) |
 | Stop, which also turns the filter off ([2655-2661][dc-app-setoff]) | `off`, `filter` | "Turn off" sends only `off` (S5) |
 | Filter, on only ([2532-2545][dc-app-filter]) | `filter` | A toggle (S9) |
 | Clear fault ([2827][dc-app-clear]) | `clear_fault` | Fault banner (S10) |
@@ -518,7 +519,7 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
   - A unit test calculates the contrast of the tokens: 4.5:1 for text, 3:1 for borders and focus rings.
   - Done: `src/styles/tokens.css` has the tokens, and `src/styles/tokens.test.ts` checks each pair of tokens that the page uses. The theme follows the system (`prefers-color-scheme`). F5 adds the theme setting.
   - Done: the place is in the hash of the URL (`#/`, `#/settings`), because the firmware serves one file at `/next`. After a change of the place, the focus goes to the heading of the place.
-  - Done: until phase F, the Settings place has a link to the classic page (`/`). The connection text is "Connection: Online".
+  - Done: until phase F, the Settings place has a link to the classic page (`/`). The connection text is "Connection: Online". (Removed after phase T: the card "Other settings" and its link are gone, because parity is complete. See F9.)
   - Done: `expectAccessible()` of `e2e/fixtures.ts` scans a page with axe in the light and the dark theme. Each Playwright test of a screen state uses it.
 - **Acceptance:** Zero axe violations at 320, 390 and 1280 px in both themes.
 - **Test first:** The token test with a muted color of 3.17:1 (the old page). It must fail.
@@ -751,6 +752,7 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
 - **Test first:** A row that names a missing test fails the unit test.
 - **Depends on:** F1 to F8. **Size:** S.
 - Done: `web/PARITY.md` has the table, with a column of tests. `web/scripts/parity.test.ts` reads it and finds each named test in `web/e2e/`. A row that stays and names no test fails the check. The table splits two rows of the roadmap table: "Safety" and "Filtration band", and the device maintenance (restart, factory reset).
+- Done after phase T: a check of the settings of the classic page found one setting that the new page does not have: the editor of the four quick-control presets (`/api/v2/presets`). D31 removed it: the presets of the new page are fixed. Thus the card "Other settings" of the Settings list is gone. The lighting, filament and profile cards of the classic page are for other products: DragonBreath has no such routes. The custom profiles are the custom zones of F3. The texts for a printer source that is not set up now name the group "Printer and services". If a text other than the fallback `services.unreadable` names the classic page, a catalog test fails. R1 changes that fallback.
 - Done: a review after F9 found these problems. Each fix has a test (`web/e2e/settings-review3.spec.ts`, `web/src/lib/logs.test.ts`).
   - A build with `CONFIG_DB_REQUIRE_CONTROL_TOKEN` accepts the first token only from the setup access point, before the heater joins a network (`pb_auth.c` `pb_auth_decide()`). The setup steps now start with the token. The group Security tells what to do in AP mode and on the LAN. A refused set has its own text. The mocks have the option `tokenRequired`.
   - The product schema of that build has the token field `ctl_token`. The group "Printer and services" leaves it out: the group Security sets the token, with its dialog.
@@ -889,6 +891,7 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
 ### R1. The new UI at `/`
 
 - **Change:** Add an optional asset callback to `dc_portal_config_t` ([dc_portal.h:40-56][dc-portal-cfg]) in the dragon-core fork. DragonBreath gives the new UI for `/`, `/setup` and the catch-all ([dc_portal.c:715][dc-catchall]). The old page moves to `/legacy` for one release.
+  - Change the text `services.unreadable` (a product schema that the page cannot read). It tells to use the classic page, and the classic page moves to `/legacy`. The catalog test of F9 names it.
 - **Acceptance:** On a dev board, `/` gives the new UI with the B5 headers. The captive portal opens the setup steps on a phone.
 - **Test first:** A host test of the route table: `/` maps to the `db_ui` asset.
 - **Depends on:** phase A. **Repos:** dragon-core, DragonBreath. **Size:** M.
@@ -979,6 +982,7 @@ Do not do these items of the web-quality and frontend-design skills:
 [dc-app-display]: https://github.com/anyasabo/dragon-core/blob/1a6a07727e1f097e30e48c87d28f324688ad8fbc/components/dc_ui/www/app.html#L1928-L1971
 [dc-app-progress]: https://github.com/anyasabo/dragon-core/blob/1a6a07727e1f097e30e48c87d28f324688ad8fbc/components/dc_ui/www/app.html#L2599-L2603
 [dc-app-chart]: https://github.com/anyasabo/dragon-core/blob/1a6a07727e1f097e30e48c87d28f324688ad8fbc/components/dc_ui/www/app.html#L1885-L1925
+[dc-app-presets]: https://github.com/anyasabo/dragon-core/blob/1a6a07727e1f097e30e48c87d28f324688ad8fbc/components/dc_ui/www/app.html#L920-L931
 [dc-app-quick]: https://github.com/anyasabo/dragon-core/blob/1a6a07727e1f097e30e48c87d28f324688ad8fbc/components/dc_ui/www/app.html#L2771-L2773
 [dc-app-setoff]: https://github.com/anyasabo/dragon-core/blob/1a6a07727e1f097e30e48c87d28f324688ad8fbc/components/dc_ui/www/app.html#L2655-L2661
 [dc-app-filter]: https://github.com/anyasabo/dragon-core/blob/1a6a07727e1f097e30e48c87d28f324688ad8fbc/components/dc_ui/www/app.html#L2532-L2545

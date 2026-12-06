@@ -13,8 +13,6 @@ export const en = {
 	'connection.stale': 'No new data',
 	'connection.offline': 'Offline',
 	'connection.sign_in': 'Sign-in needed',
-	'settings.classic_title': 'Other settings',
-	'settings.classic': 'The other settings are on the classic page for now.',
 	'settings.loading': 'Loading the settings of the heater…',
 	'settings.load_failed': 'The heater did not send its settings. {error}',
 	'settings.sections': 'Settings sections',
@@ -344,7 +342,6 @@ export const en = {
 	'auto_set.boot_last': 'Arm AUTO if it was armed before the restart',
 	'auto_set.boot_note':
 		'Manual and Dry never start again after a restart. A latched fault keeps the heater off.',
-	'settings.classic_link': 'Open the classic page',
 	'status.title': 'Status',
 	'status.last_known': 'Last known values. The page has no new data from the heater.',
 	'state.loading': 'Loading the state of the heater…',
@@ -436,7 +433,7 @@ export const en = {
 	'auto.printer_offline':
 		'The printer is not connected. When it prints, AUTO heats to the chamber target of the printer. If the printer sends no chamber target, AUTO uses the target of the filament zone.',
 	'auto.no_printer':
-		'No printer is set up, so AUTO cannot heat. Set the printer source on the classic page.',
+		'No printer is set up, so AUTO cannot heat. Set the printer source in Settings, Network, "Printer and services".',
 	'auto.helper':
 		'The Klipper helper controls the heat, so AUTO cannot heat. To use AUTO, remove the [dragonbreath] section from the Klipper configuration.',
 	'auto.armed': 'AUTO is armed.',
@@ -538,7 +535,7 @@ export const en = {
 		'The print has no chamber target, no filament zone and no bed preheat.',
 	'reason.printer_offline': 'The printer is not connected. Make sure that the printer is on.',
 	'reason.source_not_configured':
-		'No printer is set up. Set the printer source on the classic page.',
+		'No printer is set up. Set the printer source in Settings, Network, "Printer and services".',
 	'reason.target_below_follow_min': 'The chamber target of the printer is below the follow range.',
 	'reason.target_above_follow_max': 'The chamber target of the printer is above the follow range.',
 	'reason.klipper_helper_owns_heat': 'The Klipper helper controls the heat.',

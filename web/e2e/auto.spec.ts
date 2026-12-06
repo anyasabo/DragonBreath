@@ -139,7 +139,7 @@ test('no printer source: the AUTO text tells to set one up', async ({ page, netw
 	await page.getByRole('radio', { name: 'AUTO', exact: true }).check();
 	await expect(
 		page.getByText(
-			'No printer is set up, so AUTO cannot heat. Set the printer source on the classic page.'
+			'No printer is set up, so AUTO cannot heat. Set the printer source in Settings, Network, "Printer and services".'
 		)
 	).toBeVisible();
 });

@@ -26,7 +26,9 @@ test('the Settings place shows the list of the sections and no group', async ({ 
 	for (const [i, name] of SECTIONS.entries()) {
 		await expect(links.nth(i)).toContainText(name);
 	}
-	await expect(page.getByRole('link', { name: 'Open the classic page' })).toBeVisible();
+	// Parity is complete (F9), so the list has no card that sends a person to the classic page.
+	await expect(page.getByRole('region', { name: 'Other settings' })).toHaveCount(0);
+	await expect(page.getByRole('link', { name: 'Open the classic page' })).toHaveCount(0);
 	// After a section with loaded settings, the list again shows no group.
 	await openSection(page, 'Heating');
 	await expect(page.getByRole('region', { name: 'Safety' })).toBeVisible();

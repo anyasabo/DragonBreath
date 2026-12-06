@@ -200,11 +200,6 @@
 {#if section === null}
 	<h2 id="settings-title" tabindex="-1">{t('place.settings')}</h2>
 	{@render menu(false)}
-	<section aria-labelledby="classic-title" class="card classic">
-		<h2 id="classic-title">{t('settings.classic_title')}</h2>
-		<p>{t('settings.classic')}</p>
-		<p><a class="alone" href="/">{t('settings.classic_link')}</a></p>
-	</section>
 {/if}
 <!-- Only the current section is on the page: an edit that is not saved goes away with it, as
      in Home Assistant (D40). A hidden section with an open modal dialog blocks the page. -->
@@ -274,7 +269,6 @@
 
 <style>
 	.load-error,
-	.classic,
 	.section {
 		display: grid;
 		grid-template-columns: minmax(0, 1fr);
@@ -282,16 +276,8 @@
 		align-items: start;
 	}
 
-	.classic {
-		gap: 0.75rem;
-	}
-
 	h2 {
 		font-size: 1.5rem;
-	}
-
-	.classic h2 {
-		font-size: 1.25rem;
 	}
 
 	nav ul {

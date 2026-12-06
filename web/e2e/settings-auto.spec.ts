@@ -23,8 +23,15 @@ test('the boot mode "off" shows "Stay off" as selected, and Save sends boot_mode
 	await expect(boot).toContainText(
 		'Manual and Dry never start again after a restart. A latched fault keeps the heater off.'
 	);
+	// The three options are parallel: each tells what the heater does after a restart.
+	await expect(boot.getByRole('radio')).toHaveCount(3);
+	for (const name of ['Stay off', 'Arm AUTO', 'Arm AUTO if it was armed before the restart']) {
+		await expect(boot.getByRole('radio', { name, exact: true })).toBeVisible();
+	}
 	await expectAccessible(page);
-	await boot.getByRole('radio', { name: 'Arm AUTO again after a restart in AUTO' }).check();
+	await boot
+		.getByRole('radio', { name: 'Arm AUTO if it was armed before the restart', exact: true })
+		.check();
 	await group.getByRole('button', { name: 'Save' }).click();
 	await expect(group.getByText('Saved.')).toBeVisible();
 	expect(bodies).toEqual([{ boot_mode: 'last' }]);

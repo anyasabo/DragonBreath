@@ -671,7 +671,7 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
 - **Change:**
   - The follow range: minimum, maximum, and clamp or ignore above the maximum.
   - The filtration band of AUTO: `filter_auto` and `filter_temp_c` (moved from F2).
-  - The boot mode: "Stay off" (`off`), "Arm AUTO" (`auto`), "Arm AUTO again after a restart in AUTO" (`last`). The text under it: "Manual and Dry never start again after a restart. A latched fault keeps the heater off."
+  - The boot mode: "Stay off" (`off`), "Arm AUTO" (`auto`), "Arm AUTO if it was armed before the restart" (`last`). (Changed after phase T: the old label "Arm AUTO again after a restart in AUTO" was not clear. If `params.auto_armed` is set, the firmware arms AUTO. A Manual run that replaced AUTO also sets it.) The text under it: "Manual and Dry never start again after a restart. A latched fault keeps the heater off."
   - The filament zones (`/api/v3/zones`), each input with a `<label>`. If the printer sends a chamber target, hide them.
 - **Acceptance:** A Save sends `boot_mode`.
 - **Test first:** The fixture with `boot_mode: "off"` shows "Stay off" as selected.

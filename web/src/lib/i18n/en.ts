@@ -341,7 +341,7 @@ export const en = {
 	'auto_set.boot': 'After a restart',
 	'auto_set.boot_off': 'Stay off',
 	'auto_set.boot_auto': 'Arm AUTO',
-	'auto_set.boot_last': 'Arm AUTO again after a restart in AUTO',
+	'auto_set.boot_last': 'Arm AUTO if it was armed before the restart',
 	'auto_set.boot_note':
 		'Manual and Dry never start again after a restart. A latched fault keeps the heater off.',
 	'settings.classic_link': 'Open the classic page',

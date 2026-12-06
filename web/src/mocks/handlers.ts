@@ -212,6 +212,7 @@ export function createHandlers(
 	let state = structuredClone(STATES[fixture === 'stream_stopped' ? 'off' : fixture]);
 	options.edit?.(state);
 	let settings = structuredClone(SETTINGS);
+	let zones = structuredClone(ZONES);
 	const info = INFOS[fixture === 'setup_ap' ? 'setup_ap' : 'station'];
 	let streams = 0;
 	let signedIn = false;
@@ -242,7 +243,34 @@ export function createHandlers(
 			};
 			return HttpResponse.json(settings);
 		}),
-		http.get(`${origin}/api/v3/zones`, () => HttpResponse.json(ZONES)),
+		http.get(`${origin}/api/v3/zones`, () => HttpResponse.json(zones)),
+		http.put(`${origin}/api/v3/zones`, async ({ request }) => {
+			if (options.token !== undefined && !signedIn) return error(403, 'auth_failed');
+			const body = (await request.json().catch(() => null)) as Schemas['ZonesPut'] | null;
+			if (body === null) return error(400, 'invalid_setting');
+			const next = structuredClone(zones);
+			for (const name of body.remove ?? []) {
+				const i = next.zones.findIndex((z) => z.name === name);
+				if (i < 0 || next.zones[i]?.custom !== true) {
+					return error(400, 'invalid_setting', { field: 'remove', constraint: 'not_custom' });
+				}
+				next.zones.splice(i, 1);
+			}
+			for (const [i, set] of (body.zones ?? []).entries()) {
+				if (set.target_c > next.max_c) {
+					return error(400, 'invalid_setting', {
+						field: `zones[${String(i)}].target_c`,
+						constraint: 'maximum',
+						limit: next.max_c
+					});
+				}
+				const z = next.zones.find((x) => x.name === set.name);
+				if (z !== undefined) z.target_c = set.target_c;
+				else next.zones.push({ ...set, default_c: 0, custom: true });
+			}
+			zones = next;
+			return HttpResponse.json(zones);
+		}),
 		http.get(`${origin}/api/v3/logs`, () => HttpResponse.json(LOGS)),
 
 		http.post(`${origin}/api/v3/command`, async ({ request }) => {

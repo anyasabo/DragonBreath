@@ -49,7 +49,7 @@
 
 <main>
 	{#if place === 'settings'}
-		<Settings />
+		<Settings doc={snap.doc} />
 	{:else}
 		<Dashboard {snap} />
 	{/if}

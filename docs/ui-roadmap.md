@@ -103,6 +103,7 @@ The old page ([app.html][dc-app]) does these things for DragonBreath. The last c
 
 - The app partition is 1,966,080 bytes ([partitions.csv:11-12][db-partitions]). The notes give a release image of 1.31 MB.
 - The UI file has a limit of 64 KiB after `gzip -9 -n`, and a target of 40 KiB. The old page is 58,402 bytes.
+- After F3, the file is 42,353 bytes, more than the target. Most of the increase is text of the settings: each field tells its range and what it does. Clarity has a higher priority than the target, so the text stays. The limit stays the gate. The settings use one generic form, so each new group adds only its fields and texts.
 - If the image is more than 90 % of the app partition, the build fails.
 
 ## Versions
@@ -662,6 +663,9 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
 - **Acceptance:** A Save sends `boot_mode`.
 - **Test first:** The fixture with `boot_mode: "off"` shows "Stay off" as selected.
 - **Depends on:** F1, C3. **Size:** M.
+- Done: the zones are a second form with its own Save. It sends one `PUT /api/v3/zones` with the changed targets, a new zone and the zones to remove. The device changes all or nothing.
+- Done: "If the printer sends a chamber target" means `source_connected` and `chamber_target_available` (D33). When a printer that is not connected prints again, AUTO can use the zones. Thus the page keeps the zones of a printer that is not connected.
+- Done: the settings groups use one generic form (`SettingsGroup.svelte`): the body and the request are parameters. Thus F4 to F7 add no new form code.
 
 ### F4. Group "Sensors"
 

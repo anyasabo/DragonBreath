@@ -1,9 +1,16 @@
 <script lang="ts">
 	import type { Schemas } from '../api/client';
-	import { checkNumber, type NumberRule } from '../lib/fields';
+	import { checkNumber } from '../lib/fields';
 	import { formatSeconds, formatTemperature } from '../lib/format';
 	import { t } from '../lib/i18n';
-	import { changed, settingErrorText, type Settings, type SettingsPatch } from '../lib/settings';
+	import {
+		changed,
+		checkNumbers,
+		patchSettings,
+		settingErrorText,
+		type Settings,
+		type SettingsPatch
+	} from '../lib/settings';
 	import ConfirmDialog from './ConfirmDialog.svelte';
 	import NumberField from './NumberField.svelte';
 	import SettingsGroup from './SettingsGroup.svelte';
@@ -77,36 +84,35 @@
 			method !== settings.heater_method.value
 	);
 
-	const rule = (s: Schemas['NumberSetting'] | Schemas['FoldbackSetting'], integer: boolean) =>
-		({ min: s.min, max: s.max, integer }) satisfies NumberRule;
-
 	async function build(): Promise<SettingsPatch | null> {
-		const next: Partial<Record<Key, number>> = {};
-		errors = {};
-		for (const s of SPECS) {
-			const c = checkNumber(values[s.key], rule(settings[s.key], s.integer), s.format);
-			if (c.ok) next[s.key] = c.value;
-			else errors[s.key] = c.error;
-		}
+		const keys = SPECS.map((s) => s.key);
+		const spec = (k: Key) => SPECS.find((s) => s.key === k) ?? SPECS[0];
+		const r = checkNumbers(
+			keys,
+			values,
+			settings,
+			(k) => spec(k)?.integer ?? false,
+			(k) => spec(k)?.format ?? formatTemperature
+		);
+		errors = r.errors;
 		let foldback: number | null = null;
 		if (!fbAuto) {
-			const c = checkNumber(fbValue, rule(fb, false), formatTemperature);
+			const c = checkNumber(
+				fbValue,
+				{ min: fb.min, max: fb.max, integer: false },
+				formatTemperature
+			);
 			if (c.ok) foldback = c.value;
 			else errors.foldback_cut_c = c.error;
 		}
-		const first = Object.keys(errors)[0] as Key | 'foldback_cut_c' | undefined;
+		const first = [...keys, 'foldback_cut_c' as const].find((k) => errors[k] !== undefined);
 		if (first !== undefined) {
 			inputs[first]?.focus();
 			return null;
 		}
 		const patch: SettingsPatch = {
-			...changed(next as Record<Key, number>, {
-				max_target_c: settings.max_target_c.value,
-				comms_timeout_s: settings.comms_timeout_s.value,
-				cool_release_c: settings.cool_release_c.value
-			}),
-			...(foldback === fb.value ? {} : { foldback_cut_c: foldback }),
-			...(method === settings.heater_method.value ? {} : { heater_method: method })
+			...changed({ ...r.values, heater_method: method }, settings),
+			...(foldback === fb.value ? {} : { foldback_cut_c: foldback })
 		};
 		// A wrong foldback cut can latch a fault: ask first.
 		if ('foldback_cut_c' in patch && (ask === undefined || !(await ask()))) return null;
@@ -125,7 +131,15 @@
 	}
 </script>
 
-<SettingsGroup id="safety" title={t('safety.title')} {dirty} {build} {onsaved} {onfielderror}>
+<SettingsGroup
+	id="safety"
+	title={t('safety.title')}
+	{dirty}
+	{build}
+	submit={patchSettings}
+	{onsaved}
+	{onfielderror}
+>
 	{#snippet description()}
 		<p>
 			{t('safety.cutoffs', {

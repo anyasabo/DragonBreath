@@ -10,7 +10,7 @@
 	import { t } from '../lib/i18n';
 	import type { LiveSnapshot } from '../lib/live';
 
-	import { groupHref } from '../lib/route';
+	import { sectionHref } from '../lib/route';
 
 	// `setup`: the setup access point serves the page (network_mode "ap"): the setup steps
 	// come first (F7).
@@ -41,9 +41,13 @@
 		<h2 id="setup-title">{t('setup.title')}</h2>
 		<p>{t('setup.intro')}</p>
 		<ol>
-			<li><a href={groupHref('security')}>{t('setup.token')}</a>. {t('setup.token_text')}</li>
-			<li><a href={groupHref('network')}>{t('setup.wifi')}</a>. {t('setup.wifi_text')}</li>
-			<li><a href={groupHref('services')}>{t('setup.printer')}</a>. {t('setup.printer_text')}</li>
+			<li><a href={sectionHref('security')}>{t('setup.token')}</a>. {t('setup.token_text')}</li>
+			<li><a href={sectionHref('network')}>{t('setup.wifi')}</a>. {t('setup.wifi_text')}</li>
+			<li>
+				<a href={sectionHref('network', 'services')}>{t('setup.printer')}</a>. {t(
+					'setup.printer_text'
+				)}
+			</li>
 		</ol>
 	</section>
 {/if}

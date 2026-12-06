@@ -174,8 +174,21 @@ export function requestBodies(page: Page, method: string, path: string): unknown
 	return bodies;
 }
 
-/** Open the Settings place with the link of the navigation. */
-export async function openSettings(page: Page): Promise<void> {
+/**
+ * Open the Settings place with the link of the navigation. With `section`, open that section
+ * of Settings with its link in the list (D40), for example "Heating".
+ */
+export async function openSettings(page: Page, section?: string): Promise<void> {
 	await page.getByRole('link', { name: 'Settings', exact: true }).click();
 	await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeFocused();
+	if (section !== undefined) await openSection(page, section);
+}
+
+/** Open a section of Settings with its link in the list or the side menu (D40). */
+export async function openSection(page: Page, section: string): Promise<void> {
+	await page
+		.getByRole('navigation', { name: 'Settings sections' })
+		.getByRole('link', { name: new RegExp(`^${section}`) })
+		.click();
+	await expect(page.getByRole('heading', { level: 2, name: section, exact: true })).toBeFocused();
 }

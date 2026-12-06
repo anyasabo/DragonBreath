@@ -17,7 +17,7 @@ test('a factory reset sends nothing before the typed word is correct', async ({
 }) => {
 	await openFixture(page, network, 'off');
 	const bodies = requestBodies(page, 'POST', '/api/v3/device/factory-reset');
-	await openSettings(page);
+	await openSettings(page, 'Device and firmware');
 	const group = page.getByRole('region', { name: 'Device' });
 	await group.getByRole('button', { name: 'Factory reset' }).click();
 	const dialog = page.getByRole('dialog', { name: 'Reset the heater to the factory settings?' });
@@ -47,7 +47,7 @@ test('"Restart" asks first, and the heater refuses it while it heats', async ({
 }) => {
 	await openFixture(page, network, 'manual');
 	const bodies = requestBodies(page, 'POST', '/api/v3/device/restart');
-	await openSettings(page);
+	await openSettings(page, 'Device and firmware');
 	const group = page.getByRole('region', { name: 'Device' });
 	await expect(group).toContainText(
 		'The heater refuses a restart, a boot of the other slot and a factory reset while a mode is on or the heater heats. Turn off the heater first.'
@@ -63,7 +63,7 @@ test('"Restart" asks first, and the heater refuses it while it heats', async ({
 
 test('the firmware, the device ID and the other slot', async ({ page, network }) => {
 	await openFixture(page, network, 'off');
-	await openSettings(page);
+	await openSettings(page, 'Device and firmware');
 	const group = page.getByRole('region', { name: 'Device' });
 	await expect(group).toContainText('Firmware: v1.2.3 (release build)');
 	await expect(group).toContainText('Device ID: dragonbreath-a060ac');
@@ -96,7 +96,7 @@ test('the unit and the LEDs go in one save, and the unit applies at once', async
 }) => {
 	await openFixture(page, network, 'off');
 	const bodies = requestBodies(page, 'PATCH', '/api/v3/settings');
-	await openSettings(page);
+	await openSettings(page, 'Device and firmware');
 	const group = page.getByRole('region', { name: 'Device' });
 	await expect(group.getByRole('checkbox', { name: 'LEDs of the heater' })).toBeChecked();
 	await group.getByRole('checkbox', { name: 'LEDs of the heater' }).uncheck();
@@ -111,7 +111,7 @@ test('the unit and the LEDs go in one save, and the unit applies at once', async
 test('the theme is a setting of this browser and sends nothing', async ({ page, network }) => {
 	await openFixture(page, network, 'off');
 	const bodies = requestBodies(page, 'PATCH', '/api/v3/settings');
-	await openSettings(page);
+	await openSettings(page, 'Device and firmware');
 	const theme = page.getByRole('group', { name: 'Theme of this browser' });
 	await expect(theme.getByRole('radio', { name: 'As the system' })).toBeChecked();
 	await theme.getByRole('radio', { name: 'Dark' }).check();

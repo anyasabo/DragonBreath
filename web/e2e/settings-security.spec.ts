@@ -15,7 +15,7 @@ test('no token: "Set the token" asks first, then the page asks for the sign-in',
 }) => {
 	await openFixture(page, network, 'off');
 	const bodies = requestBodies(page, 'POST', '/api/v3/token');
-	await openSettings(page);
+	await openSettings(page, 'Security');
 	const group = page.getByRole('region', { name: 'Security' });
 	await expect(group).toContainText(
 		'No control token is set. Each device on the network can control the heater.'
@@ -43,7 +43,7 @@ test('no token: "Set the token" asks first, then the page asks for the sign-in',
 test('a token with a space shows its error and sends nothing', async ({ page, network }) => {
 	await openFixture(page, network, 'off');
 	const bodies = requestBodies(page, 'POST', '/api/v3/token');
-	await openSettings(page);
+	await openSettings(page, 'Security');
 	const group = page.getByRole('region', { name: 'Security' });
 	await group.getByLabel('New control token', { exact: true }).fill('two words');
 	await group.getByRole('button', { name: 'Set the token' }).click();
@@ -59,7 +59,7 @@ test('"Sign out" ends the session of this browser', async ({ page, network }) =>
 	page.on('request', (r) => {
 		if (r.method() === 'DELETE' && r.url().endsWith('/api/v3/session')) ends.push(r.url());
 	});
-	await openSettings(page);
+	await openSettings(page, 'Security');
 	const group = page.getByRole('region', { name: 'Security' });
 	await group.getByLabel('Control token', { exact: true }).fill('abc');
 	await group.getByRole('button', { name: 'Sign in' }).click();
@@ -71,7 +71,7 @@ test('"Sign out" ends the session of this browser', async ({ page, network }) =>
 test('"Remove the token" asks first', async ({ page, network }) => {
 	await openFixture(page, network, 'off', { token: 'abc' });
 	const bodies = requestBodies(page, 'POST', '/api/v3/token');
-	await openSettings(page);
+	await openSettings(page, 'Security');
 	const group = page.getByRole('region', { name: 'Security' });
 	await group.getByLabel('Control token', { exact: true }).fill('abc');
 	await group.getByRole('button', { name: 'Sign in' }).click();

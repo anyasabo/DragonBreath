@@ -98,7 +98,7 @@
 </script>
 
 <section class="card" aria-labelledby="network-title">
-	<h2 id="network-title" tabindex="-1">{t('network.title')}</h2>
+	<h3 id="network-title" tabindex="-1">{t('network.title')}</h3>
 	{#if prov.doc === null}
 		<p>{t('network.load_help')}</p>
 		{#if prov.error !== null}

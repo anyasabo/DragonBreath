@@ -15,7 +15,7 @@ test('"Apply the swap" without a stored wrong_roles result shows the text of the
 }) => {
 	await openFixture(page, network, 'off');
 	const bodies = requestBodies(page, 'POST', '/api/v3/first-heat');
-	await openSettings(page);
+	await openSettings(page, 'Sensors');
 	const group = page.getByRole('region', { name: 'Sensors' });
 	await group.getByRole('button', { name: 'Apply the swap' }).click();
 	const dialog = page.getByRole('dialog', { name: 'Apply the swap?' });
@@ -33,7 +33,7 @@ test('the offsets show the reading of the sensor, and Save sends them', async ({
 }) => {
 	await openFixture(page, network, 'off');
 	const bodies = requestBodies(page, 'PATCH', '/api/v3/settings');
-	await openSettings(page);
+	await openSettings(page, 'Sensors');
 	const group = page.getByRole('region', { name: 'Sensors' });
 	const chamber = group.getByLabel('Chamber sensor offset', { exact: true });
 	await expect(chamber).toHaveValue('0');
@@ -50,7 +50,7 @@ test('the offsets show the reading of the sensor, and Save sends them', async ({
 
 test('a swap that is saved but not active shows "Restart required"', async ({ page, network }) => {
 	await openFixture(page, network, 'off');
-	await openSettings(page);
+	await openSettings(page, 'Sensors');
 	const group = page.getByRole('region', { name: 'Sensors' });
 	await expect(group.getByText('Restart required')).toHaveCount(0);
 	await group
@@ -71,7 +71,7 @@ test('a stored wrong_roles result shows the advice, and "Run the check again" as
 }) => {
 	await openFixture(page, network, 'first_heat_wrong_roles');
 	const bodies = requestBodies(page, 'POST', '/api/v3/first-heat');
-	await openSettings(page);
+	await openSettings(page, 'Sensors');
 	const group = page.getByRole('region', { name: 'Sensors' });
 	await expect(group).toContainText('Stored result: the sensors can be in the wrong plugs.');
 	await expect(group).toContainText('Check the plugs first.');

@@ -7,7 +7,7 @@ test('an entry with only uptime_ms shows a clock time', async ({ page, network }
 	await page.clock.setFixedTime(new Date('2026-12-06T12:00:00Z'));
 	await openFixture(page, network, 'off');
 	await page.route('**/api/v3/logs', (route) => route.fulfill({ json: noClock }));
-	await openSettings(page);
+	await openSettings(page, 'Log');
 	const group = page.getByRole('region', { name: 'Event log' });
 	await group.getByRole('button', { name: 'Show the log' }).click();
 	const rows = group.getByRole('row');
@@ -25,7 +25,7 @@ test('an entry with only uptime_ms shows a clock time', async ({ page, network }
 
 test('the links to the pages of the firmware', async ({ page, network }) => {
 	await openFixture(page, network, 'off');
-	await openSettings(page);
+	await openSettings(page, 'Log');
 	const group = page.getByRole('region', { name: 'Event log' });
 	for (const href of ['/console', '/diag', '/km-config', '/metrics']) {
 		await expect(group.locator(`a[href="${href}"]`)).toHaveCount(1);

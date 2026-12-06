@@ -16,7 +16,7 @@ test('the boot mode "off" shows "Stay off" as selected, and Save sends boot_mode
 }) => {
 	await openFixture(page, network, 'off');
 	const bodies = requestBodies(page, 'PATCH', '/api/v3/settings');
-	await openSettings(page);
+	await openSettings(page, 'Heating');
 	const group = page.getByRole('region', { name: 'AUTO and power loss' });
 	const boot = group.getByRole('group', { name: 'After a restart' });
 	await expect(boot.getByRole('radio', { name: 'Stay off' })).toBeChecked();
@@ -33,7 +33,7 @@ test('the boot mode "off" shows "Stay off" as selected, and Save sends boot_mode
 test('the follow range and the filtration band', async ({ page, network }) => {
 	await openFixture(page, network, 'off');
 	const bodies = requestBodies(page, 'PATCH', '/api/v3/settings');
-	await openSettings(page);
+	await openSettings(page, 'Heating');
 	const group = page.getByRole('region', { name: 'AUTO and power loss' });
 	await expect(group.getByLabel('Lowest printer target', { exact: true })).toHaveValue('40');
 	await expect(group.getByLabel('Highest printer target', { exact: true })).toHaveValue('70');
@@ -63,7 +63,7 @@ test('a lowest target above the highest shows its error and sends nothing', asyn
 }) => {
 	await openFixture(page, network, 'off');
 	const bodies = requestBodies(page, 'PATCH', '/api/v3/settings');
-	await openSettings(page);
+	await openSettings(page, 'Heating');
 	const group = page.getByRole('region', { name: 'AUTO and power loss' });
 	await group.getByLabel('Lowest printer target', { exact: true }).fill('65');
 	await group.getByLabel('Highest printer target', { exact: true }).fill('50');
@@ -80,7 +80,7 @@ test('a printer with no chamber target: the zones, each with a label', async ({
 }) => {
 	await openFixture(page, network, 'off_klipper');
 	const bodies = requestBodies(page, 'PUT', '/api/v3/zones');
-	await openSettings(page);
+	await openSettings(page, 'Heating');
 	const zones = page.getByRole('region', { name: 'Filament zones' });
 	await expect(zones.getByLabel('ABS', { exact: true })).toHaveValue('50');
 	await expect(zones.getByLabel('PCTG', { exact: true })).toHaveValue('40');
@@ -106,7 +106,7 @@ test('a printer with no chamber target: the zones, each with a label', async ({
 
 test('a printer with a chamber target: no zones', async ({ page, network }) => {
 	await openFixture(page, network, 'off');
-	await openSettings(page);
+	await openSettings(page, 'Heating');
 	await expect(page.getByRole('region', { name: 'AUTO and power loss' })).toBeVisible();
 	await expect(page.getByRole('region', { name: 'Filament zones' })).toHaveCount(0);
 	await expect(

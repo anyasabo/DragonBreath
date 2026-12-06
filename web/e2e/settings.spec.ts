@@ -17,7 +17,7 @@ test('a change sends nothing before Save, and Save shows the value of the device
 }) => {
 	await openFixture(page, network, 'off');
 	const bodies = requestBodies(page, 'PATCH', '/api/v3/settings');
-	await openSettings(page);
+	await openSettings(page, 'Heating');
 	const group = page.getByRole('region', { name: 'Safety' });
 	const max = group.getByLabel('Maximum target', { exact: true });
 	await expect(max).toHaveValue('70');
@@ -48,7 +48,7 @@ test('a change sends nothing before Save, and Save shows the value of the device
 test('a value out of range shows its error and sends nothing', async ({ page, network }) => {
 	await openFixture(page, network, 'off');
 	const bodies = requestBodies(page, 'PATCH', '/api/v3/settings');
-	await openSettings(page);
+	await openSettings(page, 'Heating');
 	const group = page.getByRole('region', { name: 'Safety' });
 	const max = group.getByLabel('Maximum target', { exact: true });
 	await max.fill('99');
@@ -61,7 +61,7 @@ test('a value out of range shows its error and sends nothing', async ({ page, ne
 
 test('a field error of the device shows next to its field', async ({ page, network }) => {
 	await openFixture(page, network, 'off');
-	await openSettings(page);
+	await openSettings(page, 'Heating');
 	network.use(
 		http.patch(`${test.info().project.use.baseURL ?? ''}/api/v3/settings`, () =>
 			HttpResponse.json(
@@ -81,7 +81,7 @@ test('a field error of the device shows next to its field', async ({ page, netwo
 test('a 403 shows the sign-in, and the save goes once after it', async ({ page, network }) => {
 	await openFixture(page, network, 'off', { token: 'secret' });
 	const bodies = requestBodies(page, 'PATCH', '/api/v3/settings');
-	await openSettings(page);
+	await openSettings(page, 'Heating');
 	const group = page.getByRole('region', { name: 'Safety' });
 	await group.getByLabel('Maximum target', { exact: true }).fill('60');
 	await group.getByRole('button', { name: 'Save' }).click();
@@ -98,7 +98,7 @@ test('the settings do not load: the error and "Try again"', async ({ page, netwo
 			HttpResponse.json({ error: 'internal' }, { status: 500 })
 		)
 	);
-	await openSettings(page);
+	await openSettings(page, 'Heating');
 	await expect(page.getByRole('alert')).toContainText('internal error');
 	await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
 	await expectAccessible(page);
@@ -109,7 +109,7 @@ test('each safety field has a label, the bounds of the device and a unit', async
 	network
 }) => {
 	await openFixture(page, network, 'off');
-	await openSettings(page);
+	await openSettings(page, 'Heating');
 	const group = page.getByRole('region', { name: 'Safety' });
 	const field = (label: string) => group.getByLabel(label, { exact: true });
 	await expect(field('Maximum target')).toHaveValue('70');
@@ -137,7 +137,7 @@ test('each safety field has a label, the bounds of the device and a unit', async
 test('a change of the foldback cut asks first in a dialog', async ({ page, network }) => {
 	await openFixture(page, network, 'off');
 	const bodies = requestBodies(page, 'PATCH', '/api/v3/settings');
-	await openSettings(page);
+	await openSettings(page, 'Heating');
 	const group = page.getByRole('region', { name: 'Safety' });
 	await group.getByRole('checkbox', { name: /^Use the value of the board/ }).uncheck();
 	await group.getByLabel('Foldback cut', { exact: true }).fill('98');
@@ -164,7 +164,7 @@ test('a change of the foldback cut asks first in a dialog', async ({ page, netwo
 test('the heater method and the watchdog go in one save', async ({ page, network }) => {
 	await openFixture(page, network, 'off');
 	const bodies = requestBodies(page, 'PATCH', '/api/v3/settings');
-	await openSettings(page);
+	await openSettings(page, 'Heating');
 	const group = page.getByRole('region', { name: 'Safety' });
 	await group.getByRole('radio', { name: 'PID (experimental)' }).check();
 	await group.getByLabel('Communication watchdog', { exact: true }).fill('60');

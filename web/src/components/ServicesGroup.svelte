@@ -112,7 +112,7 @@
 </script>
 
 <section class="card" aria-labelledby="services-title">
-	<h2 id="services-title" tabindex="-1">{t('services.title')}</h2>
+	<h3 id="services-title" tabindex="-1">{t('services.title')}</h3>
 	{#if prov.doc === null}
 		<p>{t('services.load_help')}</p>
 		{#if prov.error !== null}

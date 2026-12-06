@@ -1,6 +1,6 @@
 // The findings of the review after F9: a build that needs a token, the read setting with no
 // token, and the release check after off and on.
-import { expect, openFixture, openSettings, requestBodies, test } from './fixtures';
+import { expect, openFixture, openSection, openSettings, requestBodies, test } from './fixtures';
 
 test('a build that needs a token: the setup steps start with the token', async ({
 	page,
@@ -14,6 +14,7 @@ test('a build that needs a token: the setup steps start with the token', async (
 		'Set the token now, before the heater joins your network.'
 	);
 	// The token field of the product schema is not in the form: the group Security sets it.
+	await openSection(page, 'Network');
 	const services = page.getByRole('region', { name: 'Printer and services' });
 	await expect(services.getByLabel('Source', { exact: true })).toBeVisible();
 	await expect(services.getByLabel(/Control token/)).toHaveCount(0);
@@ -25,7 +26,7 @@ test('a build that needs a token, on the LAN: a refused token tells why', async 
 	network
 }) => {
 	await openFixture(page, network, 'off', { tokenRequired: true });
-	await openSettings(page);
+	await openSettings(page, 'Security');
 	const group = page.getByRole('region', { name: 'Security' });
 	await expect(group).toContainText('It accepts the first token only from its setup access point.');
 	await group.getByLabel('New control token', { exact: true }).fill('secret-1');
@@ -47,7 +48,7 @@ test('the read setting stays on with no token: the checkbox can turn it off', as
 		}
 	});
 	const bodies = requestBodies(page, 'PATCH', '/api/v3/settings');
-	await openSettings(page);
+	await openSettings(page, 'Security');
 	const group = page.getByRole('region', { name: 'Security' });
 	const box = group.getByRole('checkbox', { name: /^The reads also need the token/ });
 	await expect(box).toBeChecked();
@@ -73,7 +74,7 @@ test('the release check: off, then on, asks again after a failed check', async (
 			i.firmware = 'v1.2.3';
 		}
 	});
-	await openSettings(page);
+	await openSettings(page, 'Device and firmware');
 	const group = page.getByRole('region', { name: 'Firmware' });
 	await expect(group).toContainText('could not get the latest release');
 	const box = group.getByRole('checkbox', { name: /^Ask GitHub/ });

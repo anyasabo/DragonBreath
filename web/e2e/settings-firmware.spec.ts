@@ -24,7 +24,7 @@ async function github(page: Page, release: object = RELEASE): Promise<string[]> 
 test('a second load within a day sends no GitHub request', async ({ page, network }) => {
 	const urls = await github(page);
 	await openFixture(page, network, 'off');
-	await openSettings(page);
+	await openSettings(page, 'Device and firmware');
 	const group = page.getByRole('region', { name: 'Firmware' });
 	await expect(group).toContainText('Version v1.3.0 is available.');
 	await expect(group.getByText(RELEASE.name, { exact: true })).toBeVisible();
@@ -45,7 +45,7 @@ test('with the release check off, no request goes to GitHub', async ({ page, net
 			s.ui.update_check.value = false;
 		}
 	});
-	await openSettings(page);
+	await openSettings(page, 'Device and firmware');
 	const group = page.getByRole('region', { name: 'Firmware' });
 	await expect(
 		group.getByRole('checkbox', { name: 'Ask GitHub once a day for a new release' })
@@ -65,7 +65,7 @@ test('a development build shows "Development build. No update check."', async ({
 			i.firmware = '9fef603';
 		}
 	});
-	await openSettings(page);
+	await openSettings(page, 'Device and firmware');
 	await expect(page.getByRole('region', { name: 'Firmware' })).toContainText(
 		'Development build. No update check.'
 	);
@@ -75,7 +75,7 @@ test('a development build shows "Development build. No update check."', async ({
 test('the same version: the firmware is the latest release', async ({ page, network }) => {
 	await github(page, { ...RELEASE, tag_name: 'v1.2.3', name: 'v1.2.3' });
 	await openFixture(page, network, 'off');
-	await openSettings(page);
+	await openSettings(page, 'Device and firmware');
 	await expect(page.getByRole('region', { name: 'Firmware' })).toContainText(
 		'This firmware is the latest release (v1.2.3).'
 	);
@@ -91,7 +91,7 @@ test('an update asks first, uploads the file and loads the page with the new fir
 	page.on('request', (r) => {
 		if (r.method() === 'POST' && r.url().endsWith('/api/v1/system/update')) uploads.push(r.url());
 	});
-	await openSettings(page);
+	await openSettings(page, 'Device and firmware');
 	const group = page.getByRole('region', { name: 'Firmware' });
 	await group.getByLabel('Firmware file (.bin)', { exact: true }).setInputFiles({
 		name: 'dragonbreath.bin',
@@ -114,7 +114,7 @@ test('an update asks first, uploads the file and loads the page with the new fir
 test('the heater refuses an update while a mode is on', async ({ page, network }) => {
 	await github(page);
 	await openFixture(page, network, 'manual');
-	await openSettings(page);
+	await openSettings(page, 'Device and firmware');
 	const group = page.getByRole('region', { name: 'Firmware' });
 	await group.getByLabel('Firmware file (.bin)', { exact: true }).setInputFiles({
 		name: 'dragonbreath.bin',

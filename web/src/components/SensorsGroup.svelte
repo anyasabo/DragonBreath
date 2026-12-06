@@ -126,6 +126,7 @@
 
 <SettingsGroup
 	id="sensors"
+	titleHidden
 	title={t('sensors.title')}
 	{dirty}
 	{build}

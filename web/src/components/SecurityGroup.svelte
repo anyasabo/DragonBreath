@@ -122,6 +122,7 @@
 
 <SettingsGroup
 	id="security"
+	titleHidden
 	title={t('security.title')}
 	{dirty}
 	{build}

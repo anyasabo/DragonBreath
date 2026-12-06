@@ -66,6 +66,7 @@ All by Anya, 2026-12-05.
 - D38. `GET /api/v3/session` (an addition to v3) tells `token_set`, `token_required` and `signed_in`. It is open, as the login. The answer of a login already tells this. The page shows the sign-in, the sign-out and the token form from it, and never guesses the state from a 403. (Agent decision 2026-12-06, F7.)
 
 - D39. The UI file has a hard limit of 96 KiB after gzip, and no target. The 40 KiB target and the 64 KiB limit had no real constraint. The release image uses about 1.37 MB of the 1.97 MB app partition. The device sends the page with an ETag, so a browser loads it again only after a firmware change. The limit stops an accidental large increase. `mise run size:ui` prints the gzip size of the page and of its main parts. CI has no size report now. (Anya, 2026-12-06.)
+- D40. Settings has one page for each section, as in Home Assistant and Fluidd: Heating, Sensors, Network, Security, Device and firmware, Log. `#/settings` shows the list of the sections. `#/settings/SECTION` shows one section, and `#/settings/SECTION/GROUP` puts the focus on one group of it. On a phone, a section has a link back to the list. On a desktop, a side menu with the sections is next to the section. Each group keeps its own Save. The groups of all sections stay in the DOM. Only the current section is visible. Thus an edit stays after a change of the section. (Anya, 2026-12-06. The details are agent decisions.)
 
 ## Feature parity
 
@@ -682,7 +683,7 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
 - **Acceptance:** "Apply the swap" without a stored `wrong_roles` result shows the text of the 409.
 - **Test first:** That 409 test.
 - **Depends on:** F1, C5. **Size:** M.
-- Done: the link of the banner "Check the sensors" opens `#/settings/sensors` and puts the focus on the heading of the group. A link `#/settings/GROUP` opens any group.
+- Done: the link of the banner "Check the sensors" opens `#/settings/sensors` and puts the focus on the heading of the group. (Changed by D40: `#/settings/sensors` is the section Sensors, and `#/settings/SECTION/GROUP` puts the focus on a group.)
 - Done: "Run the check again" and "Apply the swap" each ask first in a dialog. Their result shows next to the buttons.
 
 ### F5. Group "Device"
@@ -726,10 +727,10 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
 - **Test first:** A page load in station mode sends no request to `/api/v1/provisioning`.
 - **Depends on:** F1, C9. **Size:** L.
 - Done: the group Security uses `GET /api/v3/session` (D38). Set the token and Remove the token each ask first: all sessions end. The setting `read_auth` is off until a token is set.
-- Done: the groups "Wi-Fi and access point" and "Printer and services" share one load of `GET /api/v1/provisioning`. The load starts in AP mode, at a link `#/settings/network` or `#/settings/services`, or at the button of a group. The client sends the header `X-DragonBreath-Auth` also on a v1 read, because `dc_portal.c` `require_auth()` checks it on a read.
+- Done: the groups "Wi-Fi and access point" and "Printer and services" share one load of `GET /api/v1/provisioning`. The load starts in AP mode, at a link `#/settings/network` or `#/settings/services`, or at the button of a group. The client sends the header `X-DragonBreath-Auth` also on a v1 read, because `dc_portal.c` `require_auth()` checks it on a read. Changed by D40: the load starts in AP mode, or at the start of the section Network.
 - Done: a Wi-Fi join and a save of the access point each ask first, tell that the heater restarts, and give the address after the restart. The access point cannot keep its password: a blank password sets the default password of the firmware, and the dialog tells it. If the access point mode is `off`, the join dialog tells that no recovery access point starts.
 - Done: OpenAPI had no `fallback` in the `ap_mode` enums, but `dc_wifi_ap_mode_to_str()` sends it and the classic page offers it. The enums now have it. The page offers `temp`, `always` and `fallback`, as the classic page does. When the device has `off`, the page also offers it.
-- Done: in AP mode, the Dashboard shows the setup steps first, and Settings shows the network groups first. The page knows AP mode from `GET /api/v3/info`.
+- Done: in AP mode, the Dashboard shows the setup steps first, and Settings shows the network groups first. (Changed by D40: the list of the sections has Network first.) The page knows AP mode from `GET /api/v3/info`.
 
 ### F8. Event log and firmware pages
 
@@ -755,6 +756,17 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
   - The device counts `uptime_ms` in a `uint32_t`, which wraps after 49.7 days. The page computes the age modulo 2^32. OpenAPI tells it.
   - The texts of the network dialogs claimed that the access point stops and that a heating mode stays off after the restart. The dialogs now tell the setting "After a restart". The firmware dialog tells that a stock firmware has its own page.
   - Three text fields and the selects had no style: they were less than 44 px high. Sign out shows a failure, and a scan that fails or does not end shows a message.
+
+### F10. Settings sections (D40)
+
+- **Change:** Settings has the list of the sections and one page for each section: Heating (Safety, AUTO and power loss, Filament zones), Sensors, Network (Wi-Fi and access point, Printer and services), Security, Device and firmware (Device, Firmware), Log.
+- **Acceptance:** Each section has its own URL. The back button of the browser works. A link opens a section or a group. Zero axe violations on the list and on each section, at 390 and 1280 px, in both themes.
+- **Test first:** `web/e2e/settings-layout.spec.ts`. Before the change, 10 of its 12 tests failed.
+- **Depends on:** phase F. **Size:** S.
+- Done: `src/lib/route.ts` has the sections. The heading of a section is an `<h2>`, and the heading of a group is an `<h3>`. The groups Sensors and Security are the only group of their section, so their heading is visually hidden: it names the region for a screen reader.
+- Done: at its start, the section Network loads `GET /api/v1/provisioning`. The list and the other sections send no request to the v1 routes.
+- Done: the link "Settings" of the top bar has `aria-current="page"` on the list, and `aria-current="true"` in a section. The side menu marks the section with `aria-current="page"`.
+- Done: the screenshots of the list and of each section (phone 390x844 and desktop 1280x800, light and dark) are in the session scratchpad, folder `ui-shots/layout`.
 
 ## Phase A: accessibility verification
 

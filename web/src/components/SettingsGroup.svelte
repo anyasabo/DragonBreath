@@ -21,7 +21,8 @@
 		onfailed,
 		children,
 		description,
-		after
+		after,
+		titleHidden = false
 	}: {
 		id: string;
 		title: string;
@@ -42,6 +43,11 @@
 		description?: Snippet;
 		/** Controls after the form that the Save does not send: the theme, a device action. */
 		after?: Snippet;
+		/**
+		 * The section has this group only, and its heading has the same text (D40). The heading
+		 * stays for a screen reader and names the region.
+		 */
+		titleHidden?: boolean;
 	} = $props();
 
 	const runner = new RequestRunner<T>(getLive(), {
@@ -60,7 +66,7 @@
 </script>
 
 <section class="card" aria-labelledby="{id}-title">
-	<h2 id="{id}-title" tabindex="-1">{title}</h2>
+	<h3 id="{id}-title" tabindex="-1" class:visually-hidden={titleHidden}>{title}</h3>
 	{@render description?.()}
 	<form
 		novalidate

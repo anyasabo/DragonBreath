@@ -32,11 +32,10 @@
 	const place = $derived(route.place);
 
 	// After a change of the place, the focus goes to the heading of the new place, so that a
-	// screen reader tells it. With a group, Settings puts the focus on the heading of the
-	// group when the settings are loaded.
+	// screen reader tells it. A section of Settings puts the focus on its own heading (D40).
 	async function onHashChange(): Promise<void> {
 		route = routeOf(location.hash);
-		if (route.group !== null) return;
+		if (route.section !== null) return;
 		await tick();
 		document.getElementById(`${route.place}-title`)?.focus();
 	}
@@ -51,7 +50,11 @@
 			<a href={PLACE_HREF.dashboard} aria-current={place === 'dashboard' ? 'page' : undefined}>
 				{t('place.dashboard')}
 			</a>
-			<a href={PLACE_HREF.settings} aria-current={place === 'settings' ? 'page' : undefined}>
+			<!-- In a section of Settings, the side menu marks the page, and this link marks the place. -->
+			<a
+				href={PLACE_HREF.settings}
+				aria-current={place !== 'settings' ? undefined : route.section === null ? 'page' : 'true'}
+			>
 				{t('place.settings')}
 			</a>
 		</nav>
@@ -61,7 +64,7 @@
 
 <main>
 	{#if place === 'settings'}
-		<Settings doc={snap.doc} group={route.group} {setup} />
+		<Settings doc={snap.doc} section={route.section} group={route.group} {setup} />
 	{:else}
 		<Dashboard {snap} {setup} />
 	{/if}
@@ -114,7 +117,7 @@
 	}
 
 	/* The current place: bold text and an underline, not color alone. */
-	nav a[aria-current='page'] {
+	nav a[aria-current] {
 		font-weight: 700;
 		text-decoration: underline;
 		text-decoration-thickness: 3px;

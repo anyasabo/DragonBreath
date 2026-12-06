@@ -22,7 +22,8 @@ body {
 
 h1,
 h2,
-h3 {
+h3,
+h4 {
 	line-height: 1.25;
 	margin: 0;
 }
@@ -31,7 +32,12 @@ h2 {
 	font-size: 1.25rem;
 }
 
+/* The heading of a settings group in a section of Settings (D40). */
 h3 {
+	font-size: 1.125rem;
+}
+
+h4 {
 	font-size: 1rem;
 }
 
@@ -189,4 +195,11 @@ input:disabled {
 /* A file field: a target of at least 44 px high (WCAG 2.5.8). */
 input[type='file'] {
 	min-height: 2.75rem;
+}
+
+/* A heading that gets the focus after a navigation (tabindex="-1"): the focus ring goes
+   around its text, not around the full width of the column. */
+:is(h2, h3)[tabindex='-1'] {
+	justify-self: start;
+	max-width: 100%;
 }

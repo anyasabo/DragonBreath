@@ -1,10 +1,12 @@
 // The groups "Wi-Fi and access point" and "Printer and services" (roadmap F7). They use the v1
 // portal routes. The page loads GET /api/v1/provisioning only in AP mode or when the person
-// opens a group: in station mode, the scan and the product schema cost the device time.
+// opens the section Network (D40): in station mode, the scan and the product schema cost the
+// device time.
 import {
 	expect,
 	expectAccessible,
 	openFixture,
+	openSection,
 	openSettings,
 	requestBodies,
 	test
@@ -21,14 +23,12 @@ test('a page load in station mode sends no request to /api/v1/provisioning', asy
 		if (r.url().includes(PROVISIONING)) urls.push(r.url());
 	});
 	await openFixture(page, network, 'off');
-	await openSettings(page);
-	await expect(page.getByRole('region', { name: 'Wi-Fi and access point' })).toBeVisible();
-	await expect(page.getByRole('heading', { name: 'Security' })).toBeVisible();
+	// The list and the other sections send no request (D40).
+	await openSettings(page, 'Security');
+	await openSection(page, 'Device and firmware');
 	expect(urls).toEqual([]);
-	await page
-		.getByRole('region', { name: 'Wi-Fi and access point' })
-		.getByRole('button', { name: 'Show the network settings' })
-		.click();
+	// The person opens the section Network: that is the request to see the network settings.
+	await openSection(page, 'Network');
 	await expect(page.getByRole('radio', { name: /^HomeNet/ })).toBeVisible();
 	expect(urls).toHaveLength(1);
 });
@@ -98,9 +98,8 @@ test('the access point settings ask first, because the heater restarts', async (
 }) => {
 	await openFixture(page, network, 'off');
 	const bodies = requestBodies(page, 'POST', '/api/v1/provisioning/ap');
-	await openSettings(page);
+	await openSettings(page, 'Network');
 	const group = page.getByRole('region', { name: 'Wi-Fi and access point' });
-	await group.getByRole('button', { name: 'Show the network settings' }).click();
 	await expect(group.getByLabel('Access point name', { exact: true })).toHaveValue(
 		'DragonBreath-a060ac'
 	);
@@ -124,9 +123,8 @@ test('the product sections: each field has a label, a source shows its section',
 }) => {
 	await openFixture(page, network, 'off');
 	const bodies = requestBodies(page, 'POST', '/api/v1/provisioning/product');
-	await openSettings(page);
+	await openSettings(page, 'Network');
 	const group = page.getByRole('region', { name: 'Printer and services' });
-	await group.getByRole('button', { name: 'Show the printer settings' }).click();
 	await expect(group.getByLabel('Source', { exact: true })).toHaveValue('5');
 	await expect(group.getByLabel('Printer host', { exact: true })).toHaveValue('core-one.local');
 	await expect(group.getByRole('group', { name: 'Bambu LAN' })).toHaveCount(0);
@@ -155,9 +153,8 @@ test('a token with no session: the network settings ask for the sign-in', async 
 	network
 }) => {
 	await openFixture(page, network, 'off', { token: 'abc' });
-	await openSettings(page);
+	await openSettings(page, 'Network');
 	const group = page.getByRole('region', { name: 'Wi-Fi and access point' });
-	await group.getByRole('button', { name: 'Show the network settings' }).click();
 	await expect(group.getByRole('alert')).toHaveText(
 		'The heater refused the request: it needs the control token. The group Security tells the state of the token and has the sign-in.'
 	);

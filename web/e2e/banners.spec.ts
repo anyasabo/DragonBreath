@@ -73,7 +73,7 @@ test('a first-heat result that needs action links to the group Sensors', async (
 	await expect(banner).toContainText('Check the plugs first.');
 	await expectAccessible(page);
 	await banner.getByRole('link', { name: 'Open the sensor settings' }).click();
-	await expect(page.getByRole('heading', { name: 'Sensors', exact: true })).toBeFocused();
+	await expect(page.getByRole('heading', { level: 2, name: 'Sensors', exact: true })).toBeFocused();
 });
 
 test('stale data: the banners tell the last known state in the past tense', async ({

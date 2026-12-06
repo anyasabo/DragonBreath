@@ -49,7 +49,7 @@
 </script>
 
 <section class="card" aria-labelledby="log-title">
-	<h2 id="log-title" tabindex="-1">{t('log.title')}</h2>
+	<h3 id="log-title" tabindex="-1">{t('log.title')}</h3>
 	<p class="muted">{t('log.help')}</p>
 	<div>
 		<button type="button" disabled={busy} onclick={() => void load()}>
@@ -79,7 +79,7 @@
 			</table>
 		{/if}
 	{/if}
-	<h3>{t('log.pages')}</h3>
+	<h4>{t('log.pages')}</h4>
 	<ul>
 		{#each PAGES as [href, key] (href)}
 			<li><a {href}>{t(key)}</a></li>

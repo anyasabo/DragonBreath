@@ -792,6 +792,8 @@ static const pb_v3_settings_limits_t k_limits = {
     .follow_lowest_c = 30, .follow_min_def = 40, .follow_max_def = 70,
     .offset_max_c = 5.0f,
     .swap_active = false,
+    .ptc_cutoff_c = 105.0f,
+    .chamber_cutoff_c = 85.0f,
 };
 
 static pb_v3_settings_t base_settings(void)
@@ -926,6 +928,9 @@ static void check_settings(void)
     cJSON *d = reparse(pb_v3_settings_json(&cur, &k_limits));
     CHECK(cJSON_IsNull(get(d, "foldback_cut_c.value")));
     CHECK(num_is(d, "foldback_cut_c.auto_c", 100));
+    // The fixed cutoffs: the page shows them, and they come from the firmware only.
+    CHECK(num_is(d, "cutoffs.ptc_c", 105));
+    CHECK(num_is(d, "cutoffs.chamber_c", 85));
     CHECK(num_is(d, "max_target_c.max", 70));
     CHECK(num_is(d, "follow_max_c.max", 70));
     CHECK(num_is(d, "ptc_offset_c.value", -1.5));

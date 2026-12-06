@@ -31,6 +31,27 @@ export const en = {
 		'The heater did not accept a value. Correct the value next to its field, then save again.',
 	'safety.title': 'Safety',
 	'safety.max_target': 'Maximum target',
+	'safety.comms': 'Communication watchdog',
+	'safety.comms_help':
+		'While the heater heats, it latches off if the controller sends nothing for this time.',
+	'safety.cool_release': 'Cooldown release',
+	'safety.cool_release_help':
+		'After a run, the blower runs until the heater element is below this temperature. In a hot room, set a higher value, else the blower does not stop.',
+	'safety.foldback': 'Foldback cut',
+	'safety.foldback_legend': 'Foldback of the heater element (advanced)',
+	'safety.foldback_auto': 'Use the value of the board ({value})',
+	'safety.foldback_help':
+		'Near this temperature of the heater element, the heater cuts its power, so that it stays below the fixed cutoff.',
+	'safety.foldback_danger':
+		'Danger: a higher foldback cut lets the heater element get hotter. If it reaches the fixed cutoff, the heater latches off with a fault. Change this value only while you monitor the heater element on the diagnostics page (/diag).',
+	'safety.foldback_confirm': 'Change the foldback cut?',
+	'safety.foldback_save': 'Save the foldback cut',
+	'safety.method': 'Heater control',
+	'safety.method_bangbang': 'On and off (bang-bang)',
+	'safety.method_pid': 'PID (experimental)',
+	'safety.cutoffs':
+		'The heater latches off above {ptc} at the heater element and above {chamber} in the chamber. These cutoffs are fixed.',
+	'field.hint_help': '{hint}. {help}',
 	'settings.classic_link': 'Open the classic page',
 	'status.title': 'Status',
 	'status.last_known': 'Last known values. The page has no new data from the heater.',

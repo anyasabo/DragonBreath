@@ -450,6 +450,8 @@ static void settings_now(pb_v3_settings_t *s, pb_v3_settings_limits_t *l)
         .follow_max_def = PB_POLICY_FOLLOW_MAX_DEFAULT_C,
         .offset_max_c = PB_NTC_OFFSET_MAX_C,
         .swap_active = pb_ntc_get_swap_thermistors_active(),
+        .ptc_cutoff_c = PB_HEATER_PTC_CUTOFF_C,
+        .chamber_cutoff_c = PB_HEATER_CHAMBER_MAX_C,
     };
 }
 

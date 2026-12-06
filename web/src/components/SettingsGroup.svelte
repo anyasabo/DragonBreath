@@ -18,17 +18,23 @@
 		build,
 		onsaved,
 		onfielderror,
-		children
+		children,
+		description
 	}: {
 		id: string;
 		title: string;
 		/** A field differs from the value of the device. */
 		dirty: boolean;
-		/** The patch, or null if a field is not valid (the group shows the error). */
-		build: () => SettingsPatch | null;
+		/**
+		 * The patch, or null if a field is not valid (the group shows the error) or a dialog
+		 * was cancelled.
+		 */
+		build: () => SettingsPatch | null | Promise<SettingsPatch | null>;
 		onsaved: (settings: Settings) => void;
 		onfielderror: (error: Schemas['Error']) => void;
 		children: Snippet;
+		/** Text under the heading. */
+		description?: Snippet;
 	} = $props();
 
 	const runner = new RequestRunner<Settings>(getLive(), {
@@ -39,7 +45,7 @@
 	});
 
 	async function save(): Promise<void> {
-		const patch = build();
+		const patch = await build();
 		if (patch === null) return;
 		await runner.send(() => send('patch', '/api/v3/settings', patch), t('settings.saved'));
 	}
@@ -47,6 +53,7 @@
 
 <section class="card" aria-labelledby="{id}-title">
 	<h2 id="{id}-title">{title}</h2>
+	{@render description?.()}
 	<form
 		novalidate
 		onsubmit={(e) => {

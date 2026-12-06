@@ -56,6 +56,8 @@ typedef struct {
     uint8_t follow_min_def, follow_max_def;
     float offset_max_c;                // the offsets are -offset_max_c..offset_max_c, default 0
     bool swap_active;                  // the mapping of this boot
+    float ptc_cutoff_c;                // the fixed hard cutoffs (not settings)
+    float chamber_cutoff_c;
 } pb_v3_settings_limits_t;
 
 // The defaults of the settings with no number limit (the documented defaults).

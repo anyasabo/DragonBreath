@@ -109,6 +109,11 @@ cJSON *pb_v3_settings_json(const pb_v3_settings_t *c, const pb_v3_settings_limit
     bool_setting(&ok, ui, "update_check", c->ui_update_check, PB_V3_UI_UPDATE_DEF);
     enum_setting(&ok, ui, "temperature_unit", pb_v3_temperature_unit_str(c->ui_temperature_unit),
                  pb_v3_temperature_unit_str(PB_V3_UI_UNIT_DEF));
+    // The fixed hard cutoffs are not settings. The page shows them next to the limits that
+    // a person can change.
+    cJSON *cut = obj(&ok, o, "cutoffs");
+    dec1(&ok, cut, "ptc_c", l->ptc_cutoff_c);
+    dec1(&ok, cut, "chamber_c", l->chamber_cutoff_c);
     if (ok) return o;
     cJSON_Delete(o);
     return NULL;

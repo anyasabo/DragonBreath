@@ -147,3 +147,20 @@ export function stopDevice(network: NetworkFixture): void {
 		http.get(`${base}/api/v3/state`, () => HttpResponse.error())
 	);
 }
+
+/** The JSON bodies of the requests of a method to a path that the page sends. */
+export function requestBodies(page: Page, method: string, path: string): unknown[] {
+	const bodies: unknown[] = [];
+	page.on('request', (r) => {
+		if (r.method() === method && new URL(r.url()).pathname === path) {
+			bodies.push(r.postDataJSON());
+		}
+	});
+	return bodies;
+}
+
+/** Open the Settings place with the link of the navigation. */
+export async function openSettings(page: Page): Promise<void> {
+	await page.getByRole('link', { name: 'Settings' }).click();
+	await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeFocused();
+}

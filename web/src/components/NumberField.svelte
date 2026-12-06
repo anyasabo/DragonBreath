@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { t } from '../lib/i18n';
 	// A number field with a visible label, its range as text and its error (S6, S8).
 	let {
 		label,
@@ -8,6 +9,7 @@
 		step,
 		error,
 		disabled = false,
+		help,
 		value = $bindable(),
 		input = $bindable()
 	}: {
@@ -18,6 +20,8 @@
 		step: number;
 		error: string | null;
 		disabled?: boolean;
+		/** A longer text under the range: what the setting does. */
+		help?: string | undefined;
 		value: number | null;
 		/** The input element, so that the panel can focus a field with an error. */
 		input?: HTMLInputElement | undefined;
@@ -41,7 +45,9 @@
 		aria-describedby="{id}-hint{error === null ? '' : ` ${id}-error`}"
 		aria-invalid={error !== null}
 	/>
-	<p id="{id}-hint" class="muted">{hint}</p>
+	<p id="{id}-hint" class="muted">
+		{help === undefined ? hint : t('field.hint_help', { hint, help })}
+	</p>
 	{#if error !== null}
 		<p id="{id}-error" class="error">{error}</p>
 	{/if}

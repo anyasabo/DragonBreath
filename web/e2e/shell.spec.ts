@@ -17,7 +17,9 @@ test('the navigation has two places and marks the current place', async ({ page 
 	await settings.click();
 	await expect(settings).toHaveAttribute('aria-current', 'page');
 	await expect(dashboard).not.toHaveAttribute('aria-current');
-	await expect(page.getByRole('heading', { level: 2, name: 'Settings', exact: true })).toBeFocused();
+	await expect(
+		page.getByRole('heading', { level: 2, name: 'Settings', exact: true })
+	).toBeFocused();
 	await expect(page.getByRole('link', { name: 'Open the classic page' })).toHaveAttribute(
 		'href',
 		'/'

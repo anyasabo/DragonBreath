@@ -368,6 +368,13 @@ static esp_err_t reset_post(httpd_req_t *req)
     return send_reply(req, NULL, reply);
 }
 
+// The page at /next (components/db_ui) is a static file: the harness does not serve it.
+esp_err_t db_ui_register(httpd_handle_t server)
+{
+    (void)server;
+    return ESP_OK;
+}
+
 esp_err_t dc_portal_start(const dc_portal_config_t *config)
 {
     FUZZ_CHECK(config->apply_product && config->describe_product && config->authorize

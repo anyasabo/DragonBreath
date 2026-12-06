@@ -644,7 +644,10 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
 
 ### F2. Group "Safety"
 
-- **Change:** Maximum target, communication watchdog, cooldown release, foldback cut (with a danger text and a dialog), filtration band, heater method. The fixed cutoffs (105 °C PTC, 85 °C chamber) are text.
+- **Change:** Maximum target, communication watchdog, cooldown release, foldback cut (with a danger text and a dialog), heater method. The fixed cutoffs (105 °C PTC, 85 °C chamber) are text.
+  - Done: the filtration band (`filter_auto`, `filter_temp_c`) is in the group of F3: it is a setting of AUTO. (Changed in F2.)
+  - Done: v3 has the new field `cutoffs` in the settings (an addition): `ptc_c` and `chamber_c`, from the constants of `pb_heater`. Thus the text of the page does not repeat the values of the firmware.
+  - Done: the foldback cut has a checkbox "Use the value of the board" (`null`) and a number field. A save that changes it asks first in a dialog.
 - **Acceptance:** Each field has a label, the bounds of the device and a unit.
 - **Test first:** A test reads the label "Maximum target" and its bounds.
 - **Depends on:** F1. **Size:** M.
@@ -653,6 +656,7 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
 
 - **Change:**
   - The follow range: minimum, maximum, and clamp or ignore above the maximum.
+  - The filtration band of AUTO: `filter_auto` and `filter_temp_c` (moved from F2).
   - The boot mode: "Stay off" (`off`), "Arm AUTO" (`auto`), "Arm AUTO again after a restart in AUTO" (`last`). The text under it: "Manual and Dry never start again after a restart. A latched fault keeps the heater off."
   - The filament zones (`/api/v3/zones`), each input with a `<label>`. If the printer sends a chamber target, hide them.
 - **Acceptance:** A Save sends `boot_mode`.

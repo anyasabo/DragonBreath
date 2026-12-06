@@ -33,8 +33,8 @@ v3="-I$work/gen -DDB_BUILD_RELEASE=0 -DDB_UPDATE_REPO=\"fuzz/repo\""
 
 # The stubs come first: they replace the ESP-IDF and dragon-core headers.
 inc="-I$root/tests/fuzz/stubs -I$root/tests/fuzz -I$root/tests/vendor/cjson"
-for c in pb_heater pb_ntc pb_leds pb_policy pb_buttons pb_fan pb_httpd db_portal pb_ha db_klipper_mqtt \
-         pb_metrics pb_netlog; do
+for c in pb_heater pb_ntc pb_leds pb_policy pb_buttons pb_fan pb_httpd db_portal db_ui pb_ha \
+         db_klipper_mqtt pb_metrics pb_netlog; do
   inc="$inc -I$root/components/$c/include"
 done
 

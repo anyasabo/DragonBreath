@@ -93,5 +93,9 @@
 			"value":	"c",
 			"default":	"c"
 		}
+	},
+	"cutoffs":	{
+		"ptc_c":	105.0,
+		"chamber_c":	85.0
 	}
 }

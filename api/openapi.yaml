@@ -948,7 +948,7 @@ components:
     Settings:
       type: object
       additionalProperties: false
-      required: [api_version, max_target_c, comms_timeout_s, cool_release_c, foldback_cut_c, filter_temp_c, filter_auto, follow_min_c, follow_max_c, follow_above, boot_mode, leds_enabled, swap_thermistors, chamber_offset_c, ptc_offset_c, heater_method, read_auth, ui]
+      required: [api_version, max_target_c, comms_timeout_s, cool_release_c, foldback_cut_c, filter_temp_c, filter_auto, follow_min_c, follow_max_c, follow_above, boot_mode, leds_enabled, swap_thermistors, chamber_offset_c, ptc_offset_c, heater_method, read_auth, ui, cutoffs]
       properties:
         api_version: {const: 3}
         max_target_c:
@@ -991,6 +991,14 @@ components:
               $ref: '#/components/schemas/BoolSetting'
               description: The page asks GitHub for a new release.
             temperature_unit: {$ref: '#/components/schemas/TemperatureUnitSetting'}
+        cutoffs:
+          type: object
+          additionalProperties: false
+          description: The fixed hard cutoffs of the firmware. They are not settings. Above a cutoff, the heater latches off.
+          required: [ptc_c, chamber_c]
+          properties:
+            ptc_c: {$ref: '#/components/schemas/Celsius'}
+            chamber_c: {$ref: '#/components/schemas/Celsius'}
     SettingsPatch:
       type: object
       additionalProperties: false

@@ -71,7 +71,7 @@ def check_invariants(cap):
 def replay_decisions(cap, rref=None, fb_cut=None):
     rref = rref or cap.rref_kohm or 82
     if fb_cut is None:
-        fb_cut = float((cap.header.get("settings") or {}).get("fb_cut") or 0)
+        fb_cut = common.fb_cut_c(cap.header.get("settings"))
     method = (cap.header.get("heater_method") or "")
     methods = {r.get("method") for r in cap.rows if r.get("method")}
     if "pid" in methods or method == "pid":

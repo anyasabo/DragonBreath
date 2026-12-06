@@ -89,6 +89,13 @@ def heat_hours(max_s):
     return max(1, min(MAX_HEAT_HOURS, math.ceil(max_s / 3600)))
 
 
+def run_hours(a):
+    """The device deadline of the heat run of a scenario. first-heat heats for at most
+    --wait + --heat-seconds. The other scenarios stop at --duration."""
+    return heat_hours(max(a.duration, a.wait + a.heat_seconds) if a.scenario == "first-heat"
+                      else a.duration)
+
+
 class Client:
     def __init__(self, host, token=None, timeout=4.0):
         self.base = host.rstrip("/") if host.startswith("http") else "http://" + host
@@ -328,11 +335,14 @@ class Capturer:
 
     def our_run(self, st):
         """v3 does not tell who started a run: a heat run at the target of the tool is ours."""
-        return st.get("mode") == "heat" and _g(st, "target", "requested_c") == self.a.target
+        target = _g(st, "target", "requested_c")
+        # The device sends the target with one decimal. parse_args() rounds --target to 0.1.
+        return (st.get("mode") == "heat" and isinstance(target, (int, float))
+                and abs(target - self.a.target) < 0.05)
 
     def send_heat(self):
         st = self.precheck()
-        hours = heat_hours(self.a.duration)
+        hours = run_hours(self.a)
         if self.ask(f"The tool sends heat at {self.a.target:.0f} C (the device stops it after "
                     f"{hours} h). Stay at the heater.") not in ("y", "yes"):
             raise Abort("declined by the operator")
@@ -558,6 +568,7 @@ def parse_args(argv):
     a.duration = a.duration or dur
     if a.target is None:
         a.target = 50.0 if a.scenario == "step" else 40.0
+    a.target = round(a.target, 1)       # the device keeps and sends one decimal
     if not 0 < a.rate <= 10:
         p.error("--rate must be in (0, 10]")
     if not MIN_TARGET_C <= a.target <= MAX_TARGET_C:

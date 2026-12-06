@@ -409,16 +409,8 @@ def section_cold(cap, ambient_c=None):
     return out
 
 
-def fb_cut_c(settings):
-    """The foldback cut of the header settings, 0 for the automatic value.
-
-    API v3 (since R2): foldback_cut_c.value, null for the automatic value. A capture
-    before R2 has the v2 /settings document with fb_cut, 0 for the automatic value."""
-    if not isinstance(settings, dict):
-        return 0.0
-    v3 = settings.get("foldback_cut_c")
-    v = v3.get("value") if isinstance(v3, dict) else settings.get("fb_cut")
-    return float(v or 0)
+# Also used by tests and replay_capture.py.
+fb_cut_c = common.fb_cut_c
 
 
 def _heating_hours(rows):

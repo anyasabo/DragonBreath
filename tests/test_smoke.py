@@ -77,7 +77,9 @@ class MockDevice:
         st = copy.deepcopy(STATE_FIXTURE)
         heating = self.mode == "heat" and not self.fault
         st.update(boot_id=self.boot_id, firmware="9.9.9-mock", revision=self.rev, mode=self.mode)
-        st["target"].update(requested_c=self.target, effective_c=self.target, maximum_c=70.0)
+        # pb_api_v3_json.c sends a temperature with one decimal.
+        st["target"].update(requested_c=round(self.target, 1), effective_c=round(self.target, 1),
+                            maximum_c=70.0)
         st["run"] = ({"remaining_s": self.run_s, "next_mode": "off"} if self.mode == "heat" and self.run_s
                      else {"remaining_s": None, "next_mode": None})
         st["heater"].update(demand=heating, output=self.output, duty=1.0 if self.output else 0.0)
@@ -499,6 +501,15 @@ class SmokeTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("above target-2", out)
         self.assertEqual(self.dev.commands, [])
+
+    def test_a_target_with_two_decimals_is_still_our_run(self):
+        """The device sends the target with one decimal. An exit path must still send OFF."""
+        with mock.patch.object(smoke.Smoke, "wait_relay_on", side_effect=smoke.Fail("test")):
+            code, out = self.run_tool("--steps", "2", "--target", "40.25")
+        self.assertEqual(code, 1)
+        self.assertNotIn("Another controller", out)
+        self.assertEqual(self.dev.commands, ["heat", "off"])
+        self.assert_safe_end()
 
     def test_target_above_50_is_refused(self):
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):

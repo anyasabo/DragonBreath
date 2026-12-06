@@ -17,6 +17,7 @@ import tempfile
 import threading
 import time
 import unittest
+import unittest.mock
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -248,6 +249,21 @@ class SyntheticAnalysisTest(unittest.TestCase):
         self.assertTrue(r["airflow"]["fan_column"])
         self.assertEqual(cap.header["settings"]["api_version"], 3)
 
+    def test_replay_reads_the_v3_foldback_cut(self):
+        d = os.path.join(self.tmp.name, "normal-fbcut")
+        synth_capture.generate("normal", d, idle_s=30, heat_s=60, cool_s=10)
+        cap = common.load_capture(d)
+        seen = {}
+        real = replay_capture.hm.BangBangModel
+
+        def model(rref_kohm=82, fb_cut_c=0.0):
+            seen["fb_cut_c"] = fb_cut_c
+            return real(rref_kohm=rref_kohm, fb_cut_c=fb_cut_c)
+        cap.header["settings"]["foldback_cut_c"]["value"] = 95.0
+        with unittest.mock.patch.object(replay_capture.hm, "BangBangModel", side_effect=model):
+            replay_capture.replay_decisions(cap)
+        self.assertEqual(seen["fb_cut_c"], 95.0)
+
     def test_foldback_cut_of_v3_and_v2_settings(self):
         self.assertEqual(analyze_capture.fb_cut_c({"foldback_cut_c": {"value": 95.0}}), 95.0)
         self.assertEqual(analyze_capture.fb_cut_c({"foldback_cut_c": {"value": None}}), 0.0)
@@ -418,7 +434,7 @@ class FlattenStateTest(unittest.TestCase):
         want = {"t_s": "1.50", "chamber_c": 41.5, "chamber_status": "ok", "ptc_c": 92.4, "relay": 1,
                 "demand": 1, "duty": 1.0, "constraint": "none", "method": "pid", "mode": "auto",
                 "source": "printer_chamber", "target_c": 60.0, "fan_pct": 100, "fan_reason": "heater",
-                "fault": 0, "inhibited": 0, "reason": "none", "revision": 7,
+                "fault": 0, "inhibited": 0, "reason": "", "revision": 7,
                 "boot_id": st["boot_id"], "printer_chamber_c": 41.0, "fh_state": "pass",
                 "fh_ptc_rise_c": 12.3, "fh_ch_rise_c": 0.8}
         self.assertEqual({k: row[k] for k in want}, want)
@@ -475,7 +491,8 @@ class MockDevice:
         st = copy.deepcopy(self.STATE)
         st.update(device_id="mock", boot_id="b" * 32, firmware="9.9.9-mock", revision=self.rev,
                   mode=self.mode)
-        st["target"].update(requested_c=self.target, effective_c=self.target)
+        # pb_api_v3_json.c sends a temperature with one decimal.
+        st["target"].update(requested_c=round(self.target, 1), effective_c=round(self.target, 1))
         st["run"] = ({"remaining_s": self.run_s, "next_mode": "off"} if self.mode == "heat"
                      else {"remaining_s": None, "next_mode": None})
         st["heater"].update(demand=self.mode == "heat", output=self.output,
@@ -760,6 +777,22 @@ class CaptureToolTest(unittest.TestCase):
         finally:
             capture.Capturer.sample = real
         self.assertEqual(self.posts()[0][2]["command"]["hours"], 3)
+
+    def test_first_heat_deadline_covers_wait_and_heat(self):
+        a = capture.parse_args([self.host, "first-heat", "--heat-seconds", "5400"])
+        self.assertEqual(capture.run_hours(a), 2)        # 600 s wait + 1.5 h of heat
+        a = capture.parse_args([self.host, "step"])
+        self.assertEqual(capture.run_hours(a), 3)
+
+    def test_a_target_with_two_decimals_is_still_our_run(self):
+        """The device sends the target with one decimal. The tool must keep its run, then OFF."""
+        rc, out, d = self.run_tool("first-heat", "--allow-control", "--token", TOKEN, "--rate", "10",
+                                   "--baseline", "0.3", "--heat-seconds", "0.5", "--tail", "0.2",
+                                   "--target", "40.25")
+        self.assertEqual(rc, 0, out)
+        self.assertNotIn("another controller", out)
+        self.assertEqual(self.commands(), ["heat", "off"])
+        self.assertEqual(self.dev.mode, "off")
 
     def test_other_controller_is_not_stopped(self):
         """Another controller starts heat at another target: the tool stops, and sends no OFF."""

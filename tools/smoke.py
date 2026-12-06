@@ -46,7 +46,8 @@ REQUIRED_METRICS = (
 )
 STEP_NAMES = {1: "read-only", 2: "heat on/off", 3: "comms watchdog",
               4: "persistence", 5: "panic-off"}
-ROLLBACK = "Do not keep this firmware: roll back with /fw or Boot inactive slot (docs/SMOKE_TEST.md)."
+ROLLBACK = ("Do not keep this firmware: roll back in Settings > Device of the page (install the "
+            "previous release, or Boot the other slot). See docs/SMOKE_TEST.md.")
 STEP_ACTIONS = {
     1: "Fix the cause above before a heat test. If a sensor reads wrong, do not keep this firmware.",
     2: ROLLBACK, 3: ROLLBACK + " Check comms_timeout_s in the Safety settings.",
@@ -282,7 +283,9 @@ class Smoke:
             mode, target = st["mode"], st["target"]["requested_c"]
         except (OSError, Fail, KeyError, TypeError, AttributeError):
             return None             # no usable answer: send OFF as usual
-        if mode != "off" and not (mode == "heat" and target == self.a.target):
+        # The device sends the target with one decimal. parse_args() rounds --target to 0.1.
+        ours = mode == "heat" and isinstance(target, (int, float)) and abs(target - self.a.target) < 0.05
+        if mode != "off" and not ours:
             return f"mode {mode}, target {target} C"
         return None
 
@@ -616,6 +619,7 @@ def parse_args(argv):
     p.add_argument("--reboot-timeout", type=float, default=180.0)
     p.add_argument("--panic-timeout", type=float, default=60.0)
     a = p.parse_args(argv)
+    a.target = round(a.target, 1)       # the device keeps and sends one decimal
     if not MIN_TARGET_C <= a.target <= MAX_TARGET_C:
         p.error(f"--target must be {MIN_TARGET_C:.0f}-{MAX_TARGET_C:.0f} C")
     try:

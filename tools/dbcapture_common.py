@@ -77,7 +77,7 @@ def flatten_state(st, t_s, unix_s, method=None):
         "fan_reason": _get(st, "fan", "reason") or "",
         "fault": _bool01(_get(st, "safety", "fault_latched")),
         "inhibited": _bool01(_get(st, "safety", "inhibited")),
-        "reason": _get(st, "safety", "code") or "",
+        "reason": "" if _get(st, "safety", "code") in (None, "none") else _get(st, "safety", "code"),
         "revision": _num(_get(st, "revision")),
         "boot_id": _get(st, "boot_id") or "",
         "printer_chamber_c": _num(_get(st, "printer", "chamber_c")),
@@ -86,6 +86,18 @@ def flatten_state(st, t_s, unix_s, method=None):
         "fh_ch_rise_c": _num(_get(st, "first_heat", "chamber_rise_c")),
     }
     return row
+
+
+def fb_cut_c(settings):
+    """The foldback cut of the header settings, 0 for the automatic value.
+
+    API v3 (since R2): foldback_cut_c.value, null for the automatic value. A capture
+    before R2 has the v2 /settings document with fb_cut, 0 for the automatic value."""
+    if not isinstance(settings, dict):
+        return 0.0
+    v3 = settings.get("foldback_cut_c")
+    v = v3.get("value") if isinstance(v3, dict) else settings.get("fb_cut")
+    return float(v or 0)
 
 
 def parse_metrics(text):

@@ -63,6 +63,8 @@
 			return;
 		}
 		if (!settings.ui.update_check.value) {
+			// A later "on" asks again: also after a check that was in flight or failed.
+			asked = null;
 			latest = { kind: 'off' };
 			return;
 		}
@@ -266,6 +268,7 @@
 
 <ConfirmDialog bind:ask title={t('firmware.confirm')} confirm={t('firmware.update')}>
 	<p>{t('firmware.confirm_text', { file: file?.name ?? '' })}</p>
+	<p>{t('firmware.stock_warning')}</p>
 </ConfirmDialog>
 
 <style>

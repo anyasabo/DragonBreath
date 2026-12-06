@@ -41,9 +41,9 @@
 		<h2 id="setup-title">{t('setup.title')}</h2>
 		<p>{t('setup.intro')}</p>
 		<ol>
+			<li><a href={groupHref('security')}>{t('setup.token')}</a>. {t('setup.token_text')}</li>
 			<li><a href={groupHref('network')}>{t('setup.wifi')}</a>. {t('setup.wifi_text')}</li>
 			<li><a href={groupHref('services')}>{t('setup.printer')}</a>. {t('setup.printer_text')}</li>
-			<li><a href={groupHref('security')}>{t('setup.token')}</a>. {t('setup.token_text')}</li>
 		</ol>
 	</section>
 {/if}

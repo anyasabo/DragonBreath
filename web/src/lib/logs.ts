@@ -13,6 +13,8 @@ export function entryTimes(log: Schemas['Logs'], receivedAt: number): Date[] {
 			const ms = Date.parse(stamp);
 			if (!Number.isNaN(ms)) return new Date(ms);
 		}
-		return new Date(receivedAt - (log.uptime_ms - e.uptime_ms));
+		// The uptime is a uint32_t of ms on the device: it wraps after 49.7 days. `>>> 0`
+		// gives the age modulo 2^32, so an entry from before the wrap keeps a past time.
+		return new Date(receivedAt - ((log.uptime_ms - e.uptime_ms) >>> 0));
 	});
 }

@@ -19,3 +19,23 @@ describe('entryTimes', () => {
 		expect(times[0]?.toISOString()).toBe('2026-12-05T19:58:21.500Z');
 	});
 });
+
+describe('entryTimes after the uptime wraps', () => {
+	it('gives an entry from before the wrap a time in the past', () => {
+		const log = {
+			api_version: 3,
+			uptime_ms: 1000,
+			entries: [
+				{
+					'@timestamp': null,
+					'log.level': 'info',
+					message: 'before the wrap',
+					'event.action': null,
+					'event.code': null,
+					uptime_ms: 4294966296
+				}
+			]
+		} as Schemas['Logs'];
+		expect(entryTimes(log, 10_000)[0]?.getTime()).toBe(10_000 - 2000);
+	});
+});

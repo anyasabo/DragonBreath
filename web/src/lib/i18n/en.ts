@@ -134,8 +134,15 @@ export const en = {
 	'security.title': 'Security',
 	'security.no_token':
 		'No control token is set. Each device on the network can control the heater.',
+	'security.token_required_ap':
+		'This build accepts no command until a control token is set. Set the token now, before the heater joins your network.',
 	'security.token_required':
-		'This build needs a control token before it accepts a command. Set a token below.',
+		'This build accepts no command until a control token is set. It accepts the first token only from its setup access point. To start the setup access point, reset the heater with the buttons Power and Auto. This reset also erases the settings and the Wi-Fi network.',
+	'security.token_required_set':
+		'This build accepts the first token only from its setup access point, so the heater did not set the token.',
+	'security.sign_out_failed': 'The heater did not end the session. {error}',
+	'security.set_read_auth':
+		'The reads also need the token: after this, each browser must sign in to see the heater.',
 	'security.signed_in': 'A control token is set. This browser is signed in.',
 	'security.signed_out': 'A control token is set. This browser is not signed in.',
 	'security.sign_in_explain': 'Sign in with the control token to change the settings.',
@@ -166,7 +173,7 @@ export const en = {
 		'The Wi-Fi network of the heater and its setup access point. A save restarts the heater.',
 	'network.show': 'Show the network settings',
 	'network.sign_in':
-		'Sign in with the control token to see the network settings. The group Security has the sign-in.',
+		'The heater refused the request: it needs the control token. The group Security tells the state of the token and has the sign-in.',
 	'network.refused': 'The heater refused the change: {message}',
 	'network.wifi': 'Wi-Fi network',
 	'network.last_failure': 'The heater could not join {ssid}: {reason}',
@@ -189,7 +196,10 @@ export const en = {
 	'network.join_confirm': 'Join {ssid}?',
 	'network.join_restart': 'Join and restart',
 	'network.join_text':
-		'The heater saves the network and restarts. It stops its setup access point and joins {ssid}. Connect this device to {ssid}, then open {address}.',
+		'The heater saves the network and restarts. Then it joins {ssid}. Connect this device to {ssid}, then open {address}.',
+	'network.restart_mode':
+		'A heating mode stops at the restart. After the restart, the heater does what the setting "After a restart" tells.',
+	'network.scan_slow': 'The scan did not end. Show the networks again later.',
 	'network.join_fallback': 'If the heater cannot join, it starts its setup access point again.',
 	'network.join_no_fallback':
 		'Danger: the access point is set to never start. If the heater cannot join, you can reach it again only through USB or with the reset buttons of the device.',
@@ -211,8 +221,7 @@ export const en = {
 	'network.ap_save': 'Save the access point',
 	'network.ap_confirm': 'Save the access point and restart?',
 	'network.save_restart': 'Save and restart',
-	'network.ap_text':
-		'The heater saves the access point settings and restarts. A heating mode stops.',
+	'network.ap_text': 'The heater saves the access point settings and restarts.',
 	'network.ap_default_password':
 		'The password of the access point becomes the default password of the firmware.',
 	'network.ap_done': 'The heater restarts with the new access point settings.',
@@ -225,6 +234,7 @@ export const en = {
 		'The heater sent printer settings that this page cannot read. Use the classic page.',
 	'services.saved_message': 'Saved. The heater says: {message}',
 	'services.searching': 'Searching…',
+	'services.show': 'Show the printer settings',
 	'services.none_found': 'The search found no printer.',
 	'services.use': 'Use {name} ({detail})',
 	'log.title': 'Event log',
@@ -244,7 +254,7 @@ export const en = {
 	'log.metrics': 'Metrics for Prometheus',
 	'setup.title': 'Set up the heater',
 	'setup.intro':
-		'The heater serves this page from its setup access point. Do these steps in this order.',
+		'The heater serves this page from its setup access point. Do these steps in this order. Set the token first: a build that needs a token accepts the first token only from the setup access point.',
 	'setup.wifi': 'Join a Wi-Fi network',
 	'setup.wifi_text': 'Then the heater is on your network.',
 	'setup.printer': 'Set the printer',
@@ -262,6 +272,8 @@ export const en = {
 	'firmware.confirm': 'Update the firmware?',
 	'firmware.confirm_text':
 		'The heater writes {file} to the other slot and restarts with it. It does not heat during the update. Keep the power of the heater on until the page loads again.',
+	'firmware.stock_warning':
+		'If the file is the stock firmware of the Panda Breath, this page does not work after the update. The stock firmware has its own page.',
 	'firmware.uploading': 'Upload: {percent} %',
 	'firmware.written':
 		'The heater wrote the file and restarts. The page loads again when the new firmware answers.',

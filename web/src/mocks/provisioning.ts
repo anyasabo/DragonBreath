@@ -30,7 +30,7 @@ const SOURCES = [
 	'Prusa (PrusaLink)'
 ];
 
-export function provisioning(ap: boolean): Schemas['V1Provisioning'] {
+export function provisioning(ap: boolean, tokenRequired = false): Schemas['V1Provisioning'] {
 	return {
 		schema: 1,
 		product: 'dragonbreath',
@@ -50,6 +50,15 @@ export function provisioning(ap: boolean): Schemas['V1Provisioning'] {
 						'Network hostname used for DHCP and mDNS (<hostname>.local). Changing this requires a restart.',
 					fields: [f('hostname', 'Hostname', 'text', 'dragonbreath')]
 				},
+				// CONFIG_DB_REQUIRE_CONTROL_TOKEN only.
+				...(tokenRequired
+					? [
+							{
+								title: 'Security',
+								fields: [f('ctl_token', 'Control token (leave blank to keep)', 'password', '')]
+							}
+						]
+					: []),
 				{
 					title: 'Control source',
 					fields: [

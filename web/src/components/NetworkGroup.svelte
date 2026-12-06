@@ -48,6 +48,7 @@
 
 	async function scan(): Promise<void> {
 		scanning = true;
+		wifiError = null;
 		const r = await send('post', '/api/v1/provisioning/scan');
 		if (!r.ok) {
 			scanning = false;
@@ -58,9 +59,11 @@
 		for (let i = 0; i < 10; i++) {
 			await new Promise((done) => setTimeout(done, 1500));
 			await prov.load();
-			if (prov.doc?.scanning !== true) break;
+			if (prov.error !== null || prov.doc?.scanning !== true) break;
 		}
 		scanning = false;
+		if (prov.error !== null) wifiError = prov.error;
+		else if (prov.doc?.scanning === true) wifiError = t('network.scan_slow');
 	}
 
 	async function join(): Promise<void> {
@@ -140,7 +143,7 @@
 				{#if choice === OTHER}
 					<div class="field">
 						<label for="network-hidden">{t('network.ssid')}</label>
-						<input id="network-hidden" maxlength={32} bind:value={hidden} />
+						<input id="network-hidden" type="text" maxlength={32} bind:value={hidden} />
 					</div>
 				{/if}
 				<div class="field">
@@ -182,7 +185,7 @@
 					<p class="muted">{t('network.ap_help')}</p>
 					<div class="field">
 						<label for="ap-ssid">{t('network.ap_ssid')}</label>
-						<input id="ap-ssid" maxlength={32} bind:value={apSsid} />
+						<input id="ap-ssid" type="text" maxlength={32} bind:value={apSsid} />
 					</div>
 					<div class="field">
 						<label for="ap-password">{t('network.ap_password')}</label>
@@ -198,7 +201,7 @@
 					</div>
 					<div class="field">
 						<label for="ap-ip">{t('network.ap_ip')}</label>
-						<input id="ap-ip" inputmode="decimal" bind:value={apIp} />
+						<input id="ap-ip" type="text" inputmode="decimal" bind:value={apIp} />
 					</div>
 					<div class="field">
 						<label for="ap-mode">{t('network.ap_mode')}</label>
@@ -232,6 +235,7 @@
 	confirm={t('network.join_restart')}
 >
 	<p>{t('network.join_text', { ssid, address })}</p>
+	<p>{t('network.restart_mode')}</p>
 	{#if ap?.ap_mode === 'off'}
 		<p class="danger-text">{t('network.join_no_fallback')}</p>
 	{:else}
@@ -240,6 +244,7 @@
 </ConfirmDialog>
 <ConfirmDialog bind:ask={askAp} title={t('network.ap_confirm')} confirm={t('network.save_restart')}>
 	<p>{t('network.ap_text')}</p>
+	<p>{t('network.restart_mode')}</p>
 	{#if apPassword === ''}
 		<p>{t('network.ap_default_password')}</p>
 	{/if}

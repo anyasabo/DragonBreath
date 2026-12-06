@@ -222,6 +222,11 @@ export interface MockOptions {
 	 * token, else 403 `auth_failed`. The dev server reads it from `?token=`.
 	 */
 	token?: string;
+	/**
+	 * A build with CONFIG_DB_REQUIRE_CONTROL_TOKEN: with no token, the first token comes only
+	 * from the setup access point (the fixture setup_ap). The product schema has the token field.
+	 */
+	tokenRequired?: boolean;
 	/** `read_auth` is on: each read also needs the session, else 403 `auth_failed`. */
 	readAuth?: boolean;
 	/** Change the state of the fixture before the first request, for a test of one field. */
@@ -250,7 +255,7 @@ export function createHandlers(
 	options.info?.(info);
 	let streams = 0;
 	let signedIn = false;
-	const prov = provisioning(fixture === 'setup_ap');
+	const prov = provisioning(fixture === 'setup_ap', options.tokenRequired === true);
 	let bambuScans = 0;
 	/** pb_httpd_auth_ok(): the header, and with a token, the session. */
 	const authorized = (request: Request) =>
@@ -417,7 +422,7 @@ export function createHandlers(
 			HttpResponse.json({
 				api_version: 3,
 				token_set: token !== undefined,
-				token_required: false,
+				token_required: options.tokenRequired === true,
 				signed_in: signedIn
 			})
 		),
@@ -435,6 +440,10 @@ export function createHandlers(
 		// POST /api/v3/token: pb_v3_post_token(). A change ends all sessions.
 		http.post(`${origin}/api/v3/token`, async ({ request }) => {
 			if (token !== undefined && !signedIn) return error(403, 'auth_failed');
+			// pb_auth_decide(): with no token, a hardened build accepts only the setup AP.
+			if (token === undefined && options.tokenRequired === true && fixture !== 'setup_ap') {
+				return error(403, 'token_required');
+			}
 			const body = (await request.json().catch(() => null)) as { token?: unknown } | null;
 			const next = body?.token;
 			if (next !== null && next !== '' && (typeof next !== 'string' || !validToken(next))) {

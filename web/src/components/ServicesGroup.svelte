@@ -17,11 +17,19 @@
 		if (product === null || product === loaded) return;
 		loaded = product;
 		values = Object.fromEntries(
-			product.sections.flatMap((s) => s.fields).map((f) => [f.key, f.value])
+			product.sections
+				.flatMap((s) => s.fields)
+				.filter((f) => f.key !== 'ctl_token')
+				.map((f) => [f.key, f.value])
 		);
 	});
+	// The token field of a build that needs a token (ctl_token): the group Security sets the
+	// token, with its dialog. Two places for one setting confuse, so the form leaves it out.
 	const sections = $derived(
-		(prov.product?.sections ?? []).filter((s) => sectionVisible(s, values))
+		(prov.product?.sections ?? [])
+			.filter((s) => sectionVisible(s, values))
+			.map((s) => ({ ...s, fields: s.fields.filter((f) => f.key !== 'ctl_token') }))
+			.filter((s) => s.fields.length > 0)
 	);
 
 	let busy = $state(false);
@@ -112,7 +120,7 @@
 		{/if}
 		<div>
 			<button type="button" disabled={prov.busy} onclick={() => void prov.load()}>
-				{t('network.show')}
+				{t('services.show')}
 			</button>
 		</div>
 	{:else if prov.product === null}

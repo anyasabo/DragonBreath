@@ -159,7 +159,7 @@
 		<AutoGroup {settings} onsaved={setSettings} />
 		<DeviceGroup {settings} {info} {infoError} {doc} onsaved={setSettings} />
 		<FirmwareGroup {settings} {info} onsaved={setSettings} />
-		<SecurityGroup {settings} onsaved={setSettings} />
+		<SecurityGroup {settings} {setup} onsaved={setSettings} />
 		{#if chamberTarget}
 			<p class="card">{t('zones.chamber_target')}</p>
 		{:else if zones !== null}

@@ -126,7 +126,7 @@ test('the product sections: each field has a label, a source shows its section',
 	const bodies = requestBodies(page, 'POST', '/api/v1/provisioning/product');
 	await openSettings(page);
 	const group = page.getByRole('region', { name: 'Printer and services' });
-	await group.getByRole('button', { name: 'Show the network settings' }).click();
+	await group.getByRole('button', { name: 'Show the printer settings' }).click();
 	await expect(group.getByLabel('Source', { exact: true })).toHaveValue('5');
 	await expect(group.getByLabel('Printer host', { exact: true })).toHaveValue('core-one.local');
 	await expect(group.getByRole('group', { name: 'Bambu LAN' })).toHaveCount(0);
@@ -159,6 +159,6 @@ test('a token with no session: the network settings ask for the sign-in', async 
 	const group = page.getByRole('region', { name: 'Wi-Fi and access point' });
 	await group.getByRole('button', { name: 'Show the network settings' }).click();
 	await expect(group.getByRole('alert')).toHaveText(
-		'Sign in with the control token to see the network settings. The group Security has the sign-in.'
+		'The heater refused the request: it needs the control token. The group Security tells the state of the token and has the sign-in.'
 	);
 });

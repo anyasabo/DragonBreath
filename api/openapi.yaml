@@ -1155,7 +1155,7 @@ components:
         uptime_ms:
           type: integer
           minimum: 0
-          description: The uptime of the device when it built this document. A client gives an entry with no `@timestamp` a clock time from it, the `uptime_ms` of the entry and the time of the response.
+          description: The uptime of the device when it built this document. A client gives an entry with no `@timestamp` a clock time from it, the `uptime_ms` of the entry and the time of the response. The device counts the uptime in a 32-bit integer of ms, so it wraps after 49.7 days. Compute the age modulo 2^32.
         entries:
           type: array
           items: {$ref: '#/components/schemas/LogEntry'}

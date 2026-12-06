@@ -109,7 +109,7 @@ The old page ([app.html][dc-app]) does these things for DragonBreath. The last c
 - The app partition is 1,966,080 bytes ([partitions.csv:11-12][db-partitions]). The notes give a release image of 1.31 MB.
 - The UI file has a limit of 64 KiB after `gzip -9 -n`, and a target of 40 KiB. The old page is 58,402 bytes.
 - After F3, the file is 42,353 bytes, more than the target. Most of the increase is text of the settings: each field tells its range and what it does. Clarity has a higher priority than the target, so the text stays. The limit stays the gate. The settings use one generic form, so each new group adds only its fields and texts.
-- After F8, the file is 59,753 bytes: 5,783 bytes under the limit, and more than the old page. F7 added 8,165 bytes (the network, the product sections and the security texts), and F8 added 1,215 bytes. The texts of the catalog are 8,198 bytes after gzip. The compiled Svelte of each settings group is 2 to 3 KiB after gzip. Before phase R adds a feature, find bytes to remove. Candidates: shorter keys of the catalog, a smaller DOM for the groups, or one component for the forms of the v1 routes. If the limit must go up, the owner must decide.
+- After F9 and its review fixes, the file is 60,271 bytes: 5,265 bytes under the limit, and more than the old page. F7 added 8,165 bytes (the network, the product sections and the security texts), F8 added 1,215 bytes, and the review fixes 518 bytes. The texts of the catalog are 8,198 bytes after gzip. The compiled Svelte of each settings group is 2 to 3 KiB after gzip. Before phase R adds a feature, find bytes to remove. Candidates: shorter keys of the catalog, a smaller DOM for the groups, or one component for the forms of the v1 routes. If the limit must go up, the owner must decide.
 - If the image is more than 90 % of the app partition, the build fails.
 
 ## Versions
@@ -744,6 +744,14 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
 - **Test first:** A row that names a missing test fails the unit test.
 - **Depends on:** F1 to F8. **Size:** S.
 - Done: `web/PARITY.md` has the table, with a column of tests. `web/scripts/parity.test.ts` reads it and finds each named test in `web/e2e/`. A row that stays and names no test fails the check. The table splits two rows of the roadmap table: "Safety" and "Filtration band", and the device maintenance (restart, factory reset).
+- Done: a review after F9 found these problems. Each fix has a test (`web/e2e/settings-review3.spec.ts`, `web/src/lib/logs.test.ts`).
+  - A build with `CONFIG_DB_REQUIRE_CONTROL_TOKEN` accepts the first token only from the setup access point, before the heater joins a network (`pb_auth.c` `pb_auth_decide()`). The setup steps now start with the token. The group Security tells what to do in AP mode and on the LAN. A refused set has its own text. The mocks have the option `tokenRequired`.
+  - The product schema of that build has the token field `ctl_token`. The group "Printer and services" leaves it out: the group Security sets the token, with its dialog.
+  - If the token is removed while `read_auth` is on, the device keeps `read_auth`. The checkbox stays active, so the person can turn it off.
+  - If the first release check failed, the check did not ask again after off and on.
+  - The device counts `uptime_ms` in a `uint32_t`, which wraps after 49.7 days. The page computes the age modulo 2^32. OpenAPI tells it.
+  - The texts of the network dialogs claimed that the access point stops and that a heating mode stays off after the restart. The dialogs now tell the setting "After a restart". The firmware dialog tells that a stock firmware has its own page.
+  - Three text fields and the selects had no style: they were less than 44 px high. Sign out shows a failure, and a scan that fails or does not end shows a message.
 
 ## Phase A: accessibility verification
 

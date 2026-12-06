@@ -14,7 +14,13 @@
 	// browser (GET /api/v3/session), the sign-in and the sign-out, the token, and the setting
 	// that the reads also need the token. A change of the token asks first: each controller
 	// must then send the new token, and all sessions end.
-	let { settings, onsaved }: { settings: Settings; onsaved: (s: Settings) => void } = $props();
+	// `setup`: the setup access point serves the page. Only there can a build that needs a
+	// token accept the first token (pb_auth.c pb_auth_decide()).
+	let {
+		settings,
+		setup = false,
+		onsaved
+	}: { settings: Settings; setup?: boolean; onsaved: (s: Settings) => void } = $props();
 
 	const live = getLive();
 	let session: Schemas['SessionState'] | null = $state(null);
@@ -45,6 +51,7 @@
 	// The sign-in and the sign-out of this browser.
 	let signInError: string | null = $state(null);
 	let signInBusy = $state(false);
+	let signOutError: string | null = $state(null);
 	async function signIn(token: string): Promise<void> {
 		signInBusy = true;
 		const r = await send('post', '/api/v3/session', { token });
@@ -59,7 +66,10 @@
 		await loadSession();
 	}
 	async function signOut(): Promise<void> {
-		await del('/api/v3/session');
+		const r = await del('/api/v3/session');
+		signOutError = r.ok
+			? null
+			: t('security.sign_out_failed', { error: errorText(r.status, r.error?.error ?? null) });
 		live.retryNow();
 		await loadSession();
 	}
@@ -71,6 +81,8 @@
 	let tokenInput: HTMLInputElement | undefined = $state();
 	let askSet: (() => Promise<boolean>) | undefined = $state();
 	let askRemove: (() => Promise<boolean>) | undefined = $state();
+	/** The text of a refusal with token_required tells the action that failed. */
+	let removing = false;
 	const runner = new RequestRunner<Schemas['TokenState']>(live, {
 		onResult: (r) => {
 			if (r.ok) {
@@ -79,7 +91,11 @@
 			}
 		},
 		errorText: (status, code) =>
-			code === 'token_required' ? t('security.token_required_error') : errorText(status, code)
+			code !== 'token_required'
+				? errorText(status, code)
+				: removing
+					? t('security.token_required_error')
+					: t('security.token_required_set')
 	});
 
 	async function setToken(): Promise<void> {
@@ -91,10 +107,12 @@
 		}
 		tokenError = null;
 		if (askSet === undefined || !(await askSet())) return;
+		removing = false;
 		await runner.send(() => send('post', '/api/v3/token', { token }), t('security.token_set_done'));
 	}
 	async function removeToken(): Promise<void> {
 		if (askRemove === undefined || !(await askRemove())) return;
+		removing = true;
 		await runner.send(
 			() => send('post', '/api/v3/token', { token: null }),
 			t('security.token_removed')
@@ -118,13 +136,18 @@
 			{#if !session.token_set}
 				<p>{t('security.no_token')}</p>
 				{#if session.token_required}
-					<p class="danger-text">{t('security.token_required')}</p>
+					<p class="danger-text">
+						{setup ? t('security.token_required_ap') : t('security.token_required')}
+					</p>
 				{/if}
 			{:else if session.signed_in}
 				<p>{t('security.signed_in')}</p>
 				<div>
 					<button type="button" onclick={() => void signOut()}>{t('security.sign_out')}</button>
 				</div>
+				{#if signOutError !== null}
+					<p role="alert">{signOutError}</p>
+				{/if}
 			{:else}
 				<p>{t('security.signed_out')}</p>
 				<SignInForm
@@ -137,7 +160,11 @@
 		{/if}
 	{/snippet}
 	<label class="check">
-		<input type="checkbox" bind:checked={readAuth} disabled={session?.token_set !== true} />
+		<input
+			type="checkbox"
+			bind:checked={readAuth}
+			disabled={session?.token_set !== true && !settings.read_auth.value}
+		/>
 		{t('security.read_auth')}
 	</label>
 	<p class="muted">{t('security.read_auth_help')}</p>
@@ -184,6 +211,9 @@
 	confirm={t('security.set_token')}
 >
 	<p>{t('security.set_text')}</p>
+	{#if settings.read_auth.value}
+		<p>{t('security.set_read_auth')}</p>
+	{/if}
 </ConfirmDialog>
 <ConfirmDialog
 	bind:ask={askRemove}

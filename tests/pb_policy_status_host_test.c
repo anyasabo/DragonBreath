@@ -141,6 +141,23 @@ int main(void)
         for (int g = f + 1; g <= PB_FOLLOW_ABOVE_MAX_IGNORED; g++)
             CHECK(pb_v3_follow_of((pb_follow_status_t)f) != pb_v3_follow_of((pb_follow_status_t)g));
 
+    // The action does not depend on the printer state: only the reason does. pb_ha
+    // (pb_ha_fmt.c) publishes the action with no printer input, so this must stay true.
+    for (int mode = PB_MODE_OFF; mode <= PB_MODE_DRYING; mode++)
+        for (int bits = 0; bits < 64; bits++) {
+            pb_policy_snapshot_t s = base();
+            s.mode = (pb_mode_t)mode;
+            s.heater_demand = bits & 1;
+            s.fault_latched = bits & 2;
+            s.inhibited = bits & 4;
+            s.thermal_purge = bits & 8;
+            s.auto_filtering = bits & 16;
+            s.effective_target_c = (bits & 32) ? 60.0f : 0.0f;
+            pb_v3_action_t want = pb_policy_status(&s, PB_V3_PRINTER_STATE_UNKNOWN).action;
+            for (int p = 0; p < PB_V3_PRINTER_STATE__COUNT; p++)
+                CHECK(pb_policy_status(&s, (pb_v3_printer_state_t)p).action == want);
+        }
+
     if (s_fail) {
         fprintf(stderr, "pb_policy_status host test: %d failures\n", s_fail);
         return 1;

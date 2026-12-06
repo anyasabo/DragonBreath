@@ -134,6 +134,7 @@ below into the GitHub Release notes.
   `docs/PROFILING.md`. Release and dev builds do not change.
 
 ### Changed
+- **Breaking for Home Assistant: the climate modes and the action of API v3.** The state topic `PREFIX/state` now sends the true mode: `off`, `auto`, `heat` (Manual) or `dry`. Before, AUTO and Dry sent `heat`. A new field `action` sends `off`, `idle`, `heating`, `drying` or `fan`, and the climate entity reads it (`action_topic`). The climate entity offers the modes `off`, `auto`, `heat` and `dry`. It accepts `off`, `heat` and `auto`, and refuses `dry`: a drying run needs a target and hours. Read-only mode adds the sensor "DragonBreath Action", and the sensor "DragonBreath Mode" shows the new values. An automation that compares the mode with `heat` must change: use the action `heating` for "the heater heats now". `docs/control-source.md` has the old and new values.
 - The firmware also builds with ESP-IDF v6.1. Release builds continue to use
   the version in `.idf-version` (v5.3.6). ESP-IDF 6 builds get cJSON from the component registry and
   use the split `esp_driver_*` components. They need a dragon-core version

@@ -9,6 +9,7 @@
 // publish + lease heartbeat). dc_mqtt_publish() is thread-safe; the shared
 // lease/target state is guarded by s_lock.
 #include "pb_ha.h"
+#include "pb_ha_fmt.h"
 #include "dc_mqtt.h"
 #include "pb_policy.h"
 
@@ -18,7 +19,6 @@
 #include "freertos/semphr.h"
 #include "nvs.h"
 
-#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -131,6 +131,26 @@ static void start_heat(float target_c)
     }
 }
 
+// Arm AUTO with its remembered values, as the v3 command "auto" with no bed_preheat
+// (pb_api_v3.c run_command()). AUTO has no lease. With HA as the control source, AUTO
+// gets no printer input (app_main.c), so it waits: the v3 state tells the reason.
+static void arm_auto(void)
+{
+    pb_policy_params_t p;
+    pb_policy_get_params(&p);
+    pb_policy_result_t r = pb_policy_set_auto(p.auto_target_c, p.auto_bed_threshold_c,
+                                              p.auto_follow_bed, DB_SOURCE_WEB,
+                                              PB_POLICY_REVISION_ANY);
+    if (r == PB_POLICY_OK) {
+        xSemaphoreTake(s_lock, portMAX_DELAY);
+        s_have_lease = false;
+        xSemaphoreGive(s_lock);
+        ESP_LOGI(TAG, "HA -> auto");
+    } else {
+        ESP_LOGW(TAG, "HA auto rejected (policy result %d)", (int)r);
+    }
+}
+
 static void stop_heat(void)
 {
     pb_policy_set_mode_off(DB_SOURCE_WEB);
@@ -154,15 +174,32 @@ static void handle_cmd(const char *topic, int tlen, const char *data, int dlen)
     snprintf(temp_set, sizeof temp_set, "%s/temp/set", prefix());
 
     if (strcmp(t, mode_set) == 0) {
-        if (strcmp(d, "heat") == 0) {
+        switch (pb_ha_parse_mode(d)) {
+        case PB_HA_MODE_CMD_HEAT: {
             float tgt;
             xSemaphoreTake(s_lock, portMAX_DELAY);
             tgt = s_desired_target;
             xSemaphoreGive(s_lock);
             start_heat(tgt);
-        } else {   // "off" (or anything else -> safer off)
-            stop_heat();
+            break;
         }
+        case PB_HA_MODE_CMD_AUTO:
+            arm_auto();
+            break;
+        case PB_HA_MODE_CMD_REFUSED:
+            // Dry needs a target and hours: the web page or API v3 starts it. The
+            // mode does not change. Publish the state at once, so that HA shows the
+            // true mode again.
+            ESP_LOGW(TAG, "HA mode '%s' refused: start a drying run on the web page", d);
+            break;
+        case PB_HA_MODE_CMD_OFF:
+        default:   // "off", or an unknown payload: the safe side
+            stop_heat();
+            break;
+        }
+        xSemaphoreTake(s_lock, portMAX_DELAY);
+        s_pub_pending = true;   // tick() publishes the new state promptly
+        xSemaphoreGive(s_lock);
     } else if (strcmp(t, temp_set) == 0) {
         float tgt = strtof(d, NULL);
         if (tgt > 0) start_heat(tgt);   // setting a target implies heat-on
@@ -185,23 +222,8 @@ static void publish_discovery(void)
     if (s_readonly) {
         dc_mqtt_publish(s_client, topic, "", 0, 1, true);   // clear retained config
     } else {
-        // Climate entity (HA MQTT discovery, abbreviated keys). State fields are read
-        // from the single retained <p>/state JSON via templates.
-        int cfg = snprintf(buf, sizeof buf,
-            "{\"name\":\"DragonBreath\",\"uniq_id\":\"%s_climate\","
-            "\"avty_t\":\"%s/availability\","
-            "\"curr_temp_t\":\"%s/state\",\"curr_temp_tpl\":\"{{value_json.chamber}}\","
-            "\"temp_stat_t\":\"%s/state\",\"temp_stat_tpl\":\"{{value_json.target}}\","
-            "\"temp_cmd_t\":\"%s/temp/set\","
-            "\"mode_stat_t\":\"%s/state\",\"mode_stat_tpl\":\"{{value_json.mode}}\","
-            "\"mode_cmd_t\":\"%s/mode/set\","
-            // temp_unit "C": our target/current values on the state + command topics are
-            // Celsius. HA converts for display and converts a user's setpoint (e.g. °F on
-            // an imperial system) back to °C before publishing to temp_cmd_t.
-            "\"temp_unit\":\"C\","
-            "\"modes\":[\"off\",\"heat\"],\"min_temp\":20,\"max_temp\":70,\"temp_step\":1,"
-            "\"dev\":{\"ids\":[\"%s\"],\"name\":\"DragonBreath\",\"mdl\":\"Panda Breath\",\"mf\":\"DragonBreath\"}}",
-            p, p, p, p, p, p, p, p);
+        // Climate entity: the modes and the action of API v3 (pb_ha_fmt.c, I1).
+        int cfg = pb_ha_climate_config(buf, sizeof buf, p);
         if (cfg > 0 && cfg < (int)sizeof buf)
             dc_mqtt_publish(s_client, topic, buf, 0, 1, true);   // qos1, retain
     }
@@ -245,6 +267,11 @@ static void publish_discovery(void)
             p, p, p, p);
         snprintf(topic, sizeof topic, "homeassistant/sensor/%s_mode/config", p);
         dc_mqtt_publish(s_client, topic, buf, 0, 1, true);
+
+        int act = pb_ha_action_sensor_config(buf, sizeof buf, p);
+        snprintf(topic, sizeof topic, "homeassistant/sensor/%s_action/config", p);
+        if (act > 0 && act < (int)sizeof buf)
+            dc_mqtt_publish(s_client, topic, buf, 0, 1, true);
     }
 }
 
@@ -253,15 +280,10 @@ static void publish_state(void)
     pb_policy_snapshot_t snap;
     pb_policy_get_snapshot(&snap);
 
-    char cb[16], pb[16];
-    if (isfinite(snap.chamber_c)) snprintf(cb, sizeof cb, "%.1f", snap.chamber_c); else strcpy(cb, "null");
-    if (isfinite(snap.ptc_c))     snprintf(pb, sizeof pb, "%.1f", snap.ptc_c);     else strcpy(pb, "null");
-    const char *mode = (snap.mode == PB_MODE_OFF) ? "off" : "heat";
-
-    char buf[160];
-    snprintf(buf, sizeof buf,
-        "{\"chamber\":%s,\"ptc\":%s,\"target\":%.0f,\"mode\":\"%s\",\"fan\":%u}",
-        cb, pb, (double)snap.effective_target_c, mode, (unsigned)snap.effective_fan_percent);
+    // The modes and the action of API v3 (pb_ha_fmt.c, I1).
+    char buf[192];
+    int n = pb_ha_state_json(buf, sizeof buf, &snap);
+    if (n <= 0 || n >= (int)sizeof buf) return;
 
     char topic[80];
     snprintf(topic, sizeof topic, "%s/state", prefix());

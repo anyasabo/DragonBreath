@@ -877,6 +877,10 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
 - **Acceptance:** A host test of the discovery payload and the mapping.
 - **Test first:** The host test expects `"modes":["off","auto","heat","dry"]`.
 - **Depends on:** C4. **Size:** M.
+- Done: the pure functions are in `components/pb_ha/pb_ha_fmt.c`: the mode, the action, the parser of `mode/set`, the discovery document of the climate entity, the sensor "DragonBreath Action" and the state document. `tests/run_ha_host_test.sh` tests them. Home Assistant 2026.12.0 has the actions `off`, `heating`, `cooling`, `drying`, `idle` and `fan`. Its discovery keys are `act_t` and `act_tpl`. The mapping of C4 gives only these values. The switch has no default, so a new `Action` code stops the build.
+- Done: the state document has the new field `action` with the value of Home Assistant. The climate entity reads it with `act_t`. Read-only mode has no climate entity, so it gets the new sensor "DragonBreath Action". `docs/control-source.md` and `CHANGELOG.md` have the old and new values.
+- Decision (agent): the action of `pb_policy_status()` does not depend on the printer state: only the reason does. Thus `pb_ha` calls it with the printer state `unknown`, and needs no printer input from `pb_httpd`. (`pb_httpd` already requires `pb_ha`, so the reverse dependency is a cycle.) The host test of `pb_policy_status()` checks this rule for each printer state.
+- Decision (agent): `dry` from Home Assistant changes nothing and logs a warning. Then `pb_ha` publishes the state at once, so Home Assistant shows the true mode again. Each other payload turns the heater off, as before I1. `auto` arms AUTO with its remembered values, as the v3 command `auto` with no `bed_preheat`. With Home Assistant as the control source, AUTO gets no printer input ([app_main.c:319][db-app-ha]), so it waits, and the v3 reason tells it. The web page also lets a person arm AUTO with this source.
 
 ### I2. mDNS
 
@@ -969,6 +973,7 @@ Do not do these items of the web-quality and frontend-design skills:
 [db-metrics-mode]: https://github.com/anyasabo/DragonBreath/blob/f304f500d2365f768e5cb4c76624611154b611c2/components/pb_metrics/pb_metrics_fmt.c#L398-L403
 [db-ha-modes]: https://github.com/anyasabo/DragonBreath/blob/f304f500d2365f768e5cb4c76624611154b611c2/components/pb_ha/pb_ha.c#L202
 [db-ha-mode]: https://github.com/anyasabo/DragonBreath/blob/f304f500d2365f768e5cb4c76624611154b611c2/components/pb_ha/pb_ha.c#L259
+[db-app-ha]: https://github.com/anyasabo/DragonBreath/blob/23916589953c1476d2bd6b984c951a467be9b8dd/main/app_main.c#L319-L322
 [db-version]: https://github.com/anyasabo/DragonBreath/blob/f304f500d2365f768e5cb4c76624611154b611c2/CMakeLists.txt#L9-L30
 [db-partitions]: https://github.com/anyasabo/DragonBreath/blob/f304f500d2365f768e5cb4c76624611154b611c2/partitions.csv#L11-L12
 [db-contract-metrics]: https://github.com/anyasabo/DragonBreath/blob/f304f500d2365f768e5cb4c76624611154b611c2/tests/check_api_v2_contract.sh#L52-L59

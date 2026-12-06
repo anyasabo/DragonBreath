@@ -73,6 +73,33 @@ Read-only Home Assistant telemetry does not create a second owner: the device do
 not subscribe to HA command topics in monitor mode. One selected control source
 still owns heater intent.
 
+## Home Assistant entities and values
+
+DragonBreath publishes one retained state document on `PREFIX/state` (the default prefix is `dragonbreath`). The entities of MQTT discovery read it with templates. The modes and the action use the vocabulary of the Home Assistant climate entity and of API v3 (`api/openapi.yaml`, roadmap I1).
+
+| Field of `PREFIX/state` | Before I1 | From I1 |
+|---|---|---|
+| `mode` | `off`, or `heat` for each other mode | `off`, `auto` (AUTO is armed), `heat` (Manual) or `dry` (a drying run) |
+| `action` | not sent | `off`, `idle`, `heating`, `drying` or `fan` |
+| `chamber`, `ptc`, `target`, `fan` | no change | no change |
+
+The action comes from `status.action` of API v3, with this mapping:
+
+| v3 `status.action` | Home Assistant action |
+|---|---|
+| `off`, `fault` | `off` |
+| `idle`, `waiting`, `holding` | `idle` |
+| `heating` | `heating` |
+| `drying` | `drying` |
+| `cooling_down`, `filtering` | `fan` |
+
+The entities:
+
+- Full control (Home Assistant is the control source): the climate entity has the modes `off`, `auto`, `heat` and `dry`, and its action comes from `action`. It accepts the commands `off`, `heat` and `auto` on `PREFIX/mode/set`. `heat` starts Manual heat at the remembered target. `auto` arms AUTO with its remembered values. With Home Assistant as the control source, AUTO gets no printer input, so it does not heat. The web page tells this reason. The heater refuses `dry`, because a drying run needs a target and hours: start it on the web page. Each other payload turns the heater off, as before.
+- Read-only (Home Assistant next to a printer source): the sensors "DragonBreath Mode" and "DragonBreath Target", and the new sensor "DragonBreath Action". The sensor "DragonBreath Mode" now shows `auto` and `dry` too.
+
+If an automation or a template compares the mode with `heat`, change it. Example: an automation for "the heater heats" used `mode == "heat"`. Use `action == "heating"` (or the `hvac_action` attribute of the climate entity) for "the heater heats now". Use `mode != "off"` for "a mode is on".
+
 ## Safety note
 
 Whatever the source, `pb_policy` remains the **sole** authority over mode/target and

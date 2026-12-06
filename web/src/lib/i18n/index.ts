@@ -1,3 +1,4 @@
+import { LOCALE } from '../locale';
 import { en, type Message, type PluralMessage } from './en';
 
 export type MessageKey = keyof typeof en;
@@ -20,8 +21,9 @@ type Args<K extends MessageKey> = [ValueNames<(typeof en)[K]>] extends [never] ?
 /** The keys of the messages with no named values. */
 export type PlainKey = { [K in MessageKey]: Args<K> extends [] ? K : never }[MessageKey];
 
-const LOCALE = 'en';
-const plurals = new Intl.PluralRules(LOCALE);
+// The plural form belongs to the language of the text, which is English (D14). A number in a
+// text has the format of the locale of the browser (T2).
+const plurals = new Intl.PluralRules('en');
 const numbers = new Intl.NumberFormat(LOCALE);
 
 function fill(text: string, values: Record<string, string | number>): string {

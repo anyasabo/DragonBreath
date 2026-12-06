@@ -835,6 +835,7 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
 - **Acceptance:** With `locale: "de-DE"`, a test finds "48,9 °C".
 - **Test first:** The `de-DE` test.
 - **Depends on:** F5. **Size:** S.
+- Done: `src/lib/locale.ts` selects the first language of `navigator.languages` that `Intl` supports, else `en`. Each `Intl` format uses it: the temperatures, the times, the durations, the numbers in a message and the clock of the log. The plural form of a message stays English, because the text is English (D14). `e2e/locale.spec.ts`: `de-DE` shows "48,9 °C" and a 24-hour clock, `en-US` shows "48.9°C" and "AM".
 
 ### T3. A message for each code
 

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { LOCALE } from '../lib/locale';
 	import { get, type Schemas } from '../api/client';
 	import { errorText } from '../lib/command.svelte';
 	import { t } from '../lib/i18n';
@@ -32,7 +33,7 @@
 			.map((time, i) => ({ time, message: entries[i]?.message ?? '' }))
 			.reverse();
 	});
-	const clock = new Intl.DateTimeFormat(undefined, {
+	const clock = new Intl.DateTimeFormat(LOCALE, {
 		month: 'short',
 		day: 'numeric',
 		hour: 'numeric',

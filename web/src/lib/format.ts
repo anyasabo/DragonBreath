@@ -1,13 +1,12 @@
 // Numbers, units and times for the display, with Intl (CLAUDE.md). The API sends °C and
 // seconds. The temperature unit is a device setting (D15): the conversion is only for the
 // display. A number field and its limits stay in °C (D35): use formatCelsius() for them.
+import { LOCALE } from './locale';
 import { display } from './unit.svelte';
 
 export type TemperatureUnit = 'c' | 'f';
 
-const LOCALE = 'en';
-
-/** A temperature in the unit of the setting, for example "48.9 °C" or "120 °F". */
+/** A temperature in the unit of the setting, for example "48.9°C" (en) or "48,9 °C" (de). */
 export function formatTemperature(celsius: number, unit: TemperatureUnit = display.unit): string {
 	const value = unit === 'f' ? (celsius * 9) / 5 + 32 : celsius;
 	return new Intl.NumberFormat(LOCALE, {

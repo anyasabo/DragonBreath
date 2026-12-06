@@ -13,7 +13,9 @@ const DIALOGS = [
 ];
 
 export default defineConfig(
-	{ ignores: ['dist/', 'playwright-report/', 'test-results/', 'src/api/schema.d.ts'] },
+	{
+		ignores: ['dist/', 'dist-pseudo/', 'playwright-report/', 'test-results/', 'src/api/schema.d.ts']
+	},
 	js.configs.recommended,
 	...ts.configs.strictTypeChecked,
 	...svelte.configs.recommended,

@@ -67,6 +67,7 @@ All by Anya, 2026-12-05.
 
 - D39. The UI file has a hard limit of 96 KiB after gzip, and no target. The 40 KiB target and the 64 KiB limit had no real constraint. The release image uses about 1.37 MB of the 1.97 MB app partition. The device sends the page with an ETag, so a browser loads it again only after a firmware change. The limit stops an accidental large increase. `mise run size:ui` prints the gzip size of the page and of its main parts. CI has no size report now. (Anya, 2026-12-06.)
 - D40. Settings has one page for each section, as in Home Assistant and Fluidd: Heating, Sensors, Network, Security, Device and firmware, Log. `#/settings` shows the list of the sections. `#/settings/SECTION` shows one section, and `#/settings/SECTION/GROUP` puts the focus on one group of it. On a phone, a section has a link back to the list. On a desktop, a side menu with the sections is next to the section. Each group keeps its own Save. Only the current section is on the page. An edit that is not saved goes away at a change of the section, as in Home Assistant. (Anya, 2026-12-06. The details are agent decisions, changed after the review of F10.)
+- D41. Two kinds of page text are not in the catalog. The first kind is the filament names of the Dry presets (`src/lib/presets.ts`), because they are the same in each language. The second kind is the labels of the product setup (D37), because they are English text of the device. Each element with a text of the device has `lang="en"`. If the page has another language, a screen reader then reads this text with an English voice (WCAG 3.1.2). The test of the pseudo build skips these elements. (Agent decision 2026-12-06, T1.)
 
 ## Feature parity
 
@@ -824,10 +825,17 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
 
 ### T1. Pseudo-localization
 
-- **Change:** Generate a catalog `en-XA` from `en.ts` at test time: accented letters, text 40 % longer, brackets. Run the main Playwright tests with it.
+- **Change:** Generate a catalog `en-XA` from `en.ts` at test time: accented letters, text 40 % longer, brackets. Run a Playwright test of the main screen states with it. (Changed: the main tests find the controls by their English names, so they cannot run with the pseudo catalog.)
 - **Acceptance:** Each visible text has the brackets. No text is clipped at 320 px.
 - **Test first:** A component with a text that is not in the catalog. The test finds text without brackets.
 - **Depends on:** B4, phase F. **Size:** S.
+- Done:
+  - `src/lib/i18n/pseudo.ts` converts each text: accents, the brackets ⟦ ⟧ and 40 % more length. The names of the values stay.
+  - `npm run build:pseudo` builds `dist-pseudo/` with the pseudo catalog. A Vite plugin (`scripts/pseudo.ts`) gives it to `i18n/index.ts` in place of `en`. The firmware embeds only `dist/`.
+  - The Playwright project `pseudo` runs `e2e/pseudo.spec.ts` at 320 px. It finds each word outside the brackets, and each text that is clipped.
+  - The states: the dashboard of 14 fixtures, the panels of the modes, three dialogs and forms, the list of Settings and each section.
+  - The test found two kinds of text that are not in the catalog: the filament names of the presets and the labels of the product setup. Both are intentional (D41).
+  - A raw text `{'Raw text'}` in `App.svelte` made the test fail.
 
 ### T2. Locales
 
@@ -839,10 +847,13 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
 
 ### T3. A message for each code
 
-- **Change:** A unit test reads each enum of `api/openapi.yaml`: action, reason, fault code, error code and printer state. It checks that `en.ts` has a message for each value.
+- **Change:** A unit test reads each enum of `api/openapi.yaml` that the page shows as text: action, mode, reason, target source, sensor status, follow status, reset reason, boot result, fault code and error code. It checks that `en.ts` has a message for each value. (Changed: the page shows no text for the printer state. The reasons tell the effect of the printer state, so the printer state needs no message.)
 - **Acceptance:** A new code without a message fails the test.
 - **Test first:** A fixture document with an extra code. The test must fail.
 - **Depends on:** B4, C4, C5, C7. **Size:** S.
+- Done: `src/lib/codes.test.ts`. A copy of the contract with an extra action code fails. A map key that is not in `en.ts` also fails.
+  - Most maps already have `satisfies Record<Schemas[…], MessageKey>`, so svelte-check fails for a new code. The map of the error codes is partial, because `auth_failed` opens the sign-in form. Before this test, a new error code showed only the HTTP status.
+  - The codes with no text: `TargetSource.none`, `SensorStatus.ok`, `FollowStatus.none` and `ErrorCode.auth_failed`. The test names them.
 
 ## Phase I: integrations
 

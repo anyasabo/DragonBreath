@@ -5,6 +5,8 @@ import { defineConfig, devices } from '@playwright/test';
 // blocks unprivileged user namespaces. In the devspace, PLAYWRIGHT_BROWSERS_PATH is in
 // $DEVSPACE_DEPS (tools/ui.sh), so the browser survives a reset.
 const port = 4173;
+// The pseudo build (T1, dist-pseudo/): only e2e/pseudo.spec.ts runs against it.
+const pseudoPort = 4175;
 
 export default defineConfig({
 	testDir: './e2e',
@@ -15,10 +17,24 @@ export default defineConfig({
 		baseURL: `http://127.0.0.1:${String(port)}`,
 		trace: 'retain-on-failure'
 	},
-	projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
-	webServer: {
-		command: `npx vite preview --port ${String(port)}`,
-		url: `http://127.0.0.1:${String(port)}/`,
-		reuseExistingServer: false
-	}
+	projects: [
+		{ name: 'chromium', use: { ...devices['Desktop Chrome'] }, testIgnore: 'pseudo.spec.ts' },
+		{
+			name: 'pseudo',
+			use: { ...devices['Desktop Chrome'], baseURL: `http://127.0.0.1:${String(pseudoPort)}` },
+			testMatch: 'pseudo.spec.ts'
+		}
+	],
+	webServer: [
+		{
+			command: `npx vite preview --port ${String(port)}`,
+			url: `http://127.0.0.1:${String(port)}/`,
+			reuseExistingServer: false
+		},
+		{
+			command: `npx vite preview --mode pseudo --port ${String(pseudoPort)} --outDir dist-pseudo`,
+			url: `http://127.0.0.1:${String(pseudoPort)}/`,
+			reuseExistingServer: false
+		}
+	]
 });

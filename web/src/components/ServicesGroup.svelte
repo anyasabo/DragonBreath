@@ -137,17 +137,20 @@
 				void save();
 			}}
 		>
+			<!-- The titles, the labels and the options come from the device in English (D37). lang="en"
+			     tells it to a screen reader when the page has another language (WCAG 3.1.2), and
+			     the test of the pseudo build skips them (T1). -->
 			{#each sections as s (s.title)}
 				<fieldset>
-					<legend>{s.title}</legend>
+					<legend lang="en">{s.title}</legend>
 					{#if s.description !== undefined}
-						<p class="muted">{s.description}</p>
+						<p class="muted" lang="en">{s.description}</p>
 					{/if}
 					{#each s.fields as f (f.key)}
 						<div class="field">
-							<label for="product-{f.key}">{f.label}</label>
+							<label for="product-{f.key}" lang="en">{f.label}</label>
 							{#if f.type === 'select'}
-								<select id="product-{f.key}" bind:value={values[f.key]}>
+								<select id="product-{f.key}" lang="en" bind:value={values[f.key]}>
 									{#each f.options ?? [] as o (o.value)}
 										<option value={o.value}>{o.label}</option>
 									{/each}
@@ -166,7 +169,12 @@
 					{#if s.discovery !== undefined}
 						{@const d = s.discovery}
 						<div>
-							<button type="button" disabled={searching} onclick={() => void search(s)}>
+							<button
+								type="button"
+								lang={searching ? undefined : 'en'}
+								disabled={searching}
+								onclick={() => void search(s)}
+							>
 								{searching ? t('services.searching') : d.label}
 							</button>
 						</div>

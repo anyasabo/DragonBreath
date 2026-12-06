@@ -1,5 +1,6 @@
 node_modules/
 dist/
+dist-pseudo/
 playwright-report/
 test-results/
 src/api/schema.d.ts

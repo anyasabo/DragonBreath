@@ -10,7 +10,11 @@
 	import { t } from '../lib/i18n';
 	import type { LiveSnapshot } from '../lib/live';
 
-	let { snap }: { snap: LiveSnapshot } = $props();
+	import { groupHref } from '../lib/route';
+
+	// `setup`: the setup access point serves the page (network_mode "ap"): the setup steps
+	// come first (F7).
+	let { snap, setup = false }: { snap: LiveSnapshot; setup?: boolean } = $props();
 	/** The values are old: no event for 10 s, or the last request failed. */
 	const stale = $derived(
 		snap.connection.kind !== 'online' && snap.connection.kind !== 'connecting'
@@ -32,6 +36,17 @@
 <h2 id="dashboard-title" class="visually-hidden" tabindex="-1" bind:this={title}>
 	{t('place.dashboard')}
 </h2>
+{#if setup}
+	<section class="card setup" aria-labelledby="setup-title">
+		<h2 id="setup-title">{t('setup.title')}</h2>
+		<p>{t('setup.intro')}</p>
+		<ol>
+			<li><a href={groupHref('network')}>{t('setup.wifi')}</a>. {t('setup.wifi_text')}</li>
+			<li><a href={groupHref('services')}>{t('setup.printer')}</a>. {t('setup.printer_text')}</li>
+			<li><a href={groupHref('security')}>{t('setup.token')}</a>. {t('setup.token_text')}</li>
+		</ol>
+	</section>
+{/if}
 {#if snap.connection.kind === 'sign_in'}
 	<ReadSignIn
 		locked={snap.pollError === 'auth_locked'}
@@ -56,6 +71,24 @@
 {/if}
 
 <style>
+	.setup {
+		display: grid;
+		gap: 0.75rem;
+	}
+
+	.setup ol {
+		display: grid;
+		gap: 0.5rem;
+		margin: 0;
+		padding-left: 1.5rem;
+	}
+
+	.setup a {
+		display: inline-block;
+		min-height: 1.5rem;
+		font-weight: 600;
+	}
+
 	.columns {
 		display: grid;
 		gap: 1rem;

@@ -1,11 +1,15 @@
 <script lang="ts">
-	import { tick } from 'svelte';
+	import { tick, untrack } from 'svelte';
 	import { get, type Schemas } from '../api/client';
 	import AutoGroup from '../components/AutoGroup.svelte';
 	import SensorsGroup from '../components/SensorsGroup.svelte';
 	import ZonesGroup from '../components/ZonesGroup.svelte';
 	import DeviceGroup from '../components/DeviceGroup.svelte';
 	import FirmwareGroup from '../components/FirmwareGroup.svelte';
+	import SecurityGroup from '../components/SecurityGroup.svelte';
+	import NetworkGroup from '../components/NetworkGroup.svelte';
+	import ServicesGroup from '../components/ServicesGroup.svelte';
+	import { Provisioning } from '../lib/provisioning.svelte';
 	import { useSettingsUnit } from '../lib/unit.svelte';
 	import ReadSignIn from '../components/ReadSignIn.svelte';
 	import SafetyGroup from '../components/SafetyGroup.svelte';
@@ -18,7 +22,27 @@
 	// own fields (F1).
 	// `doc`: the live state, or null before the first document.
 	// `group`: the id of a group to show (a link `#/settings/GROUP`), or null.
-	let { doc, group }: { doc: Schemas['State'] | null; group: string | null } = $props();
+	// `setup`: the setup access point serves the page: the network groups come first.
+	let {
+		doc,
+		group,
+		setup = false
+	}: { doc: Schemas['State'] | null; group: string | null; setup?: boolean } = $props();
+
+	// GET /api/v1/provisioning: only in AP mode, or when the person opens a network group
+	// (a link or the button of the group). In station mode it costs the device time (F7).
+	const prov = new Provisioning();
+	// untrack: the load reads its own state, and a failed load must not start the next one.
+	$effect(() => {
+		if (setup || group === 'network' || group === 'services') {
+			untrack(() => {
+				if (prov.doc === null) void prov.load();
+			});
+		}
+	});
+	const hostname = $derived(
+		prov.product?.sections.flatMap((s) => s.fields).find((f) => f.key === 'hostname')?.value ?? null
+	);
 
 	const live = getLive();
 	let settings: Settings | null = $state(null);
@@ -100,6 +124,13 @@
 	});
 </script>
 
+{#snippet network()}
+	<div class="columns">
+		<NetworkGroup {prov} {hostname} />
+		<ServicesGroup {prov} />
+	</div>
+{/snippet}
+
 <h2 id="settings-title" class="visually-hidden" tabindex="-1">{t('place.settings')}</h2>
 {#if signIn}
 	<ReadSignIn
@@ -118,12 +149,16 @@
 {:else if settings === null}
 	<p role="status" class="card">{t('settings.loading')}</p>
 {:else}
+	{#if setup}
+		{@render network()}
+	{/if}
 	<div class="columns">
 		<SafetyGroup {settings} onsaved={setSettings} />
 		<SensorsGroup {settings} {doc} onsaved={setSettings} />
 		<AutoGroup {settings} onsaved={setSettings} />
 		<DeviceGroup {settings} {info} {infoError} {doc} onsaved={setSettings} />
 		<FirmwareGroup {settings} {info} onsaved={setSettings} />
+		<SecurityGroup {settings} onsaved={setSettings} />
 		{#if chamberTarget}
 			<p class="card">{t('zones.chamber_target')}</p>
 		{:else if zones !== null}
@@ -143,6 +178,9 @@
 			</div>
 		{/if}
 	</div>
+	{#if !setup}
+		{@render network()}
+	{/if}
 	<section aria-labelledby="classic-title" class="card">
 		<h2 id="classic-title">{t('settings.classic_title')}</h2>
 		<p>{t('settings.classic')}</p>

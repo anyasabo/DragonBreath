@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { tick } from 'svelte';
+	import { get } from './api/client';
 	import ConnectionStatus from './components/ConnectionStatus.svelte';
 	import { t } from './lib/i18n';
 	import { LiveState, type LiveSnapshot } from './lib/live';
@@ -20,6 +21,12 @@
 	setLive(live);
 	live.start();
 	loadDisplayUnit();
+
+	// The setup access point serves the page: the Dashboard shows the setup steps first (F7).
+	let setup = $state(false);
+	void get('/api/v3/info').then((r) => {
+		if (r.ok) setup = r.data.network_mode === 'ap';
+	});
 
 	let route: Route = $state(routeOf(location.hash));
 	const place = $derived(route.place);
@@ -54,9 +61,9 @@
 
 <main>
 	{#if place === 'settings'}
-		<Settings doc={snap.doc} group={route.group} />
+		<Settings doc={snap.doc} group={route.group} {setup} />
 	{:else}
-		<Dashboard {snap} />
+		<Dashboard {snap} {setup} />
 	{/if}
 </main>
 

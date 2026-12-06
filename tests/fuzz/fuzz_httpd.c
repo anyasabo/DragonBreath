@@ -524,7 +524,7 @@ static void device_reset(const fuzz_knobs_t *k)
         "POST /api/v3/command", "GET /api/v3/events", "POST /api/v3/first-heat",
         "POST /api/v3/device/boot-inactive", "POST /api/v3/device/factory-reset",
         "POST /api/v3/device/restart", "GET /api/v3/info", "GET /api/v3/logs",
-        "POST /api/v3/session", "DELETE /api/v3/session",
+        "GET /api/v3/session", "POST /api/v3/session", "DELETE /api/v3/session",
         "GET /api/v3/settings", "PATCH /api/v3/settings",
         "GET /api/v3/state", "POST /api/v3/token", "GET /api/v3/zones", "PUT /api/v3/zones",
         "GET /api/v3/*", "POST /api/v3/*", "PUT /api/v3/*", "PATCH /api/v3/*", "DELETE /api/v3/*",

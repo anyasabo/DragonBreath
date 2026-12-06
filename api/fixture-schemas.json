@@ -10,7 +10,8 @@
 		"settings_patch": "SettingsPatch",
 		"zones": "Zones",
 		"zones_put": "ZonesPut",
-		"logs": "Logs"
+		"logs": "Logs",
+		"session": "SessionState"
 	},
 	"invalid": {
 		"command_invalid": "CommandRequest",

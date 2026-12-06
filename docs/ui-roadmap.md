@@ -62,6 +62,8 @@ All by Anya, 2026-12-05.
 - D34. The group "Sensors" shows the reading of each sensor with its offset, not a raw value. The firmware adds the offset before the filter, so the reading minus the offset is not the raw value. A new raw field in v3 needs a second filter for each sensor. The reading with the offset is enough for a calibration against a reference thermometer. (Agent decision 2026-12-06, F4.)
 - D35. With °F, the page converts only the values that it shows: the status, the chart, the banners and the texts. A settings group with fields in °C shows all its temperatures in °C, also in its texts: the cutoffs and the sensor readings. Each number field, its limits and its presets stay in °C, and the hint of each field names the unit. A field in °F needs a conversion back to °C with rounding, and the device then gets a value that the person did not type. T2 can change this with a test for each field. (Agent decision 2026-12-06, F5.)
 - D36. Each design token is `light-dark(LIGHT, DARK)`, and `color-scheme` selects the theme. The theme setting of this browser sets `data-theme` on `<html>`. Thus the tokens are in one place, and a page with no script follows the system with no flash. (Agent decision 2026-12-06, F5.)
+- D37. The product setup sections (`product_setup` of `GET /api/v1/provisioning`) show the labels and the descriptions of the device, in English. The page does not copy them into the message catalog, because the device adds and changes fields. The text around them is in the catalog. A v1 error shows its English message after a catalog sentence (D20). A v3 product setup with codes is future work. (Agent decision 2026-12-06, F7.)
+- D38. `GET /api/v3/session` (an addition to v3) tells `token_set`, `token_required` and `signed_in`. It is open, as the login. The answer of a login already tells this. The page shows the sign-in, the sign-out and the token form from it, and never guesses the state from a 403. (Agent decision 2026-12-06, F7.)
 
 ## Feature parity
 
@@ -719,6 +721,11 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
 - **Acceptance:** The AP fixture shows the setup steps. Each product field has a label.
 - **Test first:** A page load in station mode sends no request to `/api/v1/provisioning`.
 - **Depends on:** F1, C9. **Size:** L.
+- Done: the group Security uses `GET /api/v3/session` (D38). Set the token and Remove the token each ask first: all sessions end. The setting `read_auth` is off until a token is set.
+- Done: the groups "Wi-Fi and access point" and "Printer and services" share one load of `GET /api/v1/provisioning`. The load starts in AP mode, at a link `#/settings/network` or `#/settings/services`, or at the button of a group. The client sends the header `X-DragonBreath-Auth` also on a v1 read, because `dc_portal.c` `require_auth()` checks it on a read.
+- Done: a Wi-Fi join and a save of the access point each ask first, tell that the heater restarts, and give the address after the restart. The access point cannot keep its password: a blank password sets the default password of the firmware, and the dialog tells it. If the access point mode is `off`, the join dialog tells that no recovery access point starts.
+- Done: OpenAPI had no `fallback` in the `ap_mode` enums, but `dc_wifi_ap_mode_to_str()` sends it and the classic page offers it. The enums now have it. The page offers `temp`, `always` and `fallback`, as the classic page does. When the device has `off`, the page also offers it.
+- Done: in AP mode, the Dashboard shows the setup steps first, and Settings shows the network groups first. The page knows AP mode from `GET /api/v3/info`.
 
 ### F8. Event log and firmware pages
 

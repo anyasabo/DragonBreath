@@ -5,7 +5,9 @@
 // The device logic is simplified: a command sets the mode, the action and the reason, and
 // increments the revision. Each test that needs a precise state uses a fixture.
 import { http, HttpResponse } from 'msw';
-import type { Schemas } from '../api/client';
+import { AUTH_HEADER, type Schemas } from '../api/client';
+import type { ProductDoc } from '../lib/provisioning';
+import { provisioning, wifiPasswordValid } from './provisioning';
 import { INFOS, LOGS, SETTINGS, STATES, ZONES, type StateFixture } from './fixtures';
 
 /** The scenarios that are not a state document. */
@@ -37,6 +39,11 @@ type ErrorCode = Schemas['ErrorCode'];
 
 /** A header of each mock error. e2e/fixtures.spec.ts checks that the built file has no such text. */
 export const MOCK_MARKER = 'X-DragonBreath-Mock';
+
+/** A v1 portal error: an English message, no code (dc_portal.c json_error()). */
+function v1Error(status: number, message: string): Response {
+	return HttpResponse.json({ ok: false, error: message }, { status });
+}
 
 function error(status: number, code: ErrorCode, extra: Record<string, unknown> = {}): Response {
 	return HttpResponse.json({ error: code, ...extra }, { status, headers: { [MOCK_MARKER]: '1' } });
@@ -243,11 +250,25 @@ export function createHandlers(
 	options.info?.(info);
 	let streams = 0;
 	let signedIn = false;
+	const prov = provisioning(fixture === 'setup_ap');
+	let bambuScans = 0;
+	/** pb_httpd_auth_ok(): the header, and with a token, the session. */
+	const authorized = (request: Request) =>
+		request.headers.has(AUTH_HEADER) && (token === undefined || signedIn);
+	/** dc_portal.c: the setup AP is open. */
+	const portalOpen = (request: Request) => fixture === 'setup_ap' || authorized(request);
+	/** The control token: POST /api/v3/token changes it. */
+	let token = options.token;
 
-	const readGate = options.readAuth === true && options.token !== undefined;
+	/** The reads need the session: read_auth is on and a token is set. GET /session is open. */
+	const readGate = () =>
+		(options.readAuth === true || settings.read_auth.value) && token !== undefined;
+	/** A valid token of pb_auth_token_valid(): 1 to 64 printable ASCII characters, no space. */
+	const validToken = (t: string) => /^[\x21-\x7e]{1,64}$/.test(t);
 	return [
-		http.get(`${origin}/api/v3/*`, () => {
-			if (readGate && !signedIn) return error(403, 'auth_failed');
+		http.get(`${origin}/api/v3/*`, ({ request }) => {
+			if (new URL(request.url).pathname === '/api/v3/session') return undefined;
+			if (readGate() && !signedIn) return error(403, 'auth_failed');
 			return undefined;
 		}),
 		http.get(`${origin}/api/v3/info`, () => HttpResponse.json(info)),
@@ -257,7 +278,7 @@ export function createHandlers(
 		),
 		http.get(`${origin}/api/v3/settings`, () => HttpResponse.json(settings)),
 		http.patch(`${origin}/api/v3/settings`, async ({ request }) => {
-			if (options.token !== undefined && !signedIn) return error(403, 'auth_failed');
+			if (token !== undefined && !signedIn) return error(403, 'auth_failed');
 			const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
 			if (body === null || typeof body !== 'object') return error(400, 'invalid_setting');
 			const r = patchSettings(settings, body);
@@ -273,7 +294,7 @@ export function createHandlers(
 		// The device actions: pb_v3_device_check() of the firmware. The mock does not restart.
 		...(['restart', 'boot-inactive', 'factory-reset'] as const).map((action) =>
 			http.post(`${origin}/api/v3/device/${action}`, async ({ request }) => {
-				if (options.token !== undefined && !signedIn) return error(403, 'auth_failed');
+				if (token !== undefined && !signedIn) return error(403, 'auth_failed');
 				if (state.mode !== 'off' || state.heater.output) return error(409, 'heater_active');
 				if (action === 'boot-inactive' && info.inactive_slot === null) {
 					return error(409, 'empty_slot');
@@ -292,7 +313,7 @@ export function createHandlers(
 		// POST /api/v1/system/update: the portal of dragon-core with the guard of db_portal.c.
 		// The mock "restarts" at once with the version v1.3.0 and a new boot_id.
 		http.post(`${origin}/api/v1/system/update`, async ({ request }) => {
-			if (options.token !== undefined && !signedIn) {
+			if (token !== undefined && !signedIn) {
 				return HttpResponse.json({ ok: false, error: 'unauthorized' }, { status: 403 });
 			}
 			if (state.mode !== 'off' || state.heater.output) {
@@ -308,7 +329,7 @@ export function createHandlers(
 		}),
 		// POST /api/v3/first-heat: pb_v3_post_first_heat() of the firmware.
 		http.post(`${origin}/api/v3/first-heat`, async ({ request }) => {
-			if (options.token !== undefined && !signedIn) return error(403, 'auth_failed');
+			if (token !== undefined && !signedIn) return error(403, 'auth_failed');
 			const body = (await request.json().catch(() => null)) as { action?: unknown } | null;
 			if (body?.action === 'apply_swap') {
 				if (state.first_heat.stored !== 'wrong_roles') return error(409, 'no_wrong_roles_result');
@@ -327,7 +348,7 @@ export function createHandlers(
 		}),
 		http.get(`${origin}/api/v3/zones`, () => HttpResponse.json(zones)),
 		http.put(`${origin}/api/v3/zones`, async ({ request }) => {
-			if (options.token !== undefined && !signedIn) return error(403, 'auth_failed');
+			if (token !== undefined && !signedIn) return error(403, 'auth_failed');
 			const body = (await request.json().catch(() => null)) as Schemas['ZonesPut'] | null;
 			if (body === null) return error(400, 'invalid_setting');
 			const next = structuredClone(zones);
@@ -377,7 +398,7 @@ export function createHandlers(
 			} catch {
 				return error(400, 'invalid_command');
 			}
-			if (options.token !== undefined && !signedIn) return error(403, 'auth_failed');
+			if (token !== undefined && !signedIn) return error(403, 'auth_failed');
 			const { name } = body.command;
 			const needsRevision = name !== 'off' && name !== 'filter';
 			if (needsRevision && body.expected_revision !== state.revision) {
@@ -392,12 +413,36 @@ export function createHandlers(
 			return HttpResponse.json({ request_id: body.request_id, state });
 		}),
 
+		http.get(`${origin}/api/v3/session`, () =>
+			HttpResponse.json({
+				api_version: 3,
+				token_set: token !== undefined,
+				token_required: false,
+				signed_in: signedIn
+			})
+		),
 		http.post(`${origin}/api/v3/session`, async ({ request }) => {
-			if (options.token === undefined) return error(409, 'token_required');
+			if (token === undefined) return error(409, 'token_required');
 			const body = (await request.json().catch(() => null)) as { token?: unknown } | null;
-			if (body?.token !== options.token) return error(403, 'auth_failed');
+			if (body?.token !== token) return error(403, 'auth_failed');
 			signedIn = true;
 			return new HttpResponse(null, { status: 204 });
+		}),
+		http.delete(`${origin}/api/v3/session`, () => {
+			signedIn = false;
+			return new HttpResponse(null, { status: 204 });
+		}),
+		// POST /api/v3/token: pb_v3_post_token(). A change ends all sessions.
+		http.post(`${origin}/api/v3/token`, async ({ request }) => {
+			if (token !== undefined && !signedIn) return error(403, 'auth_failed');
+			const body = (await request.json().catch(() => null)) as { token?: unknown } | null;
+			const next = body?.token;
+			if (next !== null && next !== '' && (typeof next !== 'string' || !validToken(next))) {
+				return error(400, 'invalid_command');
+			}
+			token = typeof next === 'string' && next !== '' ? next : undefined;
+			signedIn = false;
+			return HttpResponse.json({ token_set: token !== undefined });
 		}),
 
 		// stream_stopped: the first connection gets one state event and ends. The next
@@ -435,6 +480,81 @@ export function createHandlers(
 			});
 			return new HttpResponse(body, { headers });
 		}),
+
+		// The v1 portal routes (F7). On the setup AP they are open. Else they need the
+		// header and, with a token, the session (dc_portal.c require_auth()).
+		http.get(`${origin}/api/v1/provisioning`, ({ request }) => {
+			if (!portalOpen(request)) return v1Error(403, 'authorization required');
+			return HttpResponse.json(prov);
+		}),
+		http.post(`${origin}/api/v1/provisioning/scan`, ({ request }) => {
+			if (!portalOpen(request)) return v1Error(403, 'authorization required');
+			return HttpResponse.json({ ok: true, scanning: true });
+		}),
+		http.post(`${origin}/api/v1/provisioning/wifi`, async ({ request }) => {
+			if (!portalOpen(request)) return v1Error(403, 'authorization required');
+			const body = (await request.json().catch(() => null)) as {
+				ssid?: unknown;
+				password?: unknown;
+			} | null;
+			const ssid = body?.ssid;
+			const password = body?.password ?? '';
+			if (typeof ssid !== 'string' || ssid === '') return v1Error(400, 'ssid is required');
+			if (new TextEncoder().encode(ssid).length > 32) {
+				return v1Error(400, 'SSID must be 1-32 bytes');
+			}
+			if (typeof password !== 'string' || !wifiPasswordValid(password)) {
+				return v1Error(400, 'Wi-Fi password must be blank, 8-63 characters, or a 64-digit hex key');
+			}
+			return HttpResponse.json({ ok: true, rebooting: true });
+		}),
+		http.post(`${origin}/api/v1/provisioning/ap`, async ({ request }) => {
+			if (!authorized(request)) return v1Error(403, 'authorization required');
+			const body = (await request.json().catch(() => null)) as { password?: unknown } | null;
+			if (body === null) return v1Error(400, 'invalid JSON');
+			const password = body.password ?? '';
+			if (typeof password !== 'string' || !wifiPasswordValid(password)) {
+				return v1Error(400, 'AP password must be blank, 8-63 characters, or a 64-digit hex key');
+			}
+			return HttpResponse.json({ ok: true, rebooting: true });
+		}),
+		http.post(`${origin}/api/v1/provisioning/product`, async ({ request }) => {
+			if (!authorized(request)) return v1Error(403, 'authorization required');
+			const body = (await request.json().catch(() => null)) as {
+				values?: Record<string, unknown>;
+			} | null;
+			if (typeof body?.values !== 'object') return v1Error(400, 'values object is required');
+			const sections = (prov.product_setup as unknown as ProductDoc).sections;
+			for (const field of sections.flatMap((x) => x.fields)) {
+				const v = body.values[field.key];
+				if (v === undefined) continue;
+				if (typeof v !== 'string') return v1Error(400, `Invalid value for ${field.key}.`);
+				if (!field.secret) field.value = v;
+			}
+			return HttpResponse.json({ ok: true });
+		}),
+		http.post(`${origin}/api/v2/bambu/scan`, ({ request }) => {
+			if (!authorized(request)) return v1Error(403, 'authorization required');
+			bambuScans += 1;
+			return HttpResponse.json({ scanning: true });
+		}),
+		http.get(`${origin}/api/v2/bambu/discovered`, () =>
+			HttpResponse.json({
+				scanning: false,
+				printers:
+					bambuScans === 0
+						? []
+						: [
+								{
+									host: '192.168.1.50',
+									serial: '01S00A000000001',
+									model: 'X1C',
+									name: 'X1C-Garage',
+									age_s: 2
+								}
+							]
+			})
+		),
 
 		http.all(`${origin}/api/*`, () => error(404, 'not_found'))
 	];

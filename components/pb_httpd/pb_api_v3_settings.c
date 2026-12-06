@@ -328,6 +328,19 @@ cJSON *pb_v3_setting_error_json(const pb_v3_setting_error_t *err)
 
 // ---- zones -----------------------------------------------------------------------------
 
+cJSON *pb_v3_session_json(bool token_set, bool token_required, bool signed_in)
+{
+    cJSON *o = cJSON_CreateObject();
+    bool ok = o != NULL;
+    num(&ok, o, "api_version", 3);
+    boolean(&ok, o, "token_set", token_set);
+    boolean(&ok, o, "token_required", token_required);
+    boolean(&ok, o, "signed_in", signed_in);
+    if (ok) return o;
+    cJSON_Delete(o);
+    return NULL;
+}
+
 cJSON *pb_v3_zones_json(const pb_v3_zone_t *zones, unsigned n, unsigned max_c,
                         unsigned custom_max)
 {

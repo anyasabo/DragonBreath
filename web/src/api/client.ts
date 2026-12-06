@@ -65,7 +65,8 @@ async function request<P extends keyof paths, M extends Method>(
 	const headers: Record<string, string> = { Accept: 'application/json' };
 	const init: RequestInit = { method: method.toUpperCase(), headers, credentials: 'same-origin' };
 	if (signal !== undefined) init.signal = signal;
-	if (method !== 'get') {
+	// The v1 portal routes check the header also on a read (dc_portal.c require_auth()).
+	if (method !== 'get' || path.startsWith('/api/v1/')) {
 		headers[AUTH_HEADER] = AUTH_HEADER_VALUE;
 	}
 	if (body !== undefined) {

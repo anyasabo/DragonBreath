@@ -237,6 +237,21 @@ paths:
         '429': {$ref: '#/components/responses/Error'}
         '500': {$ref: '#/components/responses/Error'}
   /api/v3/session:
+    get:
+      tags: [auth]
+      operationId: getSession
+      summary: The state of the control token and of the session of this request.
+      description: |
+        Open, as the POST: a login already tells if a token is set (409 `token_required`). The page shows the sign-in, the sign-out and the token form from it. `token_set`, a control token is set. `token_required`, this build refuses control until a token is set. `signed_in`, the request has the cookie of a live session. The token itself is never in a response.
+      security:
+        - {}
+      responses:
+        '200':
+          description: The state.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SessionState'}
+        '429': {$ref: '#/components/responses/Error'}
     post:
       tags: [auth]
       operationId: postSession
@@ -464,7 +479,7 @@ paths:
                 ssid: {type: string, maxLength: 32}
                 password: {type: string, maxLength: 64}
                 ip: {type: string}
-                ap_mode: {type: string, enum: [always, temp, 'off']}
+                ap_mode: {type: string, enum: [always, temp, fallback, 'off']}
       responses:
         '200': {$ref: '#/components/responses/V1Rebooting'}
         '400': {$ref: '#/components/responses/V1Error'}
@@ -484,7 +499,8 @@ paths:
               properties:
                 values:
                   type: object
-                  description: The fields of `product_setup` in `GET /api/v1/provisioning`.
+                  additionalProperties: {type: [string, number]}
+                  description: The fields of `product_setup` in `GET /api/v1/provisioning`, by key. A port can be a number.
       responses:
         '200':
           description: Saved.
@@ -1093,6 +1109,15 @@ components:
           type: [string, 'null']
           maxLength: 64
           description: 1 to 64 printable ASCII characters with no space. null or "" clears the token.
+    SessionState:
+      type: object
+      additionalProperties: false
+      required: [api_version, token_set, token_required, signed_in]
+      properties:
+        api_version: {const: 3}
+        token_set: {type: boolean}
+        token_required: {type: boolean}
+        signed_in: {type: boolean}
     TokenState:
       type: object
       additionalProperties: false
@@ -1412,7 +1437,8 @@ components:
             ssid: {type: string}
             password: {type: string, description: Always empty.}
             ip: {type: string}
-            ap_mode: {type: string, enum: [always, temp, 'off']}
+            ap_mode: {type: string, enum: [always, temp, fallback, 'off']}
         product_setup:
           type: object
+          additionalProperties: true
           description: The product setup schema of DragonBreath (sections and fields).

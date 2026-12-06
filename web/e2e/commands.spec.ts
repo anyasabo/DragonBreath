@@ -132,7 +132,7 @@ for (const [status, code, text] of [
 	[
 		403,
 		'token_required',
-		'The heater needs a control token for commands. Set a token on the classic page, then try again.'
+		'The heater needs a control token for commands. Set a token in the settings, in the group Security. Then try again.'
 	],
 	[429, 'auth_locked', 'Too many wrong tokens. Wait a few minutes, then try again.']
 ] as const) {

@@ -52,6 +52,9 @@ bool pb_httpd_read_body(httpd_req_t *req, char *buf, size_t len);
 // repeated wrong tokens, it fails for a short time. See pb_auth.h.
 bool pb_httpd_auth_ok(httpd_req_t *req);
 
+// True if the request has the cookie of a live session (POST /api/v3/session).
+bool pb_httpd_signed_in(httpd_req_t *req);
+
 // Run the same check. On failure, send the API v2 error (403 auth_failed or
 // token_required, 429 auth_locked) and return true. Then the handler must stop
 // and return ESP_FAIL, so that httpd closes the socket. With ESP_OK, httpd

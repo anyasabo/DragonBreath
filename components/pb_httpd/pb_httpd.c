@@ -289,6 +289,12 @@ void pb_httpd_logout(httpd_req_t *req)
     taskEXIT_CRITICAL(&s_session_mux);
 }
 
+bool pb_httpd_signed_in(httpd_req_t *req)
+{
+    uint8_t id[PB_AUTH_SESSION_ID_LEN];
+    return request_session(req, id);
+}
+
 bool pb_httpd_auth_ok(httpd_req_t *req)
 {
     return auth_check(req) == PB_AUTH_OK;

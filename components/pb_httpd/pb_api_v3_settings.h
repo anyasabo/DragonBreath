@@ -109,6 +109,11 @@ bool pb_v3_settings_patch(const cJSON *body, const pb_v3_settings_t *cur,
 // The invalid_setting error document. NULL if an allocation failed.
 cJSON *pb_v3_setting_error_json(const pb_v3_setting_error_t *err);
 
+// ---- session ----------------------------------------------------------------------------
+
+// The SessionState document of GET /api/v3/session. NULL if an allocation failed.
+cJSON *pb_v3_session_json(bool token_set, bool token_required, bool signed_in);
+
 // ---- zones ----------------------------------------------------------------------------
 
 #define PB_V3_ZONE_NAME_MAX 11

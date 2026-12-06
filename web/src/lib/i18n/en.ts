@@ -131,6 +131,111 @@ export const en = {
 		'The heater refused, because a mode is on or the heater heats. Turn off the heater, then try again.',
 	'error.empty_slot': 'The other slot has no firmware.',
 	'error.confirmation_required': 'The heater needs a confirmation for a factory reset. Try again.',
+	'security.title': 'Security',
+	'security.no_token':
+		'No control token is set. Each device on the network can control the heater.',
+	'security.token_required':
+		'This build needs a control token before it accepts a command. Set a token below.',
+	'security.signed_in': 'A control token is set. This browser is signed in.',
+	'security.signed_out': 'A control token is set. This browser is not signed in.',
+	'security.sign_in_explain': 'Sign in with the control token to change the settings.',
+	'security.sign_out': 'Sign out',
+	'security.session_failed': 'The heater did not send the state of the token. {error}',
+	'security.read_auth': 'The reads also need the token (the state, the settings and the logs)',
+	'security.read_auth_help':
+		'Then each browser must sign in to see the heater, and Home Assistant and Prometheus must send the token. This needs a control token.',
+	'security.token': 'Control token',
+	'security.new_token': 'New control token',
+	'security.token_hint':
+		'1 to 64 letters, digits or symbols. Klipper, a PrusaLink helper, Home Assistant and each browser must send it.',
+	'security.token_invalid': 'Use 1 to 64 letters, digits or symbols, with no space.',
+	'security.set_token': 'Set the token',
+	'security.set_confirm': 'Set the control token?',
+	'security.set_text':
+		'Each controller and each browser must then send the new token. All sessions end, also the session of this browser. Then sign in with the new token.',
+	'security.token_set_done': 'The token is set. Sign in with the new token.',
+	'security.remove_token': 'Remove the token',
+	'security.remove_confirm': 'Remove the control token?',
+	'security.remove_text':
+		'Each device on the network can then control the heater with no token. All sessions end.',
+	'security.token_removed': 'The token is removed.',
+	'security.token_required_error':
+		'This build needs a control token, so the heater did not remove it.',
+	'network.title': 'Wi-Fi and access point',
+	'network.load_help':
+		'The Wi-Fi network of the heater and its setup access point. A save restarts the heater.',
+	'network.show': 'Show the network settings',
+	'network.sign_in':
+		'Sign in with the control token to see the network settings. The group Security has the sign-in.',
+	'network.refused': 'The heater refused the change: {message}',
+	'network.wifi': 'Wi-Fi network',
+	'network.last_failure': 'The heater could not join {ssid}: {reason}',
+	'network.signal_strong': 'strong signal',
+	'network.signal_medium': 'medium signal',
+	'network.signal_weak': 'weak signal',
+	'network.secured': 'secured',
+	'network.open': 'open',
+	'network.none_found': 'The last scan found no network.',
+	'network.other': 'Other network (hidden)',
+	'network.ssid': 'Network name (SSID)',
+	'network.password': 'Wi-Fi password',
+	'network.password_hint': 'No password for an open network.',
+	'network.choose': 'Select a network.',
+	'network.ssid_invalid': 'Use a network name of 1 to 32 bytes.',
+	'network.password_invalid': 'Use no password, 8 to 63 characters, or a key of 64 hex digits.',
+	'network.join': 'Join the network',
+	'network.scan': 'Scan again',
+	'network.scanning': 'Scanning…',
+	'network.join_confirm': 'Join {ssid}?',
+	'network.join_restart': 'Join and restart',
+	'network.join_text':
+		'The heater saves the network and restarts. It stops its setup access point and joins {ssid}. Connect this device to {ssid}, then open {address}.',
+	'network.join_fallback': 'If the heater cannot join, it starts its setup access point again.',
+	'network.join_no_fallback':
+		'Danger: the access point is set to never start. If the heater cannot join, you can reach it again only through USB or with the reset buttons of the device.',
+	'network.joining':
+		'The heater restarts and joins {ssid}. Connect this device to {ssid}, then open {address}.',
+	'network.ap': 'Setup access point',
+	'network.ap_help':
+		'The own Wi-Fi network of the heater, for the setup and for a recovery when it cannot join your network.',
+	'network.ap_ssid': 'Access point name',
+	'network.ap_password': 'Access point password',
+	'network.ap_password_hint':
+		'The heater does not show the stored password. If you leave this blank, the access point uses the default password of the firmware.',
+	'network.ap_ip': 'Address of the access point',
+	'network.ap_mode': 'When the access point is on',
+	'network.ap_temp': 'For 15 minutes after a start',
+	'network.ap_always': 'Always',
+	'network.ap_fallback': 'Only when the heater cannot join the network',
+	'network.ap_off': 'Never (no access point for a recovery)',
+	'network.ap_save': 'Save the access point',
+	'network.ap_confirm': 'Save the access point and restart?',
+	'network.save_restart': 'Save and restart',
+	'network.ap_text':
+		'The heater saves the access point settings and restarts. A heating mode stops.',
+	'network.ap_default_password':
+		'The password of the access point becomes the default password of the firmware.',
+	'network.ap_done': 'The heater restarts with the new access point settings.',
+	'services.title': 'Printer and services',
+	'services.load_help':
+		'The printer that the heater follows, Home Assistant, syslog and the clock.',
+	'services.help':
+		'The heater sends these sections, in English. A blank password or key keeps the stored value.',
+	'services.unreadable':
+		'The heater sent printer settings that this page cannot read. Use the classic page.',
+	'services.saved_message': 'Saved. The heater says: {message}',
+	'services.searching': 'Searching…',
+	'services.none_found': 'The search found no printer.',
+	'services.use': 'Use {name} ({detail})',
+	'setup.title': 'Set up the heater',
+	'setup.intro':
+		'The heater serves this page from its setup access point. Do these steps in this order.',
+	'setup.wifi': 'Join a Wi-Fi network',
+	'setup.wifi_text': 'Then the heater is on your network.',
+	'setup.printer': 'Set the printer',
+	'setup.printer_text': 'AUTO follows this printer.',
+	'setup.token': 'Set a control token',
+	'setup.token_text': 'Then only a device with the token can control the heater.',
 	'firmware.title': 'Firmware',
 	'firmware.update_check': 'Ask GitHub once a day for a new release',
 	'firmware.update_check_help':
@@ -230,7 +335,7 @@ export const en = {
 		'The heater had an internal error. Try again. If the error stays, restart the heater.',
 	'error.not_found': 'The heater does not know this request. Update the firmware of the heater.',
 	'error.token_required':
-		'The heater needs a control token for commands. Set a token on the classic page, then try again.',
+		'The heater needs a control token for commands. Set a token in the settings, in the group Security. Then try again.',
 	'error.auth_locked': 'Too many wrong tokens. Wait a few minutes, then try again.',
 	'error.invalid_command': 'The heater did not accept the values. Correct them, then try again.',
 	'error.revision_conflict':

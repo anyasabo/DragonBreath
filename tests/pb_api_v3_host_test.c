@@ -1104,8 +1104,22 @@ static void check_logs(void)
     cJSON_Delete(o);
 }
 
+// GET /api/v3/session: the page shows the sign-in, the sign-out and the token form from it.
+static void check_session(void)
+{
+    cJSON *o = reparse(pb_v3_session_json(true, false, true));
+    CHECK(num_is(o, "api_version", 3));
+    CHECK(cJSON_IsTrue(get(o, "token_set")));
+    CHECK(cJSON_IsFalse(get(o, "token_required")));
+    CHECK(cJSON_IsTrue(get(o, "signed_in")));
+    cJSON_Delete(o);
+}
+
 static void dump_device(const char *dir)
 {
+    write_doc(dir, "session", "no_token", pb_v3_session_json(false, false, false));
+    write_doc(dir, "session", "signed_out", pb_v3_session_json(true, false, false));
+    write_doc(dir, "session", "signed_in", pb_v3_session_json(true, false, true));
     write_doc(dir, "logs", "clock_set", pb_v3_logs_json(k_logs, 3, 100000, 1796500800000LL));
     write_doc(dir, "logs", "no_clock", pb_v3_logs_json(k_logs, 3, 100000, 0));
     write_doc(dir, "logs", "empty", pb_v3_logs_json(NULL, 0, 100000, 0));
@@ -1147,6 +1161,7 @@ int main(int argc, char **argv)
     check_zones();
     check_device();
     check_logs();
+    check_session();
 
     if (argc == 3 && strcmp(argv[1], "--dump") == 0) {
         if (mkdir(argv[2], 0755) != 0 && errno != EEXIST) { perror(argv[2]); return 2; }

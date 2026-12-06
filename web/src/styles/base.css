@@ -165,6 +165,26 @@ input:disabled {
 	border-radius: 0.25rem;
 }
 
+/* A field with its label over it, and a row of buttons (F7). */
+.field {
+	display: grid;
+	gap: 0.25rem;
+}
+
+.field label {
+	font-weight: 600;
+}
+
+.field :is(input, select) {
+	width: min(20rem, 100%);
+}
+
+.actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.5rem;
+}
+
 /* A file field: a target of at least 44 px high (WCAG 2.5.8). */
 input[type='file'] {
 	min-height: 2.75rem;

@@ -671,6 +671,23 @@ esp_err_t pb_v3_post_session(httpd_req_t *req)
     return httpd_resp_send(req, NULL, 0);
 }
 
+#ifdef CONFIG_DB_REQUIRE_CONTROL_TOKEN
+#define V3_REQUIRE_TOKEN true
+#else
+#define V3_REQUIRE_TOKEN false
+#endif
+
+// Open, as POST: a login already tells if a token is set (409 token_required). The page
+// needs it to show the sign-in or the sign-out, and the token form (F7).
+esp_err_t pb_v3_get_session(httpd_req_t *req)
+{
+    char tok[PB_AUTH_TOKEN_MAX + 1] = {0};
+    pb_httpd_ctl_token(tok, sizeof tok);
+    cJSON *o = pb_v3_session_json(tok[0] != '\0', V3_REQUIRE_TOKEN, pb_httpd_signed_in(req));
+    memset(tok, 0, sizeof tok);
+    return v3_send(req, o);
+}
+
 esp_err_t pb_v3_delete_session(httpd_req_t *req)
 {
     if (req->content_len > 0) return v3_error(req, "400 Bad Request", PB_V3_ERROR_CODE_INVALID_COMMAND);
@@ -682,12 +699,6 @@ esp_err_t pb_v3_delete_session(httpd_req_t *req)
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
     return httpd_resp_send(req, NULL, 0);
 }
-
-#ifdef CONFIG_DB_REQUIRE_CONTROL_TOKEN
-#define V3_REQUIRE_TOKEN true
-#else
-#define V3_REQUIRE_TOKEN false
-#endif
 
 // The rules of v2 (pb_httpd.c token_post): a valid token, and a build that
 // requires a token never clears it.

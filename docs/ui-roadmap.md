@@ -888,6 +888,9 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
 - **Acceptance:** On a dev board, `avahi-browse -rt _http._tcp` shows the records.
 - **Test first:** A host test of the record builder.
 - **Depends on:** C2. **Size:** S.
+- Done: `components/db_portal/db_mdns.c` builds the records, and `tests/run_db_mdns_host_test.sh` tests them. A value that is not known is left out. A value that makes a record longer than 255 bytes (RFC 6763 6.1) is left out, not cut. `db_portal_start()` sets the records after the portal starts, because the portal start sets the device ID. `dc_wifi_start()` starts mDNS before it. A failure logs a warning and the heater continues. `pb_httpd_device_id()` is now in the public header `pb_httpd.h`. The fuzz target `fuzz_portal` has a stub of `mdns_service_txt_set()` that checks each record.
+- Decision (agent): the records are always on, also with `read_auth`. `device_id` comes from the MAC address, which the LAN already sees. The ETag of the page already identifies the firmware build with no sign-in. Thus the records show nothing new.
+- Open: the check with `avahi-browse -rt _http._tcp` on a dev board. Anya does it, because agents do not flash and send no mDNS queries on the LAN.
 
 ### I3. A Prusa Connect Local module
 

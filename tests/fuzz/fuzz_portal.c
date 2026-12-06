@@ -210,6 +210,7 @@ esp_err_t pb_netlog_set_config(const pb_netlog_config_t *cfg)
 }
 
 esp_err_t pb_httpd_register(httpd_handle_t server) { return server ? ESP_OK : ESP_ERR_INVALID_ARG; }
+const char *pb_httpd_device_id(void) { return "dragonbreath-fuzz00"; }
 
 // A route handler as pb_httpd_register_route() (fix/httpd-body-read) and the
 // dc_portal built-in routes (dragon-core fix/portal-body-read) run it: if body

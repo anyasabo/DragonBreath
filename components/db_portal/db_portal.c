@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "db_portal.h"
 #include "db_portal_config.h"
+#include "db_mdns.h"
 
 #include "db_klipper_mqtt.h"
 #include "db_ui.h"
@@ -19,6 +20,7 @@
 #include "cJSON.h"
 #include "esp_app_desc.h"
 #include "esp_log.h"
+#include "mdns.h"
 #include "nvs.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -955,6 +957,23 @@ static esp_err_t presets_post(httpd_req_t *req)
     return send_json_obj(req, qp_json(p));
 }
 
+// The TXT records of the _http._tcp service (I2, db_mdns.h). dc_wifi_start() starts
+// mDNS and adds the service. The portal start sets the device ID (pb_httpd_register()),
+// so the records come after it. A failure only loses the records: log and continue.
+static void set_mdns_txt(void)
+{
+    db_mdns_txt_item_t items[DB_MDNS_TXT_MAX];
+    size_t n = db_mdns_txt(items, pb_httpd_device_id(), esp_app_get_description()->version);
+    mdns_txt_item_t txt[DB_MDNS_TXT_MAX];
+    for (size_t i = 0; i < n; i++) txt[i] = (mdns_txt_item_t){ items[i].key, items[i].value };
+    // mdns_service_txt_set() copies the strings.
+    esp_err_t err = mdns_service_txt_set("_http", "_tcp", txt, (uint8_t)n);
+    if (err != ESP_OK)
+        ESP_LOGW(TAG, "mdns txt records not set: %s", esp_err_to_name(err));
+    else
+        ESP_LOGI(TAG, "mdns txt records set: %u (product, api, device_id, fw)", (unsigned)n);
+}
+
 static esp_err_t register_product_routes(httpd_handle_t server, void *ctx)
 {
     (void)ctx;
@@ -1014,6 +1033,9 @@ esp_err_t db_portal_start(void)
         .httpd_config = &httpd,
     };
     esp_err_t err = dc_portal_start(&cfg);
-    if (err == ESP_OK) ESP_LOGI(TAG, "shared Dragon portal started");
+    if (err == ESP_OK) {
+        ESP_LOGI(TAG, "shared Dragon portal started");
+        set_mdns_txt();
+    }
     return err;
 }

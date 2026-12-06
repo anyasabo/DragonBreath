@@ -10,7 +10,6 @@
 
 // The device ID ("dragonbreath-a060ac") and the random ID of this boot (32 hex
 // digits). pb_httpd_register() sets both before it registers a route.
-const char *pb_httpd_device_id(void);
 const char *pb_httpd_boot_id(void);
 
 // Register the /api/v3 routes (pb_api_v3.c). pb_httpd_register() calls it after

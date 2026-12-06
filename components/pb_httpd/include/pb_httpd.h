@@ -31,6 +31,10 @@
 // Device/boot identity is initialized here before any request can be served.
 esp_err_t pb_httpd_register(httpd_handle_t server);
 
+// The device ID ("dragonbreath-" and the last 3 bytes of the MAC address). It is empty
+// until pb_httpd_register() runs. The v3 state and the mDNS TXT records (db_mdns.h) use it.
+const char *pb_httpd_device_id(void);
+
 // Register a product route. Use this function, not httpd_register_uri_handler().
 // If the handler returns ESP_OK but did not read all of the body, the request
 // gets ESP_FAIL: httpd then closes the socket. Else httpd reads and discards the

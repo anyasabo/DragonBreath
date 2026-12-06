@@ -6,10 +6,10 @@ if(IDF_VERSION_MAJOR GREATER_EQUAL 6)
 endif()
 
 idf_component_register(
-    SRCS "db_portal.c" "db_portal_config.c"
+    SRCS "db_portal.c" "db_portal_config.c" "db_mdns.c"
     INCLUDE_DIRS "include"
     REQUIRES dc_portal pb_httpd pb_policy dc_source dc_moonraker dc_bambu dc_prusa pb_ha
-             db_klipper_mqtt db_ui pb_netlog nvs_flash ${DB_PORTAL_JSON} app_update
+             db_klipper_mqtt db_ui pb_netlog nvs_flash ${DB_PORTAL_JSON} app_update mdns
 )
 
 target_add_binary_data(${COMPONENT_LIB} "${COMPONENT_DIR}/www/favicon.png" BINARY)

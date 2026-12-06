@@ -85,6 +85,7 @@ strict="$strict -DCONFIG_DB_AUTH_LOCKOUT_DURATION_S=60"
   "$root/tests/fuzz/fuzz_host.c" \
   "$root/components/db_portal/db_portal.c" \
   "$root/components/db_portal/db_portal_config.c" \
+  "$root/components/db_portal/db_mdns.c" \
   "$root/components/pb_netlog/pb_netlog_config.c" \
   "$root/tests/vendor/cjson/cJSON.c" \
   -lm -o "$work/fuzz_portal"

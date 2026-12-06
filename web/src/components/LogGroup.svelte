@@ -82,7 +82,7 @@
 	<h4>{t('log.pages')}</h4>
 	<ul>
 		{#each PAGES as [href, key] (href)}
-			<li><a {href}>{t(key)}</a></li>
+			<li><a class="alone" {href}>{t(key)}</a></li>
 		{/each}
 	</ul>
 </section>

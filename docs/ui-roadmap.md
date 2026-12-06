@@ -777,6 +777,16 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
 - **Acceptance:** Zero violations. Each command works with the keyboard only.
 - **Test first:** A keyboard flow for "Arm AUTO".
 - **Depends on:** phase F. **Size:** M.
+- Done: `web/e2e/a11y-matrix.spec.ts` checks each state at 320, 390 and 1280 px, in both themes. The states:
+  - the dashboard of 16 fixtures, also offline and the read sign-in
+  - the panels of the modes, a command error and stale data
+  - three dialogs: a start, the factory reset with its word error, the foldback cut
+  - the sign-in of a command, the list of Settings and each section
+- Done: each state gets axe and a check of the target size: at least 24 x 24 CSS px (WCAG 2.5.8). At 320 px, the page must have no horizontal scroll (WCAG 1.4.10).
+- Done: the target check measures the label of a checkbox or a radio. It does not measure a link in a sentence, because WCAG 2.5.8 has an exception for inline links.
+- Done: `web/e2e/a11y-keyboard.spec.ts` has a keyboard-only flow for each command. The flows: Arm AUTO, Start Manual heat, Start drying with its dialog, Turn off, the filter and Clear fault. Also Set up AUTO, the two sign-in forms, a settings save and a device action. The flow of "Arm AUTO" passed before a change: it found no defect.
+- Done: on a phone, a test moves the focus with Tab through the dashboard and three sections. The bottom bar never covers the focused control (WCAG 2.4.11). Without `scroll-padding-bottom` in `base.css`, the test fails.
+- Done: the matrix found one problem. A link alone in its paragraph or list item was 19 px high: the link of the first-heat banner, the link to the classic page and the four links to the firmware pages. They now have the class `alone`, with a height of 44 px.
 
 ### A2. Lighthouse
 

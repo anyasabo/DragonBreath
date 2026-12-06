@@ -177,7 +177,7 @@
 	<section aria-labelledby="classic-title" class="card classic">
 		<h2 id="classic-title">{t('settings.classic_title')}</h2>
 		<p>{t('settings.classic')}</p>
-		<p><a href="/">{t('settings.classic_link')}</a></p>
+		<p><a class="alone" href="/">{t('settings.classic_link')}</a></p>
 	</section>
 {/if}
 <!-- The groups stay in the DOM on the list, so that their edits stay. -->

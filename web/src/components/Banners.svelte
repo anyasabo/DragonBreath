@@ -177,7 +177,7 @@
 				<section class="banner notice" aria-labelledby="banner-first-heat">
 					<h2 id="banner-first-heat">{t('banner.first_heat_title')}</h2>
 					<p>{firstHeatText}</p>
-					<p><a href={sectionHref('sensors')}>{t('banner.first_heat_link')}</a></p>
+					<p><a class="alone" href={sectionHref('sensors')}>{t('banner.first_heat_link')}</a></p>
 				</section>
 			{/if}
 		{/each}

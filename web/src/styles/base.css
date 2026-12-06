@@ -203,3 +203,11 @@ input[type='file'] {
 	justify-self: start;
 	max-width: 100%;
 }
+
+/* A link alone in its paragraph, not in a sentence: a target of at least 44 px high
+   (WCAG 2.5.8). */
+a.alone {
+	display: inline-flex;
+	align-items: center;
+	min-height: 2.75rem;
+}

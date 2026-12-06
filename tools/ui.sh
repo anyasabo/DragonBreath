@@ -3,6 +3,7 @@
 # in CI and locally. mise.toml pins Node.
 #   sh tools/ui.sh build   npm ci, then npm run build: web/dist/ (index.html, index.html.gz, headers.json)
 #   sh tools/ui.sh test    npm ci, the Playwright browser, npm run all, then the reproducible build check
+#   sh tools/ui.sh size    npm ci, then npm run size: build, then print the gzip sizes (D39)
 # npm ci runs only if web/node_modules is older than web/package-lock.json, so a local run
 # does not install again each time. CI always starts with no node_modules.
 # The Playwright browser: in the devspace, PLAYWRIGHT_BROWSERS_PATH is in $DEVSPACE_DEPS, so a
@@ -22,6 +23,9 @@ case "${1:-}" in
     build)
         npm run build
         ;;
+    size)
+        npm run size
+        ;;
     test)
         if [ -z "${PLAYWRIGHT_BROWSERS_PATH:-}" ] && [ -n "${DEVSPACE_DEPS:-}" ]; then
             PLAYWRIGHT_BROWSERS_PATH="$DEVSPACE_DEPS/ms-playwright"
@@ -37,7 +41,7 @@ case "${1:-}" in
         sh "$root/tests/check_ui_reproducible.sh"
         ;;
     *)
-        echo "usage: sh tools/ui.sh build|test" >&2
+        echo "usage: sh tools/ui.sh build|test|size" >&2
         exit 2
         ;;
 esac

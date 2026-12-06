@@ -38,7 +38,8 @@ endif()
 
 target_add_binary_data(${COMPONENT_LIB} "${DB_UI_PAGE}" BINARY)
 
-# The flash budget: at each build, a gzip file of more than 64 KiB fails the build.
+# The flash budget: at each build, a gzip file of more than 96 KiB fails the build
+# (tests/check_ui_budget.sh has the reason).
 set(budget_stamp "${CMAKE_CURRENT_BINARY_DIR}/db_ui_budget.stamp")
 add_custom_command(
     OUTPUT "${budget_stamp}"

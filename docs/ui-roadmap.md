@@ -65,6 +65,8 @@ All by Anya, 2026-12-05.
 - D37. The product setup sections (`product_setup` of `GET /api/v1/provisioning`) show the labels and the descriptions of the device, in English. The page does not copy them into the message catalog, because the device adds and changes fields. The text around them is in the catalog. A v1 error shows its English message after a catalog sentence (D20). A v3 product setup with codes is future work. (Agent decision 2026-12-06, F7.)
 - D38. `GET /api/v3/session` (an addition to v3) tells `token_set`, `token_required` and `signed_in`. It is open, as the login. The answer of a login already tells this. The page shows the sign-in, the sign-out and the token form from it, and never guesses the state from a 403. (Agent decision 2026-12-06, F7.)
 
+- D39. The UI file has a hard limit of 96 KiB after gzip, and no target. The 40 KiB target and the 64 KiB limit had no real constraint. The release image uses about 1.37 MB of the 1.97 MB app partition. The device sends the page with an ETag, so a browser loads it again only after a firmware change. The limit stops an accidental large increase. `mise run size:ui` prints the gzip size of the page and of its main parts. CI has no size report now. (Anya, 2026-12-06.)
+
 ## Feature parity
 
 The old page ([app.html][dc-app]) does these things for DragonBreath. The last column names the item of the new UI.
@@ -106,10 +108,11 @@ The old page ([app.html][dc-app]) does these things for DragonBreath. The last c
 
 ## Size budget
 
-- The app partition is 1,966,080 bytes ([partitions.csv:11-12][db-partitions]). The notes give a release image of 1.31 MB.
-- The UI file has a limit of 64 KiB after `gzip -9 -n`, and a target of 40 KiB. The old page is 58,402 bytes.
-- After F3, the file is 42,353 bytes, more than the target. Most of the increase is text of the settings: each field tells its range and what it does. Clarity has a higher priority than the target, so the text stays. The limit stays the gate. The settings use one generic form, so each new group adds only its fields and texts.
-- After F9 and its review fixes, the file is 60,271 bytes: 5,265 bytes under the limit, and more than the old page. F7 added 8,165 bytes (the network, the product sections and the security texts), F8 added 1,215 bytes, and the review fixes 518 bytes. The texts of the catalog are 8,198 bytes after gzip. The compiled Svelte of each settings group is 2 to 3 KiB after gzip. Before phase R adds a feature, find bytes to remove. Candidates: shorter keys of the catalog, a smaller DOM for the groups, or one component for the forms of the v1 routes. If the limit must go up, the owner must decide.
+- The app partition is 1,966,080 bytes ([partitions.csv:11-12][db-partitions]). The release image is about 1.37 MB.
+- The UI file has a hard limit of 96 KiB after `gzip -9 -n` (D39). The old page is 58,402 bytes. `tests/check_ui_budget.sh` has the limit and its reason.
+- `mise run size:ui` builds the page. It prints the gzip size of the page, of the message catalog, of the 15 largest modules and of each npm package. A module size is the gzip size of the module alone, before minification: use it to compare modules.
+- On 2026-12-06, after F9, the page is 60,409 bytes. The catalog is 8,351 bytes alone. The Svelte runtime is about 37 KB alone, the largest settings group (Wi-Fi and access point) 4,151 bytes.
+- A later item: if the page comes near the limit, make it smaller with cheap changes. Candidates: remove repeated text of the catalog, for example a sentence in a dialog and again in a hint. Use shorter keys of the catalog. Use one component for the forms of the v1 routes.
 - If the image is more than 90 % of the app partition, the build fails.
 
 ## Versions
@@ -430,7 +433,7 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
   - If `web/dist` is missing, CMake fails with the fix in the message: `mise run build:ui`. `mise run build` runs the UI build, then the firmware build.
   - Generate a C header from `dist/headers.json`.
   - Register `GET /next` in `register_product_routes()`, with the ETag and `Cache-Control` of the old page ([dc_portal.c:144-174][dc-spa-get]).
-  - If the gzip file is more than 64 KiB, fail the build. Print the size.
+  - If the gzip file is more than 64 KiB, fail the build. Print the size. (Changed by D39: the limit is 96 KiB.)
   - If the image is more than 90 % of the app partition, fail the build.
   - A test builds the UI two times and compares the bytes. The image must stay reproducible.
 - **Prior art:** [ESP32-sveltekit][esp32-sveltekit] gzips each output file and generates `WWWData.h` with one route for each file. Use it only as an idea: its back end is LGPL-3.0, so copy no code. Keep one single-file bundle:

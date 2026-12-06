@@ -34,6 +34,10 @@ run = [{ task = "build:ui" }, { task = "build:firmware" }]
 description = "Build the web UI: web/dist/index.html"
 run = "sh tools/ui.sh build"
 
+[tasks."size:ui"]
+description = "Build the web UI and print the gzip size of the page, the catalog and the largest modules"
+run = "sh tools/ui.sh size"
+
 [tasks."build:firmware"]
 description = "Build firmware profiles: mise run build:firmware [PROFILE ...] (default dev)"
 run = "sh tools/build-firmware.sh"

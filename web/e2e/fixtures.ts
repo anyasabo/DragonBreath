@@ -161,6 +161,6 @@ export function requestBodies(page: Page, method: string, path: string): unknown
 
 /** Open the Settings place with the link of the navigation. */
 export async function openSettings(page: Page): Promise<void> {
-	await page.getByRole('link', { name: 'Settings' }).click();
+	await page.getByRole('link', { name: 'Settings', exact: true }).click();
 	await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeFocused();
 }

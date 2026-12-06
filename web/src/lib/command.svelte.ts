@@ -36,7 +36,8 @@ const ERROR_KEYS = {
 	inhibited: 'error.inhibited',
 	busy: 'error.busy',
 	persist_failed: 'error.persist_failed',
-	invalid_setting: 'error.invalid_setting'
+	invalid_setting: 'error.invalid_setting',
+	no_wrong_roles_result: 'error.no_wrong_roles_result'
 } as const satisfies Partial<Record<ErrorCode, MessageKey>>;
 
 /** The text of a failed request: the code of the device, else the HTTP status. */

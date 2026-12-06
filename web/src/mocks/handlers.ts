@@ -243,6 +243,25 @@ export function createHandlers(
 			};
 			return HttpResponse.json(settings);
 		}),
+		// POST /api/v3/first-heat: pb_v3_post_first_heat() of the firmware.
+		http.post(`${origin}/api/v3/first-heat`, async ({ request }) => {
+			if (options.token !== undefined && !signedIn) return error(403, 'auth_failed');
+			const body = (await request.json().catch(() => null)) as { action?: unknown } | null;
+			if (body?.action === 'apply_swap') {
+				if (state.first_heat.stored !== 'wrong_roles') return error(409, 'no_wrong_roles_result');
+				settings = structuredClone(settings);
+				settings.swap_thermistors.value = !settings.swap_thermistors.active;
+			} else if (body?.action === 'rerun') {
+				state = {
+					...state,
+					revision: state.revision + 1,
+					first_heat: { ...state.first_heat, state: 'idle', stored: 'unknown', advice_code: null }
+				};
+			} else {
+				return error(400, 'invalid_command');
+			}
+			return HttpResponse.json(settings);
+		}),
 		http.get(`${origin}/api/v3/zones`, () => HttpResponse.json(zones)),
 		http.put(`${origin}/api/v3/zones`, async ({ request }) => {
 			if (options.token !== undefined && !signedIn) return error(403, 'auth_failed');

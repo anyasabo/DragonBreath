@@ -1,6 +1,8 @@
 <script lang="ts">
+	import { tick } from 'svelte';
 	import { get, type Schemas } from '../api/client';
 	import AutoGroup from '../components/AutoGroup.svelte';
+	import SensorsGroup from '../components/SensorsGroup.svelte';
 	import ZonesGroup from '../components/ZonesGroup.svelte';
 	import ReadSignIn from '../components/ReadSignIn.svelte';
 	import SafetyGroup from '../components/SafetyGroup.svelte';
@@ -12,7 +14,8 @@
 	// The Settings place (phase F). It loads the settings when it opens. Each group saves its
 	// own fields (F1).
 	// `doc`: the live state, or null before the first document.
-	let { doc }: { doc: Schemas['State'] | null } = $props();
+	// `group`: the id of a group to show (a link `#/settings/GROUP`), or null.
+	let { doc, group }: { doc: Schemas['State'] | null; group: string | null } = $props();
 
 	const live = getLive();
 	let settings: Settings | null = $state(null);
@@ -48,6 +51,20 @@
 		else zonesError = errorText(r.status, r.error?.error ?? null);
 	}
 	void load();
+
+	// A link to a group: when the group is on the page, show it and put the focus on its
+	// heading, once for each link. A save changes `settings` and must not move the focus.
+	let shown: string | null = null;
+	$effect(() => {
+		if (group !== shown) shown = null;
+		if (group === null || settings === null || shown === group) return;
+		shown = group;
+		void tick().then(() => {
+			const heading = document.getElementById(`${group}-title`);
+			heading?.focus();
+			heading?.scrollIntoView({ block: 'start' });
+		});
+	});
 </script>
 
 <h2 id="settings-title" class="visually-hidden" tabindex="-1">{t('place.settings')}</h2>
@@ -71,6 +88,13 @@
 	<div class="columns">
 		<SafetyGroup
 			{settings}
+			onsaved={(s: Settings) => {
+				settings = s;
+			}}
+		/>
+		<SensorsGroup
+			{settings}
+			{doc}
 			onsaved={(s: Settings) => {
 				settings = s;
 			}}

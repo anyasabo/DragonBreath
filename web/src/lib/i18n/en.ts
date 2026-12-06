@@ -52,6 +52,38 @@ export const en = {
 	'safety.cutoffs':
 		'The heater latches off above {ptc} at the heater element and above {chamber} in the chamber. These cutoffs are fixed.',
 	'field.hint_help': '{hint}. {help}',
+	'sensors.title': 'Sensors',
+	'sensors.chamber_offset': 'Chamber sensor offset',
+	'sensors.ptc_offset': 'Heater sensor offset',
+	'sensors.chamber_reading': 'The chamber reads {value} now, with the offset.',
+	'sensors.ptc_reading': 'The heater element reads {value} now, with the offset.',
+	'sensors.chamber_none': 'The chamber sensor sends no reading now.',
+	'sensors.ptc_none': 'The heater sensor sends no reading now.',
+	'sensors.swap_legend': 'Sensor plugs',
+	'sensors.swap': 'Swap the chamber sensor and the heater sensor (only if their plugs are crossed)',
+	'sensors.restart_required': 'Restart required.',
+	'sensors.restart_text': 'The saved swap is not active yet. Restart the heater to use it.',
+	'sensors.first_heat': 'First-heat check',
+	'sensors.stored_unknown': 'Stored result: none. The next heat runs the check.',
+	'sensors.stored_pass': 'Stored result: the sensors are in the correct plugs.',
+	'sensors.stored_wrong_roles': 'Stored result: the sensors can be in the wrong plugs.',
+	'sensors.stored_no_rise':
+		'Stored result: the heater element did not get warmer during the first heat.',
+	'sensors.advice':
+		'Check the plugs first. If the chamber plug and the heater plug are crossed, apply the swap. If the heater sensor is loose or not on the heater element, repair it.',
+	'sensors.rerun': 'Run the check again',
+	'sensors.rerun_confirm': 'Run the check again?',
+	'sensors.rerun_text':
+		'The heater forgets the stored result. The next heat runs the first-heat check again.',
+	'sensors.rerun_done': 'Done. The next heat runs the check again.',
+	'sensors.apply_swap': 'Apply the swap',
+	'sensors.swap_confirm': 'Apply the swap?',
+	'sensors.swap_text':
+		'Apply the swap only if the chamber plug and the heater plug are crossed. The heater changes the roles of the two sensors after the next restart.',
+	'sensors.swap_done': 'Done. Restart the heater to use the swap.',
+	'error.no_wrong_roles_result':
+		'The heater has no stored result "wrong roles" of the first-heat check, so it did not apply the swap. Check the plugs of the sensors.',
+	'banner.first_heat_link': 'Open the sensor settings',
 	'zones.title': 'Filament zones',
 	'zones.help':
 		'During a print, AUTO heats to the target of the zone of the printing filament. 0 is no heat. The highest target is {max}.',
@@ -174,7 +206,7 @@ export const en = {
 	'manual.start': 'Start Manual heat',
 	'auto.chamber_target': 'AUTO heats to the chamber target of the printer during a print.',
 	'auto.filament_zone':
-		'The printer sends no chamber target. During a print, AUTO heats to the target of the filament zone. The zones are on the classic page.',
+		'The printer sends no chamber target. During a print, AUTO heats to the target of the filament zone. The zones are in the settings.',
 	'auto.printer_offline':
 		'The printer is not connected. When it prints, AUTO heats to the chamber target of the printer. If the printer sends no chamber target, AUTO uses the target of the filament zone.',
 	'auto.no_printer':
@@ -216,7 +248,7 @@ export const en = {
 	'banner.hide': 'Hide',
 	'banner.first_heat_title': 'Check the sensors',
 	'banner.wrong_roles':
-		'The first heat found that the chamber sensor and the heater sensor can be in the wrong plugs. Check the plugs first. If the plugs are crossed, apply the swap on the classic page. If a sensor is loose, repair it.',
+		'The first heat found that the chamber sensor and the heater sensor can be in the wrong plugs. Check the plugs first. If the plugs are crossed, apply the swap in the sensor settings. If a sensor is loose, repair it.',
 	'banner.no_rise':
 		'The first heat found no temperature rise. Make sure that the heater sensor touches the heater element, and check the plugs.',
 	'reset.unknown': 'an unknown cause',

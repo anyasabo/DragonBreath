@@ -64,18 +64,16 @@ test('stale data: the banner has "Try again", and it polls at once', async ({ pa
 	await expect.poll(() => polls.length).toBeGreaterThan(0);
 });
 
-test('a first-heat result that needs action links to the classic page', async ({
+test('a first-heat result that needs action links to the group Sensors', async ({
 	page,
 	network
 }) => {
 	await openFixture(page, network, 'first_heat_wrong_roles');
 	const banner = page.getByRole('region', { name: 'Check the sensors' });
 	await expect(banner).toContainText('Check the plugs first.');
-	await expect(banner.getByRole('link', { name: 'Open the classic page' })).toHaveAttribute(
-		'href',
-		'/'
-	);
 	await expectAccessible(page);
+	await banner.getByRole('link', { name: 'Open the sensor settings' }).click();
+	await expect(page.getByRole('heading', { name: 'Sensors', exact: true })).toBeFocused();
 });
 
 test('stale data: the banners tell the last known state in the past tense', async ({

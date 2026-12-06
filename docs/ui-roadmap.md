@@ -59,6 +59,7 @@ All by Anya, 2026-12-05.
 - D31. The Manual presets are the temperatures of the classic page: 50, 55, 60 and 65 °C. Names of filaments do not fit Manual: the zone table gives PLA and PETG no chamber heat, and the Manual target starts at 30 °C. A preset above the maximum target is not shown. v3 has no route for the custom presets of `/api/v2/presets`. (Agent decision 2026-12-05, phase S.)
 - D32. If a mode or a run is active, each start asks first in a `<dialog>`, also a start of the same mode. Example: a Manual run has 10 hours left, and one tap on "Start Manual heat" starts a new 2-hour run. "Turn off" is never disabled, also while it sends, because `off` is idempotent. A command stops after 10 s with "The heater did not answer". After a later state, the result or the error goes away. Only the newest send of a control shows its outcome. (Agent decision 2026-12-05, from the review after S5.)
 - D33. If the printer source is not connected, the page does not read `printer.chamber_target_available`: it is false because the source sends no values. The AUTO text then tells both cases (a chamber target, else the filament zone), and the bed preheat stays visible. v3 already has `source_connected` and `printer.state`, so the API needs only a clearer description of the field, not a new field. A remembered availability from an earlier connection is also a guess: the printer or its firmware can change while it is offline. (Agent decision 2026-12-06, from the owner review of phase S.)
+- D34. The group "Sensors" shows the reading of each sensor with its offset, not a raw value. The firmware adds the offset before the filter, so the reading minus the offset is not the raw value. A new raw field in v3 needs a second filter for each sensor. The reading with the offset is enough for a calibration against a reference thermometer. (Agent decision 2026-12-06, F4.)
 
 ## Feature parity
 
@@ -669,10 +670,12 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
 
 ### F4. Group "Sensors"
 
-- **Change:** The calibration offsets with the raw and the corrected values. The thermistor swap. If the saved value is not the active value, it shows "Restart required". The first-heat result and its advice, "Run the check again" and "Apply the swap", each with a dialog.
+- **Change:** The calibration offsets with the reading of each sensor (D34). The thermistor swap. If the saved value is not the active value, it shows "Restart required". The first-heat result and its advice, "Run the check again" and "Apply the swap", each with a dialog.
 - **Acceptance:** "Apply the swap" without a stored `wrong_roles` result shows the text of the 409.
 - **Test first:** That 409 test.
 - **Depends on:** F1, C5. **Size:** M.
+- Done: the link of the banner "Check the sensors" opens `#/settings/sensors` and puts the focus on the heading of the group. A link `#/settings/GROUP` opens any group.
+- Done: "Run the check again" and "Apply the swap" each ask first in a dialog. Their result shows next to the buttons.
 
 ### F5. Group "Device"
 

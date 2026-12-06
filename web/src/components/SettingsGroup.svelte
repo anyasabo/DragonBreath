@@ -53,7 +53,7 @@
 </script>
 
 <section class="card" aria-labelledby="{id}-title">
-	<h2 id="{id}-title">{title}</h2>
+	<h2 id="{id}-title" tabindex="-1">{title}</h2>
 	{@render description?.()}
 	<form
 		novalidate

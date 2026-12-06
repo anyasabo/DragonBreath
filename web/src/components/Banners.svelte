@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { groupHref } from '../lib/route';
 	import { tick } from 'svelte';
 	import type { Schemas } from '../api/client';
 	import { banners, firstHeatAction } from '../lib/attention';
@@ -176,7 +177,7 @@
 				<section class="banner notice" aria-labelledby="banner-first-heat">
 					<h2 id="banner-first-heat">{t('banner.first_heat_title')}</h2>
 					<p>{firstHeatText}</p>
-					<p><a href="/">{t('settings.classic_link')}</a></p>
+					<p><a href={groupHref('sensors')}>{t('banner.first_heat_link')}</a></p>
 				</section>
 			{/if}
 		{/each}

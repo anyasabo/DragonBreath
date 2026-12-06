@@ -5,7 +5,7 @@
 	import { LiveState, type LiveSnapshot } from './lib/live';
 	import { browserDeps } from './lib/live-browser';
 	import { setLive } from './lib/context';
-	import { PLACE_HREF, placeOf, type Place } from './lib/route';
+	import { PLACE_HREF, routeOf, type Route } from './lib/route';
 	import Dashboard from './places/Dashboard.svelte';
 	import Settings from './places/Settings.svelte';
 	import './styles/tokens.css';
@@ -19,14 +19,17 @@
 	setLive(live);
 	live.start();
 
-	let place: Place = $state(placeOf(location.hash));
+	let route: Route = $state(routeOf(location.hash));
+	const place = $derived(route.place);
 
 	// After a change of the place, the focus goes to the heading of the new place, so that a
-	// screen reader tells it.
+	// screen reader tells it. With a group, Settings puts the focus on the heading of the
+	// group when the settings are loaded.
 	async function onHashChange(): Promise<void> {
-		place = placeOf(location.hash);
+		route = routeOf(location.hash);
+		if (route.group !== null) return;
 		await tick();
-		document.getElementById(`${place}-title`)?.focus();
+		document.getElementById(`${route.place}-title`)?.focus();
 	}
 </script>
 
@@ -49,7 +52,7 @@
 
 <main>
 	{#if place === 'settings'}
-		<Settings doc={snap.doc} />
+		<Settings doc={snap.doc} group={route.group} />
 	{:else}
 		<Dashboard {snap} />
 	{/if}

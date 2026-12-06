@@ -81,6 +81,9 @@ export function patchSettings(
 		ok: false as const,
 		error: { error: 'invalid_setting', field, constraint, limit }
 	});
+	// The follow range as pb_v3_settings_patch(): fit the stored range under the new maximum
+	// target, then check each given value against floor(maximum), then the order.
+	const FOLLOW = ['follow_min_c', 'follow_max_c'];
 	for (const [key, value] of Object.entries(body)) {
 		if (key === 'ui') {
 			const ui = (value ?? {}) as Record<string, unknown>;
@@ -92,19 +95,37 @@ export function patchSettings(
 			continue;
 		}
 		const f = fields[key];
-		if (f === undefined || key === 'api_version') return bad(key, 'unknown_field');
+		if (f === undefined || key === 'api_version' || key === 'cutoffs') {
+			return bad(key, 'unknown_field');
+		}
+		if (FOLLOW.includes(key)) continue;
 		if (typeof value === 'number' && f.min !== undefined && f.max !== undefined) {
 			if (value < f.min) return bad(key, 'minimum', f.min);
 			if (value > f.max) return bad(key, 'maximum', f.max);
 		}
 		f.value = value;
 	}
-	if (next.follow_min_c.value > next.follow_max_c.value) return bad('follow_min_c', 'follow_order');
-	const max = next.max_target_c.value;
-	next.follow_max_c.value = Math.min(next.follow_max_c.value, max);
+	const ceiling = Math.floor(next.max_target_c.value);
+	next.follow_max_c.value = Math.min(next.follow_max_c.value, ceiling);
 	next.follow_min_c.value = Math.min(next.follow_min_c.value, next.follow_max_c.value);
-	next.follow_min_c.max = max;
-	next.follow_max_c.max = max;
+	for (const key of FOLLOW) {
+		const value = body[key];
+		if (typeof value !== 'number') continue;
+		const lowest = next.follow_min_c.min;
+		if (value < lowest) return bad(key, 'minimum', lowest);
+		if (value > ceiling) return bad(key, 'maximum', ceiling);
+		(fields[key] as { value: unknown }).value = value;
+	}
+	if (next.follow_min_c.value > next.follow_max_c.value) {
+		const min = typeof body.follow_min_c === 'number';
+		return bad(
+			min ? 'follow_min_c' : 'follow_max_c',
+			'follow_order',
+			min ? next.follow_max_c.value : next.follow_min_c.value
+		);
+	}
+	next.follow_min_c.max = ceiling;
+	next.follow_max_c.max = ceiling;
 	return { ok: true, next };
 }
 
@@ -261,6 +282,10 @@ export function createHandlers(
 					const body = (await request.json().catch(() => null)) as { confirm?: unknown } | null;
 					if (body?.confirm !== 'factory-reset') return error(400, 'confirmation_required');
 				}
+				// The mock restarts at once: a new boot_id, and the saved swap is active.
+				state = { ...state, boot_id: 'fedcba9876543210fedcba9876543210', revision: 1 };
+				settings = structuredClone(settings);
+				settings.swap_thermistors.active = settings.swap_thermistors.value;
 				return HttpResponse.json({ action: action.replace('-', '_') }, { status: 202 });
 			})
 		),
@@ -306,12 +331,17 @@ export function createHandlers(
 			const body = (await request.json().catch(() => null)) as Schemas['ZonesPut'] | null;
 			if (body === null) return error(400, 'invalid_setting');
 			const next = structuredClone(zones);
-			for (const name of body.remove ?? []) {
-				const i = next.zones.findIndex((z) => z.name === name);
-				if (i < 0 || next.zones[i]?.custom !== true) {
-					return error(400, 'invalid_setting', { field: 'remove', constraint: 'not_custom' });
+			// As pb_v3_zones_put_parse(): names match with no case, a new name adds a custom zone.
+			const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+			for (const [i, name] of (body.remove ?? []).entries()) {
+				const at = next.zones.findIndex((z) => same(z.name, name));
+				if (at < 0 || next.zones[at]?.custom !== true) {
+					return error(400, 'invalid_setting', {
+						field: `remove[${String(i)}]`,
+						constraint: 'not_custom'
+					});
 				}
-				next.zones.splice(i, 1);
+				next.zones.splice(at, 1);
 			}
 			for (const [i, set] of (body.zones ?? []).entries()) {
 				if (set.target_c > next.max_c) {
@@ -321,9 +351,19 @@ export function createHandlers(
 						limit: next.max_c
 					});
 				}
-				const z = next.zones.find((x) => x.name === set.name);
-				if (z !== undefined) z.target_c = set.target_c;
-				else next.zones.push({ ...set, default_c: 0, custom: true });
+				const z = next.zones.find((x) => same(x.name, set.name));
+				if (z !== undefined) {
+					z.target_c = set.target_c;
+					continue;
+				}
+				if (next.zones.filter((x) => x.custom).length >= next.custom_max) {
+					return error(400, 'invalid_setting', {
+						field: `zones[${String(i)}].name`,
+						constraint: 'too_many',
+						limit: next.custom_max
+					});
+				}
+				next.zones.push({ ...set, default_c: 0, custom: true });
 			}
 			zones = next;
 			return HttpResponse.json(zones);

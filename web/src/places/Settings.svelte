@@ -39,6 +39,7 @@
 		doc !== null && doc.printer.source_connected && doc.printer.chamber_target_available
 	);
 	let loadError: string | null = $state(null);
+	let infoError: string | null = $state(null);
 	let signIn = $state(false);
 
 	async function load(): Promise<void> {
@@ -48,15 +49,31 @@
 			setSettings(r.data);
 			signIn = false;
 			void loadZones();
-			void get('/api/v3/info').then((i) => {
-				if (i.ok) info = i.data;
-			});
+			void loadInfo();
 			return;
 		}
 		const code = r.error?.error ?? null;
 		signIn = r.status === 403 && code === 'auth_failed';
 		loadError = signIn ? null : errorText(r.status, code);
 	}
+	async function loadInfo(): Promise<void> {
+		infoError = null;
+		const r = await get('/api/v3/info');
+		if (r.ok) info = r.data;
+		else infoError = errorText(r.status, r.error?.error ?? null);
+	}
+
+	// After a restart (a new boot_id), the device can have other settings: a swap is active,
+	// another firmware runs, or another client changed a value. Load them again. The groups
+	// keep the edits of the fields whose value did not change (DeviceValues).
+	let boot: string | null = null;
+	$effect(() => {
+		const id = doc?.boot_id ?? null;
+		if (id === null) return;
+		const before = boot;
+		boot = id;
+		if (before !== null && before !== id && settings !== null) void load();
+	});
 	async function loadZones(): Promise<void> {
 		zonesError = null;
 		const r = await get('/api/v3/zones');
@@ -74,7 +91,10 @@
 		shown = group;
 		void tick().then(() => {
 			const heading = document.getElementById(`${group}-title`);
-			heading?.focus();
+			// A group that is not on the page (the zones of a printer with a chamber target, or
+			// an unknown id): the heading of the place gets the focus.
+			const target = heading ?? document.getElementById('settings-title');
+			target?.focus();
 			heading?.scrollIntoView({ block: 'start' });
 		});
 	});
@@ -102,7 +122,7 @@
 		<SafetyGroup {settings} onsaved={setSettings} />
 		<SensorsGroup {settings} {doc} onsaved={setSettings} />
 		<AutoGroup {settings} onsaved={setSettings} />
-		<DeviceGroup {settings} {info} {doc} onsaved={setSettings} />
+		<DeviceGroup {settings} {info} {infoError} {doc} onsaved={setSettings} />
 		<FirmwareGroup {settings} {info} onsaved={setSettings} />
 		{#if chamberTarget}
 			<p class="card">{t('zones.chamber_target')}</p>
@@ -112,6 +132,7 @@
 				onsaved={(z: Schemas['Zones']) => {
 					zones = z;
 				}}
+				onreload={() => void loadZones()}
 			/>
 		{:else if zonesError !== null}
 			<div class="card load-error">

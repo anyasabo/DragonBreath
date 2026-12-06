@@ -18,6 +18,7 @@
 		submit,
 		onsaved,
 		onfielderror,
+		onfailed,
 		children,
 		description,
 		after
@@ -34,6 +35,8 @@
 		submit: (body: B) => Promise<RequestResult<T>>;
 		onsaved: (data: T) => void;
 		onfielderror: (error: Schemas['Error']) => void;
+		/** Each other failed save, for example to load the values of the device again. */
+		onfailed?: (status: number) => void;
 		children: Snippet;
 		/** Text under the heading. */
 		description?: Snippet;
@@ -45,6 +48,7 @@
 		onResult: (r: RequestResult<T>) => {
 			if (r.ok) onsaved(r.data);
 			else if (r.error?.error === 'invalid_setting') onfielderror(r.error);
+			else onfailed?.(r.status);
 		}
 	});
 
@@ -66,13 +70,13 @@
 		}}
 	>
 		{@render children()}
-		<div class="save">
-			<button type="submit" class="primary" disabled={!dirty || runner.busy}>
-				{t('settings.save')}
-			</button>
-			<CommandStatus {runner} />
-		</div>
+		<button type="submit" class="primary save" disabled={!dirty || runner.busy}>
+			{t('settings.save')}
+		</button>
 	</form>
+	<!-- After the form: the sign-in of CommandStatus is a form, and a form in a form is not
+	     valid HTML. -->
+	<CommandStatus {runner} />
 	{@render after?.()}
 </section>
 
@@ -84,8 +88,6 @@
 	}
 
 	.save {
-		display: grid;
-		gap: 0.5rem;
-		justify-items: start;
+		justify-self: start;
 	}
 </style>

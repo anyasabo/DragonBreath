@@ -2,6 +2,7 @@
 	import { send, type Schemas } from '../api/client';
 	import { RequestRunner } from '../lib/command.svelte';
 	import { getLive } from '../lib/context';
+	import { DeviceValues } from '../lib/draft';
 	import { t, type MessageKey } from '../lib/i18n';
 	import { changed, patchSettings, type Settings, type SettingsPatch } from '../lib/settings';
 	import { applyTheme, readTheme, type Theme } from '../lib/theme';
@@ -16,11 +17,14 @@
 	let {
 		settings,
 		info,
+		infoError,
 		doc,
 		onsaved
 	}: {
 		settings: Settings;
 		info: Schemas['Info'] | null;
+		/** The text of a failed GET /api/v3/info, or null. */
+		infoError: string | null;
 		doc: Schemas['State'] | null;
 		onsaved: (s: Settings) => void;
 	} = $props();
@@ -29,10 +33,12 @@
 	let leds = $state(true);
 	let unit: Unit = $state('c');
 
-	// The fields show the values of the device: at the start and after each save.
+	// The fields show the values of the device: at the start, and for each value that a save
+	// or a load changes. The other fields keep their edits (DeviceValues).
+	const device = new DeviceValues();
 	$effect.pre(() => {
-		leds = settings.leds_enabled.value;
-		unit = settings.ui.temperature_unit.value;
+		device.take('leds_enabled', settings.leds_enabled.value, (v) => (leds = v));
+		device.take('temperature_unit', settings.ui.temperature_unit.value, (v) => (unit = v));
 	});
 
 	const dirty = $derived(
@@ -93,6 +99,9 @@
 	onfielderror={() => undefined}
 >
 	{#snippet description()}
+		{#if infoError !== null}
+			<p role="alert">{t('device.info_failed', { error: infoError })}</p>
+		{/if}
 		{#if info !== null}
 			<ul class="facts">
 				<li>
@@ -180,7 +189,17 @@
 	title={t('device.boot_inactive_confirm')}
 	confirm={t('device.boot_inactive')}
 >
-	<p>{t('device.boot_inactive_text')}</p>
+	{#if info?.inactive_slot != null}
+		<p>
+			{t('device.boot_inactive_text', {
+				project: info.inactive_slot.project,
+				version: info.inactive_slot.version
+			})}
+		</p>
+		{#if info.inactive_slot.project !== 'dragonbreath'}
+			<p>{t('device.boot_inactive_other')}</p>
+		{/if}
+	{/if}
 </ConfirmDialog>
 <ConfirmDialog
 	bind:ask={asks.factory_reset}

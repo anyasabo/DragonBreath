@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { Schemas } from '../api/client';
 	import { formatCelsius } from '../lib/format';
+	import { DeviceValues } from '../lib/draft';
 	import { t, type MessageKey } from '../lib/i18n';
 	import {
 		changed,
@@ -42,14 +43,15 @@
 	let filterAuto = $state(false);
 	let boot: Schemas['BootMode'] = $state('off');
 
-	// The fields show the values of the device: at the start and after each save.
+	// The fields show the values of the device: at the start, and for each value that a save
+	// or a load changes. The other fields keep their edits (DeviceValues).
+	const device = new DeviceValues();
 	$effect.pre(() => {
 		// A constant list: a read of `values` here makes the effect undo each edit.
-		for (const k of ALL) values[k] = settings[k].value;
-		above = settings.follow_above.value;
-		filterAuto = settings.filter_auto.value;
-		boot = settings.boot_mode.value;
-		errors = {};
+		for (const k of ALL) device.take(k, settings[k].value, (v) => (values[k] = v));
+		device.take('follow_above', settings.follow_above.value, (v) => (above = v));
+		device.take('filter_auto', settings.filter_auto.value, (v) => (filterAuto = v));
+		device.take('boot_mode', settings.boot_mode.value, (v) => (boot = v));
 	});
 
 	/** The number fields that apply: the bed temperature only with the filtration band on. */

@@ -86,8 +86,11 @@ cJSON *pb_v3_settings_json(const pb_v3_settings_t *c, const pb_v3_settings_limit
 
     number_setting(&ok, o, "filter_temp_c", c->filter_temp_c, &l->filter_temp_c);
     bool_setting(&ok, o, "filter_auto", c->filter_auto, l->filter_auto_def);
-    const pb_v3_range_t fmin = { l->follow_lowest_c, l->max_target_c.max, l->follow_min_def };
-    const pb_v3_range_t fmax = { l->follow_lowest_c, l->max_target_c.max, l->follow_max_def };
+    // The follow range ends at the whole degrees of the current maximum target: the same
+    // ceiling as pb_v3_settings_patch(). Thus the page shows the limit that the device checks.
+    const float ceiling = floorf(c->max_target_c);
+    const pb_v3_range_t fmin = { l->follow_lowest_c, ceiling, l->follow_min_def };
+    const pb_v3_range_t fmax = { l->follow_lowest_c, ceiling, l->follow_max_def };
     number_setting(&ok, o, "follow_min_c", c->follow_min_c, &fmin);
     number_setting(&ok, o, "follow_max_c", c->follow_max_c, &fmax);
     enum_setting(&ok, o, "follow_above", pb_v3_follow_above_str(c->follow_above),

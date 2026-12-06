@@ -2,7 +2,8 @@
 	import { send, type Schemas } from '../api/client';
 	import { RequestRunner, type RequestResult } from '../lib/command.svelte';
 	import { getLive } from '../lib/context';
-	import { formatCelsius, formatTemperature } from '../lib/format';
+	import { formatCelsius } from '../lib/format';
+	import { DeviceValues } from '../lib/draft';
 	import { t, type MessageKey } from '../lib/i18n';
 	import {
 		changed,
@@ -58,11 +59,12 @@
 	const inputs: Partial<Record<Key, HTMLInputElement>> = $state({});
 	let swap = $state(false);
 
-	// The fields show the values of the device: at the start and after each save.
+	// The fields show the values of the device: at the start, and for each value that a save
+	// or a load changes. The other fields keep their edits (DeviceValues).
+	const device = new DeviceValues();
 	$effect.pre(() => {
-		for (const k of KEYS) values[k] = settings[k].value;
-		swap = settings.swap_thermistors.value;
-		errors = {};
+		for (const k of KEYS) device.take(k, settings[k].value, (v) => (values[k] = v));
+		device.take('swap_thermistors', settings.swap_thermistors.value, (v) => (swap = v));
 	});
 
 	const dirty = $derived(
@@ -75,11 +77,11 @@
 		const s = doc?.sensors[f.sensor];
 		if (s === undefined) return '';
 		return s.status === 'ok' && s.temperature_c !== null
-			? t(f.reading, { value: formatTemperature(s.temperature_c) })
+			? t(f.reading, { value: formatCelsius(s.temperature_c) })
 			: t(f.none);
 	}
 
-	function build(): SettingsPatch | null {
+	async function build(): Promise<SettingsPatch | null> {
 		const r = checkNumbers(KEYS, values, settings, () => false);
 		errors = r.errors;
 		const first = KEYS.find((k) => errors[k] !== undefined);
@@ -87,7 +89,12 @@
 			inputs[first]?.focus();
 			return null;
 		}
-		return changed({ ...r.values, swap_thermistors: swap }, settings);
+		const patch = changed({ ...r.values, swap_thermistors: swap }, settings);
+		// A wrong swap makes the cutoff watch the chamber sensor: ask first.
+		if ('swap_thermistors' in patch && (askSave === undefined || !(await askSave()))) {
+			return null;
+		}
+		return patch;
 	}
 
 	function onfielderror(error: Schemas['Error']): void {
@@ -105,6 +112,7 @@
 	});
 	let askRerun: (() => Promise<boolean>) | undefined = $state();
 	let askSwap: (() => Promise<boolean>) | undefined = $state();
+	let askSave: (() => Promise<boolean>) | undefined = $state();
 
 	async function firstHeat(action: Schemas['FirstHeatAction']): Promise<void> {
 		const ask = action === 'rerun' ? askRerun : askSwap;
@@ -143,6 +151,7 @@
 	{/each}
 	<fieldset>
 		<legend>{t('sensors.swap_legend')}</legend>
+		<p class="danger-text">{t('sensors.swap_danger')}</p>
 		<label class="check">
 			<input type="checkbox" bind:checked={swap} />
 			{t('sensors.swap')}
@@ -182,7 +191,16 @@
 	title={t('sensors.swap_confirm')}
 	confirm={t('sensors.apply_swap')}
 >
+	<p>{t('sensors.swap_danger')}</p>
 	<p>{t('sensors.swap_text')}</p>
+</ConfirmDialog>
+<ConfirmDialog
+	bind:ask={askSave}
+	title={t('sensors.swap_save_confirm')}
+	confirm={t('sensors.swap_save')}
+>
+	<p>{t('sensors.swap_danger')}</p>
+	<p>{t('sensors.swap_save_text')}</p>
 </ConfirmDialog>
 
 <style>

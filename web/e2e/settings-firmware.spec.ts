@@ -127,6 +127,6 @@ test('the heater refuses an update while a mode is on', async ({ page, network }
 		.getByRole('button', { name: 'Update the firmware' })
 		.click();
 	await expect(group.getByRole('alert')).toHaveText(
-		'The heater refused, because a mode is on. Turn off the heater, then try again.'
+		'The heater refused, because a mode is on or the heater heats. Turn off the heater, then try again.'
 	);
 });

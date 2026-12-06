@@ -934,6 +934,15 @@ static void check_settings(void)
     CHECK(num_is(d, "max_target_c.max", 70));
     CHECK(num_is(d, "follow_max_c.max", 70));
     CHECK(num_is(d, "ptc_offset_c.value", -1.5));
+    cJSON_Delete(d);
+    // The follow range ends at the whole degrees of the current maximum target, as the
+    // patch checks it: not at the absolute maximum.
+    pb_v3_settings_t low = cur;
+    low.max_target_c = 60.5f;
+    d = reparse(pb_v3_settings_json(&low, &k_limits));
+    CHECK(num_is(d, "follow_min_c.max", 60));
+    CHECK(num_is(d, "follow_max_c.max", 60));
+    CHECK(num_is(d, "max_target_c.max", 70));
     CHECK(num_is(d, "ptc_offset_c.min", -5));
     CHECK(str_is(d, "ui.temperature_unit.value", "c"));
     CHECK(str_is(d, "boot_mode.default", "off"));

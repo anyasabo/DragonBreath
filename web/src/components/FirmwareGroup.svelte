@@ -3,6 +3,7 @@
 	import { get, type Schemas } from '../api/client';
 	import { RequestRunner, errorText } from '../lib/command.svelte';
 	import { getLive } from '../lib/context';
+	import { DeviceValues } from '../lib/draft';
 	import { t } from '../lib/i18n';
 	import {
 		isNewer,
@@ -30,8 +31,13 @@
 		$props();
 
 	// The setting of the release check.
-	// The field shows the value of the device: at the start and after each save.
-	let check = $derived(settings.ui.update_check.value);
+	// The fields show the values of the device: at the start, and for each value that a save
+	// or a load changes. The other fields keep their edits (DeviceValues).
+	const device = new DeviceValues();
+	let check = $state(true);
+	$effect.pre(() => {
+		device.take('update_check', settings.ui.update_check.value, (v) => (check = v));
+	});
 	const dirty = $derived(check !== settings.ui.update_check.value);
 	function build(): SettingsPatch {
 		return { ui: { update_check: check } };

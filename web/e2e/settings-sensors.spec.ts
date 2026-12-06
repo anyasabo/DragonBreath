@@ -57,6 +57,10 @@ test('a swap that is saved but not active shows "Restart required"', async ({ pa
 		.getByRole('checkbox', { name: /^Swap the chamber sensor and the heater sensor/ })
 		.check();
 	await group.getByRole('button', { name: 'Save' }).click();
+	await page
+		.getByRole('dialog', { name: 'Swap the sensors?' })
+		.getByRole('button', { name: 'Save the swap' })
+		.click();
 	await expect(group.getByText('Saved.')).toBeVisible();
 	await expect(group.getByText(/^Restart required\./)).toBeVisible();
 });

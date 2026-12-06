@@ -61,6 +61,12 @@ export const en = {
 	'sensors.ptc_none': 'The heater sensor sends no reading now.',
 	'sensors.swap_legend': 'Sensor plugs',
 	'sensors.swap': 'Swap the chamber sensor and the heater sensor (only if their plugs are crossed)',
+	'sensors.swap_danger':
+		'Danger: with a wrong swap, the heater reads the chamber sensor as the sensor of the heater element. Then the cutoff and the foldback watch the wrong sensor, and the heater element can overheat.',
+	'sensors.swap_save_confirm': 'Swap the sensors?',
+	'sensors.swap_save': 'Save the swap',
+	'sensors.swap_save_text':
+		'Save the swap only if the chamber plug and the heater plug are crossed. The swap applies after the next restart.',
 	'sensors.restart_required': 'Restart required.',
 	'sensors.restart_text': 'The saved swap is not active yet. Restart the heater to use it.',
 	'sensors.first_heat': 'First-heat check',
@@ -95,22 +101,25 @@ export const en = {
 	'device.unit_c': 'Celsius (°C)',
 	'device.unit_f': 'Fahrenheit (°F)',
 	'device.unit_note':
-		'The unit is for the display on all pages. The number fields of the settings and the commands stay in °C.',
+		'The unit is for the values that this page shows. The number fields of the settings and the commands stay in °C.',
 	'device.theme': 'Theme of this browser',
 	'device.theme_system': 'As the system',
 	'device.theme_light': 'Light',
 	'device.theme_dark': 'Dark',
 	'device.armed':
-		'The heater refuses a restart, a boot of the other slot and a factory reset while a mode is on. Turn off the heater first.',
+		'The heater refuses a restart, a boot of the other slot and a factory reset while a mode is on or the heater heats. Turn off the heater first.',
 	'device.restart': 'Restart',
 	'device.restart_confirm': 'Restart the heater?',
 	'device.restart_text':
-		'The heater restarts. It does not heat for approximately 10 seconds, and the page connects again when the heater answers.',
+		'The heater restarts, and the page connects again when the heater answers. After the restart, the heater does what the setting "After a restart" tells.',
 	'device.restart_done': 'The heater restarts. The page connects again when the heater answers.',
 	'device.boot_inactive': 'Boot the other slot',
 	'device.boot_inactive_confirm': 'Boot the other slot?',
 	'device.boot_inactive_text':
-		'The heater restarts with the firmware of the other slot. The settings stay. To go back, boot the other slot again.',
+		'The heater restarts with {project} {version}, the firmware of the other slot. The settings stay in the flash.',
+	'device.boot_inactive_other':
+		'This firmware is not DragonBreath, so this page does not work after the restart. To come back to DragonBreath, update the heater with the tools of that firmware.',
+	'device.info_failed': 'The heater did not send its firmware information. {error}',
 	'device.boot_inactive_done': 'The heater restarts with the firmware of the other slot.',
 	'device.factory_reset': 'Factory reset',
 	'device.factory_reset_confirm': 'Reset the heater to the factory settings?',
@@ -119,7 +128,7 @@ export const en = {
 	'device.factory_reset_word': 'reset',
 	'device.factory_reset_done': 'The heater erases its settings and restarts in setup mode.',
 	'error.heater_active':
-		'The heater refused, because a mode is on. Turn off the heater, then try again.',
+		'The heater refused, because a mode is on or the heater heats. Turn off the heater, then try again.',
 	'error.empty_slot': 'The other slot has no firmware.',
 	'error.confirmation_required': 'The heater needs a confirmation for a factory reset. Try again.',
 	'firmware.title': 'Firmware',
@@ -155,7 +164,7 @@ export const en = {
 	'release.open': 'Open the release on GitHub',
 	'zones.title': 'Filament zones',
 	'zones.help':
-		'During a print, AUTO heats to the target of the zone of the printing filament. 0 is no heat. The highest target is {max}.',
+		'During a print, AUTO heats to the target of the zone of the printing filament. 0 is no heat. A zone target can be up to {max}, but the heater does not heat above the maximum target of the group Safety.',
 	'zones.default': 'Built in, default {value}',
 	'zones.custom': 'Added by you',
 	'zones.remove': 'Remove {name}',
@@ -170,7 +179,7 @@ export const en = {
 	'auto_set.title': 'AUTO and power loss',
 	'auto_set.follow': 'Follow range',
 	'auto_set.follow_help':
-		'During a print, AUTO heats to the chamber target of the printer only if the target is in this range.',
+		'During a print, AUTO heats to the chamber target of the printer if the target is in this range. Below the lowest target, AUTO does not heat. Above the highest target, the choice below applies.',
 	'auto_set.follow_min': 'Lowest printer target',
 	'auto_set.follow_min_help': 'Below this, AUTO does not heat.',
 	'auto_set.follow_max': 'Highest printer target',

@@ -1,7 +1,8 @@
 <script lang="ts">
 	import type { Schemas } from '../api/client';
 	import { checkNumber } from '../lib/fields';
-	import { formatCelsius, formatSeconds, formatTemperature } from '../lib/format';
+	import { formatCelsius, formatSeconds } from '../lib/format';
+	import { DeviceValues } from '../lib/draft';
 	import { t } from '../lib/i18n';
 	import {
 		changed,
@@ -68,13 +69,18 @@
 	let method: Schemas['HeaterMethod'] = $state('bangbang');
 	let ask: (() => Promise<boolean>) | undefined = $state();
 
-	// The fields show the values of the device: at the start and after each save.
+	// The fields show the values of the device: at the start, and for each value that a save
+	// or a load changes. The other fields keep their edits (DeviceValues).
+	const device = new DeviceValues();
 	$effect.pre(() => {
-		for (const s of SPECS) values[s.key] = settings[s.key].value;
-		fbAuto = settings.foldback_cut_c.value === null;
-		fbValue = settings.foldback_cut_c.value ?? settings.foldback_cut_c.auto_c;
-		method = settings.heater_method.value;
-		errors = {};
+		for (const s of SPECS) {
+			device.take(s.key, settings[s.key].value, (v) => (values[s.key] = v));
+		}
+		device.take('foldback_cut_c', settings.foldback_cut_c.value, (v) => {
+			fbAuto = v === null;
+			fbValue = v ?? settings.foldback_cut_c.auto_c;
+		});
+		device.take('heater_method', settings.heater_method.value, (v) => (method = v));
 	});
 
 	const fbDraft = $derived(fbAuto ? null : fbValue);
@@ -139,8 +145,8 @@
 	{#snippet description()}
 		<p>
 			{t('safety.cutoffs', {
-				ptc: formatTemperature(settings.cutoffs.ptc_c),
-				chamber: formatTemperature(settings.cutoffs.chamber_c)
+				ptc: formatCelsius(settings.cutoffs.ptc_c),
+				chamber: formatCelsius(settings.cutoffs.chamber_c)
 			})}
 		</p>
 	{/snippet}

@@ -13,7 +13,13 @@
 	// new custom zone, and the custom zones to remove. The device changes all or nothing.
 	type Zones = Schemas['Zones'];
 	type ZonesPut = Schemas['ZonesPut'];
-	let { zones, onsaved }: { zones: Zones; onsaved: (z: Zones) => void } = $props();
+	// `onreload`: load the zones again. After a failed flash write, the device can have
+	// applied a part of the body (pb_api_v3.c), so the page must not keep its old list.
+	let {
+		zones,
+		onsaved,
+		onreload
+	}: { zones: Zones; onsaved: (z: Zones) => void; onreload: () => void } = $props();
 
 	const NAME_MAX = 11;
 	/** One draft row for each zone of the device, in the order of the device. */
@@ -30,6 +36,8 @@
 	let nameInput: HTMLInputElement | undefined = $state();
 	/** The names of the zones of the last body, in order, for an error `zones[N].target_c`. */
 	let sent: string[] = [];
+	/** The names of the removed zones of the last body, for an error `remove[N]`. */
+	let sentRemove: string[] = [];
 	const NEW = '\u0000new';
 
 	// The fields show the values of the device: at the start and after each save.
@@ -61,7 +69,7 @@
 			const c = checkNumber(newTarget, rule, formatCelsius);
 			if (name === '') {
 				errors[`${NEW}name`] = t('zones.name_needed');
-			} else if (name.length > NAME_MAX) {
+			} else if (new TextEncoder().encode(name).length > NAME_MAX) {
 				errors[`${NEW}name`] = t('setting.too_long', { limit: NAME_MAX });
 			} else if (rows.some((r) => !r.remove && r.zone.name.toLowerCase() === name.toLowerCase())) {
 				errors[`${NEW}name`] = t('zones.exists');
@@ -76,6 +84,7 @@
 		}
 		const gone = rows.filter((r) => r.zone.custom && r.remove).map((r) => r.zone.name);
 		sent = set.map((z) => z.name);
+		sentRemove = gone;
 		return {
 			...(set.length > 0 ? { zones: set } : {}),
 			...(gone.length > 0 ? { remove: gone } : {})
@@ -88,7 +97,16 @@
 
 	// `zones[N].target_c` names an entry of the body. `remove[N]` names a removed zone.
 	function onfielderror(error: Schemas['Error']): void {
-		const m = /^zones\[(\d+)\]/.exec(error.field ?? '');
+		const field = error.field ?? '';
+		const removed = /^remove\[(\d+)\]/.exec(field);
+		if (removed !== null) {
+			const name = sentRemove[Number(removed[1])];
+			if (name === undefined) return;
+			errors = { [name]: settingErrorText(error, formatCelsius) };
+			inputs[name]?.focus();
+			return;
+		}
+		const m = /^zones\[(\d+)\]/.exec(field);
 		const name = m === null ? undefined : sent[Number(m[1])];
 		if (name === undefined) return;
 		const text = settingErrorText(error, formatCelsius);
@@ -111,6 +129,9 @@
 	{submit}
 	{onsaved}
 	{onfielderror}
+	onfailed={(status) => {
+		if (status >= 500) onreload();
+	}}
 >
 	{#snippet description()}
 		<p class="muted">

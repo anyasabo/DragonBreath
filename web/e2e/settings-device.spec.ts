@@ -50,13 +50,13 @@ test('"Restart" asks first, and the heater refuses it while it heats', async ({
 	await openSettings(page);
 	const group = page.getByRole('region', { name: 'Device' });
 	await expect(group).toContainText(
-		'The heater refuses a restart, a boot of the other slot and a factory reset while a mode is on. Turn off the heater first.'
+		'The heater refuses a restart, a boot of the other slot and a factory reset while a mode is on or the heater heats. Turn off the heater first.'
 	);
 	await group.getByRole('button', { name: 'Restart' }).click();
 	const dialog = page.getByRole('dialog', { name: 'Restart the heater?' });
 	await dialog.getByRole('button', { name: 'Restart' }).click();
 	await expect(group.getByRole('alert')).toHaveText(
-		'The heater refused, because a mode is on. Turn off the heater, then try again.'
+		'The heater refused, because a mode is on or the heater heats. Turn off the heater, then try again.'
 	);
 	expect(bodies).toHaveLength(1);
 });

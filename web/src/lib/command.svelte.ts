@@ -78,6 +78,7 @@ export class RequestRunner<T> implements RunnerView {
 	#live: LiveState;
 	#stateOf: (data: T) => State | undefined;
 	#onResult: (r: RequestResult<T>) => void;
+	#errorText: (status: number, code: ErrorCode | null) => string;
 	/** A command: its result and its error go away after a later state. */
 	#tracksState: boolean;
 	#pending: Pending<T> | null = null;
@@ -87,19 +88,22 @@ export class RequestRunner<T> implements RunnerView {
 	/**
 	 * `stateOf`: the state document of a response, which the page applies (a command). Then a
 	 * later state hides the result. `onResult`: the result of each send that is the newest,
-	 * also after a sign-in.
+	 * also after a sign-in. `errorText`: the text of a failed request (default: the text of
+	 * the v3 error code).
 	 */
 	constructor(
 		live: LiveState,
 		options: {
 			stateOf?: (data: T) => State | undefined;
 			onResult?: (r: RequestResult<T>) => void;
+			errorText?: (status: number, code: ErrorCode | null) => string;
 		} = {}
 	) {
 		this.#live = live;
 		this.#stateOf = options.stateOf ?? (() => undefined);
 		this.#tracksState = options.stateOf !== undefined;
 		this.#onResult = options.onResult ?? (() => undefined);
+		this.#errorText = options.errorText ?? errorText;
 	}
 
 	get busy(): boolean {
@@ -171,7 +175,7 @@ export class RequestRunner<T> implements RunnerView {
 		const doc = state ?? (this.#tracksState ? this.#live.snapshot.doc : null);
 		this.outcome = {
 			kind: 'error',
-			text: errorText(r.status, code),
+			text: this.#errorText(r.status, code),
 			boot_id: doc?.boot_id ?? null,
 			revision: doc?.revision ?? null
 		};

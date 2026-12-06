@@ -698,6 +698,10 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
 - **Acceptance:** With the setting off, no request goes to a different host. A release name with `<img src=x onerror=…>` shows as text.
 - **Test first:** A second load within a day sends no GitHub request.
 - **Depends on:** F5, C2. **Size:** M.
+- Done: after the upload, the page polls `GET /api/v3/state` until the `boot_id` changes, not the version of `info`. The same version can be flashed again, and a version check alone cannot see the restart. Then `GET /api/v3/info` must report the version of the upload response, else the page tells that the heater went back to the old firmware. (Changed in F6.)
+- Done: the stored check keeps the time, the repository and the release, so a second load within a day shows the same answer. The release name and notes are text. If the link does not start with `https://github.com/`, the page does not show it.
+- Done: the v1 route answers with an English message (D20). `src/lib/upload.ts` maps 403 to `auth_failed` and 409 to `heater_active`, and the page has its own text for 400.
+- Done: the dev server answers the GitHub request with a mock release (`src/mocks/dev.ts`), so a browser at the dev server never asks GitHub.
 
 ### F7. Network, security and setup
 

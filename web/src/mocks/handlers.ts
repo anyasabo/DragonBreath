@@ -198,6 +198,8 @@ export interface MockOptions {
 	readAuth?: boolean;
 	/** Change the state of the fixture before the first request, for a test of one field. */
 	edit?: (state: State) => void;
+	/** Change the info of the fixture before the first request. */
+	info?: (info: Schemas['Info']) => void;
 	/** Change the settings of the fixture before the first request. */
 	settings?: (settings: Settings) => void;
 }
@@ -216,7 +218,8 @@ export function createHandlers(
 	let settings = structuredClone(SETTINGS);
 	options.settings?.(settings);
 	let zones = structuredClone(ZONES);
-	const info = INFOS[fixture === 'setup_ap' ? 'setup_ap' : 'station'];
+	let info = structuredClone(INFOS[fixture === 'setup_ap' ? 'setup_ap' : 'station']);
+	options.info?.(info);
 	let streams = 0;
 	let signedIn = false;
 
@@ -261,6 +264,23 @@ export function createHandlers(
 				return HttpResponse.json({ action: action.replace('-', '_') }, { status: 202 });
 			})
 		),
+		// POST /api/v1/system/update: the portal of dragon-core with the guard of db_portal.c.
+		// The mock "restarts" at once with the version v1.3.0 and a new boot_id.
+		http.post(`${origin}/api/v1/system/update`, async ({ request }) => {
+			if (options.token !== undefined && !signedIn) {
+				return HttpResponse.json({ ok: false, error: 'unauthorized' }, { status: 403 });
+			}
+			if (state.mode !== 'off' || state.heater.output) {
+				return HttpResponse.json(
+					{ ok: false, error: 'Turn the heater off before updating.' },
+					{ status: 409 }
+				);
+			}
+			const bytes = (await request.arrayBuffer()).byteLength;
+			info = { ...info, firmware: 'v1.3.0' };
+			state = { ...state, boot_id: 'fedcba9876543210fedcba9876543210', revision: 1 };
+			return HttpResponse.json({ ok: true, rebooting: true, bytes, version: 'v1.3.0' });
+		}),
 		// POST /api/v3/first-heat: pb_v3_post_first_heat() of the firmware.
 		http.post(`${origin}/api/v3/first-heat`, async ({ request }) => {
 			if (options.token !== undefined && !signedIn) return error(403, 'auth_failed');

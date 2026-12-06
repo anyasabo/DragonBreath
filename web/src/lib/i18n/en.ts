@@ -122,6 +122,37 @@ export const en = {
 		'The heater refused, because a mode is on. Turn off the heater, then try again.',
 	'error.empty_slot': 'The other slot has no firmware.',
 	'error.confirmation_required': 'The heater needs a confirmation for a factory reset. Try again.',
+	'firmware.title': 'Firmware',
+	'firmware.update_check': 'Ask GitHub once a day for a new release',
+	'firmware.update_check_help':
+		'This browser asks GitHub, not the heater. The heater never connects to the internet for this check.',
+	'firmware.upload': 'Update from a file',
+	'firmware.file': 'Firmware file (.bin)',
+	'firmware.update': 'Update the firmware',
+	'firmware.no_file': 'Select a firmware file first.',
+	'firmware.confirm': 'Update the firmware?',
+	'firmware.confirm_text':
+		'The heater writes {file} to the other slot and restarts with it. It does not heat during the update. Keep the power of the heater on until the page loads again.',
+	'firmware.uploading': 'Upload: {percent} %',
+	'firmware.written':
+		'The heater wrote the file and restarts. The page loads again when the new firmware answers.',
+	'firmware.waiting': 'The heater restarts. This page waits for its answer.',
+	'firmware.other_version':
+		'The heater restarted with {firmware}, not with {version}. The new firmware did not start, so the heater went back to the old firmware.',
+	'firmware.no_answer':
+		'The heater did not answer for 3 minutes after the update. Load the page again. If the heater does not answer, disconnect its power and connect it again.',
+	'firmware.invalid_image':
+		'The heater did not accept the file. Select a firmware file of DragonBreath or of the stock Panda Breath (.bin).',
+	'release.development': 'Development build. No update check.',
+	'release.off': 'The release check is off.',
+	'release.checking': 'This browser asks GitHub for the latest release…',
+	'release.failed':
+		'This browser could not get the latest release from GitHub. The check needs a connection to the internet. The page tries again at the next load.',
+	'release.newer': 'Version {tag} is available.',
+	'release.latest': 'This firmware is the latest release ({tag}).',
+	'release.unknown':
+		'The latest release is {tag}. The page cannot compare it with this firmware ({firmware}).',
+	'release.open': 'Open the release on GitHub',
 	'zones.title': 'Filament zones',
 	'zones.help':
 		'During a print, AUTO heats to the target of the zone of the printing filament. 0 is no heat. The highest target is {max}.',

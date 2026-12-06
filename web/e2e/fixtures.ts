@@ -14,6 +14,7 @@ const LOCAL_HOST = '127.0.0.1';
 interface Fixtures {
 	network: NetworkFixture;
 	foreignRequests: string[];
+	github: undefined;
 	cspViolations: string[];
 }
 
@@ -36,6 +37,20 @@ export const test = base.extend<Fixtures>({
 			);
 			await use(foreign);
 			expect(foreign, 'requests to another host').toEqual([]);
+		},
+		{ auto: true }
+	],
+	// The release check of F6 asks GitHub. By default, GitHub answers with the version of the
+	// station fixture. A test that checks the release answers with page.route(), which comes
+	// before this route.
+	github: [
+		// Playwright sets up the auto fixtures in this order, and the route of a later fixture
+		// runs first. Thus this route answers before foreignRequests aborts the request.
+		async ({ context }, use) => {
+			await context.route('https://api.github.com/**', async (route) => {
+				await route.fulfill({ json: { tag_name: 'v1.2.3', name: 'v1.2.3', body: '' } });
+			});
+			await use(undefined);
 		},
 		{ auto: true }
 	],

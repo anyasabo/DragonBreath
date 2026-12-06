@@ -46,8 +46,8 @@ export type ApiResult<P extends keyof paths, M extends Method> =
 	| { ok: false; status: number; error: ErrorBody<P, M> | null };
 
 // The CSRF gate of the device (C9): a write with a session cookie needs this header.
-const AUTH_HEADER = 'X-DragonBreath-Auth';
-const AUTH_HEADER_VALUE = 'web';
+export const AUTH_HEADER = 'X-DragonBreath-Auth';
+export const AUTH_HEADER_VALUE = 'web';
 
 /**
  * A request with a body (a command) stops after this time and gives status 0. Else a device that

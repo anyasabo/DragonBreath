@@ -5,6 +5,7 @@
 	import SensorsGroup from '../components/SensorsGroup.svelte';
 	import ZonesGroup from '../components/ZonesGroup.svelte';
 	import DeviceGroup from '../components/DeviceGroup.svelte';
+	import FirmwareGroup from '../components/FirmwareGroup.svelte';
 	import { useSettingsUnit } from '../lib/unit.svelte';
 	import ReadSignIn from '../components/ReadSignIn.svelte';
 	import SafetyGroup from '../components/SafetyGroup.svelte';
@@ -102,6 +103,7 @@
 		<SensorsGroup {settings} {doc} onsaved={setSettings} />
 		<AutoGroup {settings} onsaved={setSettings} />
 		<DeviceGroup {settings} {info} {doc} onsaved={setSettings} />
+		<FirmwareGroup {settings} {info} onsaved={setSettings} />
 		{#if chamberTarget}
 			<p class="card">{t('zones.chamber_target')}</p>
 		{:else if zones !== null}

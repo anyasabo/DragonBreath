@@ -164,3 +164,8 @@ input:disabled {
 	border-left: 0.25rem solid var(--danger);
 	border-radius: 0.25rem;
 }
+
+/* A file field: a target of at least 44 px high (WCAG 2.5.8). */
+input[type='file'] {
+	min-height: 2.75rem;
+}

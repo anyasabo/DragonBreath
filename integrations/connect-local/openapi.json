@@ -1,0 +1,44 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "dragonbreath",
+    "version": "0.1.0",
+    "description": "The routes of the DragonBreath module. Each path is relative to the mount that the host gives the module."
+  },
+  "paths": {
+    "/printers/{device}/heater": {
+      "get": {
+        "operationId": "read-heater",
+        "summary": "The state of the heater of a printer",
+        "description": "The part of GET /api/v3/state of the heater that the card shows. The module keeps an answer for 2 seconds. A printer that the setting printer does not name gets NOT_THIS_PRINTER.",
+        "parameters": [
+          {"name": "device", "in": "path", "required": true, "description": "The ID of the printer in Prusa Connect.", "schema": {"type": "string"}}
+        ],
+        "responses": {
+          "200": {
+            "description": "The state of the heater.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["device_id", "firmware", "mode", "action", "chamber_c", "chamber_status", "target_c"],
+                  "properties": {
+                    "device_id": {"type": "string", "description": "The device ID of the heater."},
+                    "firmware": {"type": "string", "description": "The firmware version of the heater."},
+                    "mode": {"type": "string", "enum": ["off", "auto", "heat", "dry"], "description": "The mode (schema Mode of the DragonBreath API v3). heat is Manual."},
+                    "action": {"type": "string", "enum": ["off", "idle", "waiting", "heating", "holding", "drying", "cooling_down", "filtering", "fault"], "description": "What the heater does now (schema Action of the DragonBreath API v3)."},
+                    "reason": {"type": "string", "description": "The code of the reason for no heat (schema HeatReason of the DragonBreath API v3). Absent while the heater heats."},
+                    "chamber_c": {"type": ["number", "null"], "description": "The chamber temperature in °C, or null if the sensor has no reading."},
+                    "chamber_status": {"type": "string", "enum": ["ok", "open", "short", "uninit"], "description": "The status of the chamber sensor."},
+                    "target_c": {"type": ["number", "null"], "description": "The target that the heater uses now. 0 is no heat."}
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -898,6 +898,20 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
 - **Acceptance:** A written result: it works, or a list of the gaps.
 - **Test first:** A test of the state parser with the B3 fixtures.
 - **Depends on:** C9, I2. **Repos:** a new repository. **Size:** L.
+- Done (the process half): the module is in `integrations/connect-local/` of this repository, because Anya creates the repositories. The folder is ready to move to `github.com/anyasabo/dragonbreath-connect`. Its README tells how to check it, build a release and try it.
+  - A Go process speaks the wire protocol of the SDK of Prusa Connect v0.1.0-beta.3. It serves `GET /printers/{device}/heater`: the mode, the action, the reason, the chamber and the target of `GET /api/v3/state`.
+  - `internal/heater` reads the state. Its tests read the B3 fixtures, and a contract test compares its codes and fields with `api/openapi.yaml`.
+  - `internal/discover` sends one mDNS query from an ephemeral port and reads the I2 TXT records. The tests use a fake responder on the loopback interface.
+  - Tests of the manifest (the parser of the SDK), of `openapi.json` and of the wire protocol. Two fuzz targets: the state parser and the mDNS records. `mise run test:connect-local` runs `check.sh`: `go mod tidy -diff`, `go vet`, `go test -race` and golangci-lint with all linters. The CI job `connect-local` runs it.
+  - `prusa-connect module add` of v0.1.0-beta.3 installed the release into a local configuration in a temporary folder. It accepted the manifest, the options and the egress list. No core ran, and no request went to the server of Anya or to a heater.
+  - mise pins Go 1.27.4 and golangci-lint 2.15.0. The `go` line of `go.mod` is 1.26.11, the minimum of the SDK.
+- Decision (agent): the module sends the token only to `heater_url`, never to a heater that mDNS found. The bearer token of v3 is the control token, and any device on the LAN can answer an mDNS query. With mDNS, a heater with `read_auth` on refuses the request, and the code tells the person to write `heater_url`.
+- Decision (agent): the module uses an mDNS answer only with a private address (RFC 1918). `heater_url` must be `http` on port 80, the port of the egress entry. The module sends one request to the heater at a time and keeps an answer for 2 seconds. The setting `printer` selects the one printer that shows the heater.
+- Gaps (the written result):
+  1. The card in the browser (`device_card`) is not built. Its bundle needs `@prusa/connect` and `@prusa/connect-ui`, which are not on npm, and a client that `generate-client-sdk` writes. The template builds them from a checkout of Prusa Connect.
+  2. No run in a core with a real heater. Anya does it after the card.
+  3. mDNS sends one IPv4 query on the default interface. A core in a container with a bridge network does not reach the LAN. Then the person writes `heater_url`.
+  4. One instance shows one heater on one printer.
 
 ## Phase R: the old page and v2 leave the image
 

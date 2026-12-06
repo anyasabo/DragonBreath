@@ -1,0 +1,47 @@
+# The manifest of the DragonBreath module for Prusa Connect Local: the Go process
+# (main.go) and the card in the browser (ui/, not built yet: see README.md).
+#
+# The host makes the namespace from the address of the repository:
+# com.github.aux.anyasabo.dragonbreath-connect.
+
+name: dragonbreath
+kind: sink
+version: 0.1.0
+license: MIT
+title: DragonBreath chamber heater
+summary: Shows the chamber temperature, the mode and the action of a DragonBreath heater on the card of its printer.
+codeowner: anyasabo
+contract_major: 1
+openapi: openapi.json
+platforms:
+  - linux_amd64
+  - linux_arm64
+
+require:
+  # The SDK of v0.1.0-beta.3 (CORE_REF in check.sh).
+  core: ">=0.1.0-beta.3"
+
+options:
+  - key: printer
+    type: string
+    default: ""
+    summary: The ID of the printer in Prusa Connect. Only the card of this printer shows the heater.
+  - key: heater_url
+    type: url
+    default: ""
+    summary: The address of the heater, for example http://192.168.1.50. Empty finds the heater with mDNS, and then the module sends no token.
+  - key: token
+    type: secret
+    default: ""
+    summary: The control token of the heater, if the heater has read_auth on. The module sends it only to heater_url.
+
+# The module reads the state of the heater. It sends no command.
+egress:
+  - option: heater_url
+    ports: [80]
+    why: Reads the state of the heater (GET /api/v3/state).
+    sends: The token of the setting token, if it is set.
+  - host: 224.0.0.251
+    ports: [5353]
+    why: Finds the heater with one mDNS query (UDP), if heater_url is empty.
+    sends: One query for the service _http._tcp.local.

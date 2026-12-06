@@ -1,0 +1,55 @@
+version: "2"
+linters:
+  default: all
+  disable:
+    # Style rules that the Go ecosystem does not use widely.
+    - exhaustruct
+    - exhaustruct_v5
+    - noinlineerr # `if err := f(); err != nil` is the Go idiom.
+    - lll # gofumpt formats the code.
+    - nlreturn
+    - varnamelen
+    - wsl
+    - wsl_v5
+    # The SDK registers the fault codes and the manifest as package variables, as the
+    # template prusa3d/prusa-connect-extension-example does.
+    - gochecknoglobals
+    # The JSON names are the snake_case names of the DragonBreath API v3 and of the options
+    # of module.yaml.
+    - tagliatelle
+    # The tests are in the package of the code where they need internal state.
+    - testpackage
+    - gomodguard # deprecated: replaced by gomodguard_v2
+  settings:
+    gomoddirectives:
+      # go.mod replaces the SDK with .core/sdk until Prusa Connect publishes it.
+      replace-local: true
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+    depguard:
+      rules:
+        main:
+          allow:
+            - $gostd
+            - github.com/anyasabo/dragonbreath-connect
+            - github.com/prusa3d/prusa-connect/sdk
+            - golang.org/x/net/dns/dnsmessage
+            - go.yaml.in/yaml/v3
+  exclusions:
+    rules:
+      # The tests read the fixtures of the firmware repository by name.
+      - path: _test\.go
+        linters: [gosec]
+        text: G304
+      # A test is a list of steps. Its length is not a complexity of the code.
+      - path: _test\.go
+        linters: [cyclop, goconst]
+formatters:
+  enable:
+    - gofumpt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - github.com/anyasabo/dragonbreath-connect

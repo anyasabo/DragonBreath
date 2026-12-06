@@ -22,7 +22,9 @@
 	},
 	"heater":	{
 		"demand":	true,
-		"output":	true
+		"output":	true,
+		"duty":	1.000,
+		"constraint":	"none"
 	},
 	"sensors":	{
 		"chamber":	{
@@ -36,6 +38,7 @@
 	},
 	"fan":	{
 		"on":	true,
+		"percent":	100,
 		"filter":	false,
 		"reason":	"heater"
 	},
@@ -60,6 +63,7 @@
 		"source_connected":	true,
 		"chamber_target_available":	true,
 		"chamber_target_c":	60.0,
+		"chamber_c":	41.0,
 		"bed_target_c":	100.0,
 		"material":	"ASA",
 		"klipper_helper_present":	false
@@ -77,6 +81,8 @@
 		"state":	"pass",
 		"stored":	"pass",
 		"stock_hint":	"none",
+		"ptc_rise_c":	12.3,
+		"chamber_rise_c":	0.8,
 		"advice_code":	null
 	},
 	"boot":	{

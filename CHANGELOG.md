@@ -8,6 +8,7 @@ below into the GitHub Release notes.
 ## [Unreleased]
 
 ### Added
+- **Diagnostic values in API v3.** `GET /api/v3/state` has these new values: `heater.duty`, `heater.constraint`, `fan.percent`, `printer.chamber_c`, `first_heat.ptc_rise_c` and `first_heat.chamber_rise_c`. `GET /api/v3/info` has `rref_kohm`. The capture tools read these values from v3 (roadmap R2). The values are additions, so a v3 client continues to work.
 - **mDNS TXT records for API v3.** The service `_http._tcp` now has the TXT records `product=dragonbreath`, `api=/api/v3`, `device_id` and `fw`. Thus a client on the LAN, for example the Prusa Connect Local module, can find the heater. Each device on the LAN can read them, also with `read_auth` on. The device ID comes from the MAC address, which the LAN already sees.
 - **Boot mode setting: what the heater does after a reboot or power loss.**
   `off` (default, the old behaviour) stays OFF. `auto` always arms AUTO.

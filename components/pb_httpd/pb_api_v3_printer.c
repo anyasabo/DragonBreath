@@ -30,6 +30,7 @@ static void reset(pb_v3_printer_t *out, dc_ctl_source_t source, pb_v3_printer_st
         .state = state,
         .source = pb_v3_printer_source_of(source),
         .chamber_target_c = NAN,
+        .chamber_c = NAN,
         .bed_target_c = NAN,
     };
 }
@@ -62,6 +63,7 @@ void pb_v3_printer_from_prusa(const dc_prusa_status_t *ps, pb_v3_printer_t *out)
     reset(out, DC_SRC_PRUSA, prusa_state(ps->printer_state));
     out->source_connected = true;
     out->chamber_target_c = finite_or_nan(ps->chamber_target);
+    out->chamber_c = finite_or_nan(ps->chamber_temp);
     out->bed_target_c = finite_or_nan(ps->bed_target);
     snprintf(out->material, sizeof out->material, "%s", ps->material);
 }
@@ -114,6 +116,8 @@ void pb_v3_printer_from_bambu(const dc_bambu_status_t *bs, pb_v3_printer_t *out)
     reset(out, DC_SRC_BAMBU, state);
     out->source_connected = true;
     out->bed_target_c = finite_or_nan(bs->bed_target);
+    // dc_bambu sets NaN for an old sample, and an age of UINT32_MAX if it has none.
+    out->chamber_c = bs->chamber_temp_age_ms == UINT32_MAX ? NAN : finite_or_nan(bs->chamber_temp);
     snprintf(out->material, sizeof out->material, "%s", bs->filament);
 }
 

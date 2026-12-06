@@ -22,7 +22,9 @@
 	},
 	"heater":	{
 		"demand":	true,
-		"output":	false
+		"output":	false,
+		"duty":	0.000,
+		"constraint":	"target_reached"
 	},
 	"sensors":	{
 		"chamber":	{
@@ -36,6 +38,7 @@
 	},
 	"fan":	{
 		"on":	true,
+		"percent":	100,
 		"filter":	false,
 		"reason":	"heater"
 	},
@@ -60,6 +63,7 @@
 		"source_connected":	true,
 		"chamber_target_available":	true,
 		"chamber_target_c":	0.0,
+		"chamber_c":	24.0,
 		"bed_target_c":	0.0,
 		"material":	null,
 		"klipper_helper_present":	false
@@ -77,6 +81,8 @@
 		"state":	"pass",
 		"stored":	"pass",
 		"stock_hint":	"none",
+		"ptc_rise_c":	12.3,
+		"chamber_rise_c":	0.8,
 		"advice_code":	null
 	},
 	"boot":	{

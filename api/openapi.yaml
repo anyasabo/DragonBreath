@@ -750,9 +750,11 @@ components:
     FirstHeat:
       type: object
       additionalProperties: false
-      required: [state, stored, stock_hint, advice_code]
+      required: [state, stored, stock_hint, advice_code, ptc_rise_c, chamber_rise_c]
       properties:
         state: {$ref: '#/components/schemas/FirstHeatState'}
+        ptc_rise_c: {type: number, description: 'The rise of the PTC in the last first-heat check, in °C with one decimal. 0 before a check.'}
+        chamber_rise_c: {type: number, description: 'The rise of the chamber in the last first-heat check, in °C with one decimal. 0 before a check.'}
         stored: {$ref: '#/components/schemas/FirstHeatStored'}
         stock_hint: {$ref: '#/components/schemas/StockHint'}
         advice_code:
@@ -793,7 +795,7 @@ components:
     Printer:
       type: object
       additionalProperties: false
-      required: [state, source, source_connected, chamber_target_available, chamber_target_c, bed_target_c, material, klipper_helper_present]
+      required: [state, source, source_connected, chamber_target_available, chamber_target_c, chamber_c, bed_target_c, material, klipper_helper_present]
       properties:
         state: {$ref: '#/components/schemas/PrinterState'}
         source: {$ref: '#/components/schemas/PrinterSource'}
@@ -804,6 +806,9 @@ components:
         chamber_target_c:
           $ref: '#/components/schemas/NullableCelsius'
           description: The chamber target of the printer, also with no print. null if the printer sends none.
+        chamber_c:
+          $ref: '#/components/schemas/NullableCelsius'
+          description: The chamber temperature that the printer measures. PrusaLink and Bambu send it if the printer has a chamber sensor. null if the printer sends none, or if the value of Bambu is old. For diagnostics. The safety checks use only the sensors of the heater.
         bed_target_c:
           $ref: '#/components/schemas/NullableCelsius'
           description: The bed target of the printer. null if the source is not connected or has no bed.
@@ -813,6 +818,11 @@ components:
         klipper_helper_present:
           type: boolean
           description: The Klipper `[dragonbreath]` helper is installed. Then AUTO does not heat.
+    HeaterConstraint:
+      description: |
+        What limits the duty of the heater now. `off`: no target. `none`: nothing limits it. `approach_limit`: the duty limit near the target. `target_reached`: the chamber is at the target. `local_foldback` and `element_foldback`: the PTC is too hot, and the heater waits until it cools. `pid_error`: the PID method has no valid output.
+      type: string
+      enum: ['off', none, approach_limit, target_reached, local_foldback, element_foldback, pid_error]
     FanReason:
       description: Why the blower runs, in this order. `off`, the blower is off.
       type: string
@@ -1278,9 +1288,13 @@ components:
     Info:
       type: object
       additionalProperties: false
-      required: [api_version, device_id, firmware, build, network_mode, update, inactive_slot]
+      required: [api_version, device_id, firmware, build, network_mode, rref_kohm, update, inactive_slot]
       properties:
         api_version: {const: 3}
+        rref_kohm:
+          type: integer
+          minimum: 0
+          description: The reference resistor of the thermistor divider of this board, in kΩ, 33 or 82. A strap of the board sets it. 0 before the sensors start. The temperature model of the capture tools needs it.
         device_id: {type: string, examples: [dragonbreath-a060ac]}
         firmware: {type: string, description: 'The tag of a release build (`v1.2.3`), else the short commit hash, with `-dirty` for a modified tree.'}
         build: {$ref: '#/components/schemas/BuildKind'}
@@ -1349,10 +1363,16 @@ components:
         heater:
           type: object
           additionalProperties: false
-          required: [demand, output]
+          required: [demand, output, duty, constraint]
           properties:
             demand: {type: boolean, description: A target is set and no fault is latched.}
             output: {type: boolean, description: The relay is on now. It cycles while the heater holds a target.}
+            duty:
+              type: number
+              minimum: 0
+              maximum: 1
+              description: The duty that the control gives the relay now, with three decimals. The bang-bang method gives 0 or 1. For diagnostics and captures (`tools/capture.py`).
+            constraint: {$ref: '#/components/schemas/HeaterConstraint'}
         sensors:
           type: object
           additionalProperties: false
@@ -1363,9 +1383,10 @@ components:
         fan:
           type: object
           additionalProperties: false
-          required: ['on', filter, reason]
+          required: ['on', percent, filter, reason]
           properties:
             'on': {type: boolean}
+            percent: {type: integer, minimum: 0, maximum: 100, description: The speed of the blower now.}
             filter: {type: boolean, description: 'The manual filter is on (command `filter`).'}
             reason: {$ref: '#/components/schemas/FanReason'}
         params:

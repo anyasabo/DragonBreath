@@ -53,6 +53,26 @@ static void temp(bool *ok, cJSON *o, const char *k, float v)
     if (!cJSON_AddRawToObject(o, k, b)) *ok = false;
 }
 
+// Tenths of a degree as a number with one decimal, with no float error.
+static void tenths(bool *ok, cJSON *o, const char *k, int32_t dc)
+{
+    char b[16];
+    int64_t a = dc < 0 ? -(int64_t)dc : dc;
+    snprintf(b, sizeof b, "%s%lld.%lld", dc < 0 ? "-" : "", (long long)(a / 10), (long long)(a % 10));
+    if (!cJSON_AddRawToObject(o, k, b)) *ok = false;
+}
+
+// A fraction 0..1 with 3 decimals. A value that is not finite or out of range is a
+// control error: send the nearest limit, so the document keeps its schema.
+static void fraction(bool *ok, cJSON *o, const char *k, float v)
+{
+    double d = isfinite(v) ? (double)v : 0.0;
+    d = d < 0.0 ? 0.0 : d > 1.0 ? 1.0 : d;
+    char b[16];
+    snprintf(b, sizeof b, "%.3f", d);
+    if (!cJSON_AddRawToObject(o, k, b)) *ok = false;
+}
+
 static cJSON *done(bool ok, cJSON *o)
 {
     if (ok) return o;
@@ -146,6 +166,8 @@ cJSON *pb_v3_state_json(const pb_v3_state_in_t *in)
     cJSON *heater = obj(&ok, o, "heater");
     boolean(&ok, heater, "demand", s->heater_demand);
     boolean(&ok, heater, "output", s->heater_output);
+    fraction(&ok, heater, "duty", in->heater.duty);
+    str(&ok, heater, "constraint", pb_v3_heater_constraint_str(in->heater.constraint));
 
     cJSON *sensors = obj(&ok, o, "sensors");
     sensor(&ok, sensors, "chamber", s->chamber_c, s->chamber_status);
@@ -153,6 +175,7 @@ cJSON *pb_v3_state_json(const pb_v3_state_in_t *in)
 
     cJSON *fan = obj(&ok, o, "fan");
     boolean(&ok, fan, "on", s->effective_fan_percent > 0);
+    num(&ok, fan, "percent", s->effective_fan_percent > 100 ? 100 : s->effective_fan_percent);
     boolean(&ok, fan, "filter", s->requested_fan_percent > 0);
     str(&ok, fan, "reason", pb_v3_fan_reason_str(fan_reason(s)));
 
@@ -178,6 +201,7 @@ cJSON *pb_v3_state_json(const pb_v3_state_in_t *in)
     boolean(&ok, printer, "source_connected", pr->source_connected);
     boolean(&ok, printer, "chamber_target_available", isfinite(pr->chamber_target_c));
     temp(&ok, printer, "chamber_target_c", pr->chamber_target_c);
+    temp(&ok, printer, "chamber_c", pr->chamber_c);
     temp(&ok, printer, "bed_target_c", pr->bed_target_c);
     if (pr->material[0])
         str(&ok, printer, "material", pr->material);
@@ -202,6 +226,8 @@ cJSON *pb_v3_state_json(const pb_v3_state_in_t *in)
     str(&ok, fh, "state", pb_v3_first_heat_state_str(h->fh_state));
     str(&ok, fh, "stored", pb_v3_first_heat_stored_str(h->fh_stored));
     str(&ok, fh, "stock_hint", pb_v3_stock_hint_str(h->fh_stock_hint));
+    tenths(&ok, fh, "ptc_rise_c", h->fh_ptc_rise_dc);
+    tenths(&ok, fh, "chamber_rise_c", h->fh_chamber_rise_dc);
     // A stored wrong_roles result has two causes, and a swap fixes only one.
     if (h->fh_stored == PB_V3_FIRST_HEAT_STORED_WRONG_ROLES)
         str(&ok, fh, "advice_code", pb_v3_advice_code_str(PB_V3_ADVICE_CODE_CHECK_PLUGS_THEN_SWAP));
@@ -227,6 +253,7 @@ cJSON *pb_v3_info_json(const pb_v3_info_in_t *in)
                                                                 : PB_V3_BUILD_KIND_DEVELOPMENT));
     str(&ok, o, "network_mode", pb_v3_network_mode_str(in->ap_mode ? PB_V3_NETWORK_MODE_AP
                                                                     : PB_V3_NETWORK_MODE_STATION));
+    num(&ok, o, "rref_kohm", in->rref_kohm < 0 ? 0 : in->rref_kohm);
     cJSON *update = obj(&ok, o, "update");
     str(&ok, update, "repo", in->update_repo);
     if (in->inactive_valid) {

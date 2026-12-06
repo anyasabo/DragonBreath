@@ -4,6 +4,7 @@
 	"firmware":	"v1.2.3",
 	"build":	"release",
 	"network_mode":	"station",
+	"rref_kohm":	82,
 	"update":	{
 		"repo":	"anyasabo/DragonBreath"
 	},

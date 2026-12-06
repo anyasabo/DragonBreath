@@ -28,6 +28,7 @@ typedef struct {
     pb_v3_printer_source_t source;
     bool source_connected;
     float chamber_target_c;       // NAN: the printer sends no chamber target
+    float chamber_c;              // NAN: the printer measures no chamber temperature
     float bed_target_c;           // NAN: not connected, or no bed
     char material[24];            // "": none
     bool klipper_helper_present;
@@ -41,6 +42,10 @@ typedef struct {
     pb_v3_first_heat_state_t fh_state;
     pb_v3_first_heat_stored_t fh_stored;
     pb_v3_stock_hint_t fh_stock_hint;
+    int32_t fh_ptc_rise_dc;       // the rises of the last first-heat check, tenths of a degree
+    int32_t fh_chamber_rise_dc;
+    float duty;                   // the duty of the control, 0..1 (pb_heater_get_telemetry())
+    pb_v3_heater_constraint_t constraint;
 } pb_v3_heater_t;
 
 // Inputs of GET /api/v3/state.
@@ -63,6 +68,7 @@ typedef struct {
     bool release_build;           // a build of a vX.Y.Z tag (CMakeLists.txt)
     const char *update_repo;      // GitHub owner/repo of the releases
     bool ap_mode;                 // the setup access point serves the portal
+    int rref_kohm;                // pb_ntc_rref_kohm()
     bool inactive_valid;          // the other OTA slot has an image
     const char *inactive_project;
     const char *inactive_version;

@@ -4,6 +4,7 @@
 	"firmware":	"9fef603",
 	"build":	"development",
 	"network_mode":	"ap",
+	"rref_kohm":	82,
 	"update":	{
 		"repo":	"anyasabo/DragonBreath"
 	},

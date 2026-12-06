@@ -148,14 +148,14 @@ function applyCommand(state: State, command: CommandRequest['command']): State {
 				follow: 'none'
 			};
 			next.target = { ...next.target, source: 'none', requested_c: 0, effective_c: 0 };
-			next.heater = { demand: false, output: false };
+			next.heater = { demand: false, output: false, duty: 0, constraint: 'off' };
 			next.run = { remaining_s: null, next_mode: null };
 			break;
 		case 'auto':
 			next.mode = 'auto';
 			next.status = { action: 'waiting', reason: 'no_print', follow: 'no_target' };
 			next.target = { ...next.target, source: 'none', requested_c: 0, effective_c: 0 };
-			next.heater = { demand: false, output: false };
+			next.heater = { demand: false, output: false, duty: 0, constraint: 'off' };
 			next.run = { remaining_s: null, next_mode: null };
 			if (command.bed_preheat !== undefined) next.params.auto.bed_preheat = command.bed_preheat;
 			break;
@@ -168,7 +168,7 @@ function applyCommand(state: State, command: CommandRequest['command']): State {
 				requested_c: command.target_c,
 				effective_c: command.target_c
 			};
-			next.heater = { demand: true, output: true };
+			next.heater = { demand: true, output: true, duty: 1, constraint: 'none' };
 			next.params.heat.target_c = command.target_c;
 			// A Manual run that replaces AUTO goes back to AUTO at its end.
 			next.run = {
@@ -185,7 +185,7 @@ function applyCommand(state: State, command: CommandRequest['command']): State {
 				requested_c: command.target_c,
 				effective_c: command.target_c
 			};
-			next.heater = { demand: true, output: true };
+			next.heater = { demand: true, output: true, duty: 1, constraint: 'none' };
 			next.params.dry = { target_c: command.target_c, hours: command.hours };
 			next.run = { remaining_s: command.hours * 3600, next_mode: 'off' };
 			break;
@@ -193,6 +193,7 @@ function applyCommand(state: State, command: CommandRequest['command']): State {
 			// The blower alone. It is apart from the mode: `off` does not change it.
 			next.fan = {
 				on: command.on || next.heater.demand,
+				percent: command.on || next.heater.demand ? 100 : 0,
 				filter: command.on,
 				reason: command.on ? 'filter' : next.heater.demand ? 'heater' : 'off'
 			};

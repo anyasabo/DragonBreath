@@ -58,6 +58,8 @@ static pb_v3_state_in_t base_state(void)
         .code = PB_V3_FAULT_CODE_NONE, .limit_c = NAN,
         .fh_state = PB_V3_FIRST_HEAT_STATE_PASS, .fh_stored = PB_V3_FIRST_HEAT_STORED_PASS,
         .fh_stock_hint = PB_V3_STOCK_HINT_NONE,
+        .fh_ptc_rise_dc = 123, .fh_chamber_rise_dc = 8,   // the rises of a passed check
+        .constraint = PB_V3_HEATER_CONSTRAINT_OFF,
     };
     in.reset_reason = PB_V3_RESET_REASON_POWERON;
     in.uptime_s = 3600;
@@ -138,6 +140,8 @@ static void make_states(state_case_t *c, size_t *n)
     c[i].in.snap.follow_status = PB_FOLLOW_IN_RANGE;
     c[i].in.snap.follow_requested_c = 60.0f;
     c[i].in.snap.follow_applied_c = 60.0f;
+    c[i].in.heater.duty = 1.0f;
+    c[i].in.heater.constraint = PB_V3_HEATER_CONSTRAINT_NONE;
     {
         dc_prusa_status_t ps = {
             .state = DC_PRUSA_ONLINE, .online = true, .bed_temp = 100.0f, .bed_target = 100.0f,
@@ -156,6 +160,7 @@ static void make_states(state_case_t *c, size_t *n)
     c[i].in.snap.effective_fan_percent = 100;
     c[i].in.snap.power_on_remaining_s = 7200;
     c[i].in.snap.target_source = PB_TARGET_SOURCE_MANUAL;
+    c[i].in.heater.constraint = PB_V3_HEATER_CONSTRAINT_TARGET_REACHED;
     c[i].in.snap.params.manual_target_c = 50.0f;   // the policy sets it at the start (post-clamp)
     i++;
 
@@ -175,6 +180,8 @@ static void make_states(state_case_t *c, size_t *n)
     c[i].in.snap.drying = true;
     c[i].in.snap.drying_remaining_s = 10800;
     c[i].in.snap.target_source = PB_TARGET_SOURCE_DRYING;
+    c[i].in.heater.duty = 0.625f;
+    c[i].in.heater.constraint = PB_V3_HEATER_CONSTRAINT_APPROACH_LIMIT;
     c[i].in.snap.params.dry_target_c = 55.0f;   // the policy sets the values at the start
     i++;
 
@@ -224,6 +231,7 @@ static void make_infos(info_case_t *c, size_t *n)
         .inactive_project = "panda_breath",
         .inactive_version = "1.0.0",
         .inactive_label = "ota_1",
+        .rref_kohm = 82,
     };
     c[0] = (info_case_t){ "station", station };
     c[1] = (info_case_t){ "setup_ap", station };
@@ -353,6 +361,37 @@ static void check_states(const state_case_t *c, size_t n)
     in.snap.fault_latched = true;
     o = state_doc(&in);
     CHECK(str_is(o, "fan.reason", "fault"));
+    cJSON_Delete(o);
+
+    // The diagnostics of the capture tools (R2): the speed of the blower, the duty and the
+    // constraint of the control, the chamber of the printer and the first-heat rises.
+    in = base_state();
+    in.snap.effective_fan_percent = 60;
+    in.heater.duty = 0.6254f;
+    in.heater.constraint = PB_V3_HEATER_CONSTRAINT_ELEMENT_FOLDBACK;
+    in.heater.fh_ptc_rise_dc = 123;
+    in.heater.fh_chamber_rise_dc = -4;
+    o = state_doc(&in);
+    CHECK(num_is(o, "fan.percent", 60));
+    CHECK(num_is(o, "heater.duty", 0.625));
+    CHECK(str_is(o, "heater.constraint", "element_foldback"));
+    CHECK(num_is(o, "printer.chamber_c", 24.0));
+    CHECK(num_is(o, "first_heat.ptc_rise_c", 12.3));
+    CHECK(num_is(o, "first_heat.chamber_rise_c", -0.4));
+    cJSON_Delete(o);
+    // A duty out of range or not finite gives the nearest limit, never a number out of the schema.
+    in.heater.duty = 1.7f;
+    o = state_doc(&in);
+    CHECK(num_is(o, "heater.duty", 1.0));
+    cJSON_Delete(o);
+    in.heater.duty = NAN;
+    o = state_doc(&in);
+    CHECK(num_is(o, "heater.duty", 0.0));
+    cJSON_Delete(o);
+    // A source that is not connected sends no chamber temperature.
+    pb_v3_printer_from_link(DC_SRC_PRUSA, true, false, &in.printer);
+    o = state_doc(&in);
+    CHECK(cJSON_IsNull(get(o, "printer.chamber_c")));
     cJSON_Delete(o);
 }
 
@@ -536,6 +575,22 @@ static void check_printer(void)
         pb_v3_printer_from_bambu(&s, &p);
         CHECK(strcmp(pstate(&p), bb_conn[i].want) == 0);
         CHECK(!p.source_connected && p.material[0] == '\0');
+        CHECK(isnan(p.chamber_c));
+    }
+    // The chamber temperature of Bambu: a sample, an old sample (NaN), no sample.
+    {
+        dc_bambu_status_t s = { .state = DC_BAMBU_SUBSCRIBED, .connected = true,
+                                .print_state = DC_BAMBU_PRINT_IDLE, .chamber_temp = 31.5f,
+                                .chamber_temp_age_ms = 900 };
+        pb_v3_printer_from_bambu(&s, &p);
+        CHECK(p.chamber_c == 31.5f);
+        s.chamber_temp = NAN;
+        pb_v3_printer_from_bambu(&s, &p);
+        CHECK(isnan(p.chamber_c));
+        s.chamber_temp = 31.5f;
+        s.chamber_temp_age_ms = UINT32_MAX;
+        pb_v3_printer_from_bambu(&s, &p);
+        CHECK(isnan(p.chamber_c));
     }
 
     // Home Assistant, Klipper MQTT and none: no print state.

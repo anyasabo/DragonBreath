@@ -176,6 +176,15 @@ _Static_assert((int)PB_FH_STOCK_NONE == (int)PB_V3_STOCK_HINT_NONE &&
                (int)PB_FH_STOCK_INVALID == (int)PB_V3_STOCK_HINT_INVALID &&
                PB_V3_STOCK_HINT__COUNT == 5,
                "StockHint of api/openapi.yaml has the order of pb_fh_stock_hint_t");
+_Static_assert((int)PB_HEATER_CONSTRAINT_OFF == (int)PB_V3_HEATER_CONSTRAINT_OFF &&
+               (int)PB_HEATER_CONSTRAINT_NONE == (int)PB_V3_HEATER_CONSTRAINT_NONE &&
+               (int)PB_HEATER_CONSTRAINT_APPROACH_LIMIT == (int)PB_V3_HEATER_CONSTRAINT_APPROACH_LIMIT &&
+               (int)PB_HEATER_CONSTRAINT_TARGET_REACHED == (int)PB_V3_HEATER_CONSTRAINT_TARGET_REACHED &&
+               (int)PB_HEATER_CONSTRAINT_LOCAL_FOLDBACK == (int)PB_V3_HEATER_CONSTRAINT_LOCAL_FOLDBACK &&
+               (int)PB_HEATER_CONSTRAINT_ELEMENT_FOLDBACK == (int)PB_V3_HEATER_CONSTRAINT_ELEMENT_FOLDBACK &&
+               (int)PB_HEATER_CONSTRAINT_PID_ERROR == (int)PB_V3_HEATER_CONSTRAINT_PID_ERROR &&
+               PB_V3_HEATER_CONSTRAINT__COUNT == 7,
+               "HeaterConstraint of api/openapi.yaml has the order of pb_heater_constraint_t");
 
 // Safety and the first-heat check. A value out of range (a corrupt stored
 // code) gives the generic code: "emergency", "unknown", "invalid".
@@ -204,6 +213,14 @@ static void heater_now(pb_v3_heater_t *out)
         ? (pb_v3_first_heat_stored_t)fh.stored : PB_V3_FIRST_HEAT_STORED_UNKNOWN;
     out->fh_stock_hint = (unsigned)fh.stock_hint < PB_V3_STOCK_HINT__COUNT
         ? (pb_v3_stock_hint_t)fh.stock_hint : PB_V3_STOCK_HINT_INVALID;
+    out->fh_ptc_rise_dc = fh.ptc_rise_dc;
+    out->fh_chamber_rise_dc = fh.ch_rise_dc;
+    pb_heater_telemetry_t tel;
+    pb_heater_get_telemetry(&tel);
+    out->duty = tel.commanded_duty;
+    // A value out of range gives "off": the heater has no valid control output.
+    out->constraint = (unsigned)tel.constraint < PB_V3_HEATER_CONSTRAINT__COUNT
+        ? (pb_v3_heater_constraint_t)tel.constraint : PB_V3_HEATER_CONSTRAINT_OFF;
 }
 
 // The state document of a snapshot: GET /api/v3/state, the events and the
@@ -930,6 +947,7 @@ esp_err_t pb_v3_get_info(httpd_req_t *req)
         .release_build = DB_BUILD_RELEASE,
         .update_repo = DB_UPDATE_REPO,
         .ap_mode = dc_wifi_state() == DC_WIFI_STATE_AP_PORTAL,
+        .rref_kohm = pb_ntc_rref_kohm(),
     };
     const esp_partition_t *inactive = esp_ota_get_next_update_partition(NULL);
     esp_app_desc_t desc;

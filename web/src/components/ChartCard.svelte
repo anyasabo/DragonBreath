@@ -43,6 +43,14 @@
 		return out;
 	});
 	const xTicks = $derived(timeTicks(domain.from, domain.to));
+	/**
+	 * A label at an edge of the plot ends at its tick, so that it stays on the screen. A large
+	 * text size (WCAG 1.4.4) makes a centered label wider than the free space at the edge.
+	 */
+	const tickAnchor = (time: number): 'start' | 'middle' | 'end' => {
+		const f = (time - domain.from) / Math.max(domain.to - domain.from, 1);
+		return f > 0.9 ? 'end' : f < 0.1 ? 'start' : 'middle';
+	};
 
 	const last = $derived.by(() => {
 		const s = samples.findLast((v) => v.chamber !== null);
@@ -121,7 +129,7 @@
 				{/each}
 				{#each xTicks as tick (tick)}
 					<g class="time-tick">
-						<text x={x(tick)} y={HEIGHT - 6} text-anchor="middle">
+						<text x={x(tick)} y={HEIGHT - 6} text-anchor={tickAnchor(tick)}>
 							{formatClock(new Date(tick))}
 						</text>
 					</g>

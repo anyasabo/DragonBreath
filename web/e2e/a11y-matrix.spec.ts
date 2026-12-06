@@ -286,6 +286,9 @@ test('focus not obscured: on a phone, the bottom bar never covers the focused co
 // makes only the text larger. The emulation: the root font size 200 % on a phone.
 test('text at 200 % on a phone: no element is wider than the screen', async ({ page, network }) => {
 	await page.setViewportSize({ width: 390, height: 844 });
+	// A whole minute puts a time tick of the chart at its right edge, with a long label. Before
+	// this fixed time, the test passed or failed with the clock of the machine.
+	await page.clock.setFixedTime(new Date(2026, 11, 6, 12, 55, 0));
 	await openFixture(page, network, 'off_klipper');
 	const sections = ['heating', 'sensors', 'network', 'security', 'device', 'log'];
 	for (const hash of ['', '#/settings', ...sections.map((s) => `#/settings/${s}`)]) {

@@ -28,7 +28,7 @@ export const en = {
 	'section.security': 'Security',
 	'section.security_text': 'Control token, read protection, sign-in',
 	'section.device': 'Device and firmware',
-	'section.device_text': 'LEDs, unit, theme, restart, firmware update, release check',
+	'section.device_text': 'LEDs, temperature unit, theme, restart, firmware update',
 	'section.log': 'Log',
 	'section.log_text': 'Event log and firmware pages',
 	'settings.save': 'Save',
@@ -185,9 +185,9 @@ export const en = {
 	'network.title': 'Wi-Fi and access point',
 	'network.load_help':
 		'The Wi-Fi network of the heater and its setup access point. A save restarts the heater.',
-	'network.show': 'Show the network settings',
+	'network.loading': 'Loading the network settings of the heater…',
 	'network.sign_in':
-		'The heater refused the request: it needs the control token. The group Security tells the state of the token and has the sign-in.',
+		'The heater refused the request: it needs the control token. The section Security tells the state of the token and has the sign-in.',
 	'network.refused': 'The heater refused the change: {message}',
 	'network.wifi': 'Wi-Fi network',
 	'network.last_failure': 'The heater could not join {ssid}: {reason}',
@@ -248,7 +248,6 @@ export const en = {
 		'The heater sent printer settings that this page cannot read. Use the classic page.',
 	'services.saved_message': 'Saved. The heater says: {message}',
 	'services.searching': 'Searching…',
-	'services.show': 'Show the printer settings',
 	'services.none_found': 'The search found no printer.',
 	'services.use': 'Use {name} ({detail})',
 	'log.title': 'Event log',

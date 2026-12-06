@@ -8,6 +8,7 @@ import type { Page } from '@playwright/test';
 import type { FixtureName, MockOptions } from '../src/mocks/handlers';
 import { expect, expectAccessible, failCommands, openFixture, stopDevice, test } from './fixtures';
 import type { NetworkFixture } from '@msw/playwright';
+import { http, HttpResponse } from 'msw';
 
 /**
  * The targets smaller than 24 x 24 CSS px. The exceptions of WCAG 2.5.8: a link in a sentence
@@ -148,6 +149,58 @@ for (const width of WIDTHS) {
 			.click();
 		await expect(page.getByRole('dialog', { name: 'Change the foldback cut?' })).toBeVisible();
 		await test.step('foldback dialog', () => checkState(page, width));
+	});
+
+	test(`matrix ${px}: the other dialogs of Settings`, async ({ page, network }) => {
+		test.slow();
+		await open(page, network, width, 'first_heat_wrong_roles');
+		const check = async (hash: string, title: string, act: () => Promise<void>) => {
+			await page.goto(`/${hash}`);
+			await expect(page.getByRole('heading', { level: 2 }).first()).toBeVisible();
+			await expect(page.getByText('Loading the settings of the heater…')).toHaveCount(0);
+			await act();
+			await expect(page.getByRole('dialog', { name: title })).toBeVisible();
+			await test.step(title, () => checkState(page, width));
+			await page.keyboard.press('Escape');
+		};
+		const button = (name: string) => page.getByRole('button', { name, exact: true }).click();
+		await check('#/settings/sensors', 'Swap the sensors?', async () => {
+			await page.getByRole('checkbox', { name: /^Swap the chamber sensor/ }).check();
+			await page
+				.getByRole('region', { name: 'Sensors' })
+				.getByRole('button', { name: 'Save' })
+				.click();
+		});
+		await check('#/settings/sensors', 'Run the check again?', () => button('Run the check again'));
+		await check('#/settings/sensors', 'Apply the swap?', () => button('Apply the swap'));
+		await check('#/settings/security', 'Set the control token?', async () => {
+			await page.getByLabel('New control token', { exact: true }).fill('a-token');
+			await button('Set the token');
+		});
+		await check('#/settings/network', 'Join HomeNet?', async () => {
+			await page.getByRole('radio', { name: /^HomeNet/ }).check();
+			await page.getByLabel('Wi-Fi password', { exact: true }).fill('password');
+			await button('Join the network');
+		});
+		await check('#/settings/network', 'Save the access point and restart?', () =>
+			button('Save the access point')
+		);
+		await check('#/settings/device', 'Boot the other slot?', () => button('Boot the other slot'));
+	});
+
+	test(`matrix ${px}: the sign-in and a load error in a section`, async ({ page, network }) => {
+		await open(page, network, width, 'off', { token: 'secret', readAuth: true });
+		await page.goto('/?fixture=off#/settings/heating');
+		await expect(page.getByLabel('Control token', { exact: true })).toBeVisible();
+		await test.step('read sign-in', () => checkState(page, width));
+		network.use(
+			http.get(`${test.info().project.use.baseURL ?? ''}/api/v3/settings`, () =>
+				HttpResponse.json({ error: 'internal' }, { status: 500 })
+			)
+		);
+		await page.goto('/#/settings/heating');
+		await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+		await test.step('load error', () => checkState(page, width));
 	});
 
 	test(`matrix ${px}: the list and each section of Settings`, async ({ page, network }) => {

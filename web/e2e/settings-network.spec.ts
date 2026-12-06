@@ -156,6 +156,6 @@ test('a token with no session: the network settings ask for the sign-in', async 
 	await openSettings(page, 'Network');
 	const group = page.getByRole('region', { name: 'Wi-Fi and access point' });
 	await expect(group.getByRole('alert')).toHaveText(
-		'The heater refused the request: it needs the control token. The group Security tells the state of the token and has the sign-in.'
+		'The heater refused the request: it needs the control token. The section Security tells the state of the token and has the sign-in.'
 	);
 });

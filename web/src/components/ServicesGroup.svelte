@@ -115,14 +115,17 @@
 	<h3 id="services-title" tabindex="-1">{t('services.title')}</h3>
 	{#if prov.doc === null}
 		<p>{t('services.load_help')}</p>
+		<!-- The section Network starts the load (D40). After a failure, the person can try again. -->
 		{#if prov.error !== null}
 			<p role="alert">{prov.error}</p>
+			<div>
+				<button type="button" disabled={prov.busy} onclick={() => void prov.load()}>
+					{t('banner.retry')}
+				</button>
+			</div>
+		{:else}
+			<p role="status">{t('network.loading')}</p>
 		{/if}
-		<div>
-			<button type="button" disabled={prov.busy} onclick={() => void prov.load()}>
-				{t('services.show')}
-			</button>
-		</div>
 	{:else if prov.product === null}
 		<p role="alert">{t('services.unreadable')}</p>
 	{:else}

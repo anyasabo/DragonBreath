@@ -24,12 +24,10 @@ test('a save in one group keeps the edits of the other groups', async ({ page, n
 	await openSettings(page, 'Heating');
 	const safety = page.getByRole('region', { name: 'Safety' });
 	await safety.getByLabel('Maximum target', { exact: true }).fill('65');
-	await openSection(page, 'Device and firmware');
-	const device = page.getByRole('region', { name: 'Device' });
-	await device.getByRole('checkbox', { name: 'LEDs of the heater' }).uncheck();
-	await device.getByRole('button', { name: 'Save' }).click();
-	await expect(device.getByText('Saved.')).toBeVisible();
-	await openSection(page, 'Heating');
+	const auto = page.getByRole('region', { name: 'AUTO and power loss' });
+	await auto.getByLabel('Lowest printer target', { exact: true }).fill('45');
+	await auto.getByRole('button', { name: 'Save' }).click();
+	await expect(auto.getByText('Saved.')).toBeVisible();
 	await expect(safety.getByLabel('Maximum target', { exact: true })).toHaveValue('65');
 	await expect(safety.getByRole('button', { name: 'Save' })).toBeEnabled();
 });

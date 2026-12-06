@@ -21,6 +21,18 @@ export interface Route {
 	group: string | null;
 }
 
+/**
+ * The groups of the one-page Settings before D40 that are not a section: an old link or a
+ * bookmark `#/settings/GROUP` opens the section of the group.
+ */
+const OLD_GROUPS: Record<string, Section> = {
+	safety: 'heating',
+	'auto-settings': 'heating',
+	zones: 'heating',
+	services: 'network',
+	firmware: 'device'
+};
+
 function isSection(s: string): s is Section {
 	return (SECTIONS as readonly string[]).includes(s);
 }
@@ -29,8 +41,10 @@ export function routeOf(hash: string): Route {
 	if (hash === PLACE_HREF.settings) return { place: 'settings', section: null, group: null };
 	const m = /^#\/settings\/([a-z-]+)(?:\/([a-z-]+))?$/.exec(hash);
 	if (m?.[1] !== undefined) {
-		if (!isSection(m[1])) return { place: 'settings', section: null, group: null };
-		return { place: 'settings', section: m[1], group: m[2] ?? null };
+		if (isSection(m[1])) return { place: 'settings', section: m[1], group: m[2] ?? null };
+		const old = m[2] === undefined ? OLD_GROUPS[m[1]] : undefined;
+		if (old !== undefined) return { place: 'settings', section: old, group: m[1] };
+		return { place: 'settings', section: null, group: null };
 	}
 	return { place: 'dashboard', section: null, group: null };
 }

@@ -22,8 +22,7 @@
 
 	// The Settings place (phase F). It loads the settings when it opens. Each group saves its
 	// own fields (F1). The place has one page for each section (D40): `section` null shows the
-	// list of the sections. The groups of all sections stay in the DOM, and only the current
-	// section is not `hidden`. Thus an edit stays when the person opens another section.
+	// list of the sections. Only the current section is on the page.
 	// `doc`: the live state, or null before the first document.
 	// `section`: the section to show (a link `#/settings/SECTION`), or null for the list.
 	// `group`: the id of a group of the section to put the focus on, or null.
@@ -130,28 +129,50 @@
 	void load();
 
 	// A new section: the focus goes to its heading, so that a screen reader tells it. A link
-	// to a group: the focus goes to the heading of the group when the settings are loaded.
+	// to a group: the focus goes to the heading of the group when the group is on the page.
+	// Until then (the load, the sign-in, a load error), the heading of the section has it.
 	// The list of the sections: App puts the focus on its heading. A save changes `settings`
 	// and must not move the focus, so the focus moves once for each route.
 	let shown: string | null = null;
+	let waitingFor: string | null = null;
+	/** The group of the link is on the page: the zones come after their own load. */
+	const groupLoaded = $derived(
+		settings !== null &&
+			(group !== 'zones' || zones !== null || zonesError !== null || chamberTarget)
+	);
 	$effect(() => {
 		const key = section === null ? null : `${section}/${group ?? ''}`;
 		if (key === shown) return;
-		shown = key;
-		if (section === null) return;
-		const waiting = group !== null && settings === null && loadError === null && !signIn;
-		if (waiting) {
+		if (key === null) {
 			shown = null;
+			waitingFor = null;
 			return;
 		}
+		if (group !== null && !groupLoaded) {
+			if (waitingFor !== key) {
+				waitingFor = key;
+				void tick().then(() => document.getElementById('section-title')?.focus());
+			}
+			return;
+		}
+		shown = key;
+		waitingFor = null;
 		void tick().then(() => {
 			// A group that is not in the section (an unknown id): the heading of the section.
 			const heading = group === null ? null : document.getElementById(`${group}-title`);
-			const inSection = heading !== null && heading.closest('[hidden]') === null;
-			(inSection ? heading : document.getElementById('section-title'))?.focus();
-			if (inSection) heading.scrollIntoView({ block: 'start' });
+			(heading ?? document.getElementById('section-title'))?.focus();
+			heading?.scrollIntoView({ block: 'start' });
 		});
 	});
+
+	/** The sign-in form or the "Try again" of a load went away with the focus in it. */
+	async function loadKeepingFocus(): Promise<void> {
+		await load();
+		await tick();
+		if (document.activeElement === document.body) {
+			document.getElementById('section-title')?.focus();
+		}
+	}
 </script>
 
 {#snippet menu(side: boolean)}
@@ -180,79 +201,76 @@
 		<p><a class="alone" href="/">{t('settings.classic_link')}</a></p>
 	</section>
 {/if}
-<!-- The groups stay in the DOM on the list, so that their edits stay. -->
-<div class="layout" hidden={section === null}>
-	{#if section !== null}
+<!-- Only the current section is on the page: an edit that is not saved goes away with it, as
+     in Home Assistant (D40). A hidden section with an open modal dialog blocks the page. -->
+{#if section !== null}
+	<div class="layout">
 		{@render menu(true)}
-	{/if}
-	<div class="section">
-		<p class="back"><a href={PLACE_HREF.settings}>{t('settings.all')}</a></p>
-		<h2 id="section-title" tabindex="-1">{section === null ? '' : SECTION_TEXT[section].name}</h2>
-		{#if signIn}
-			<ReadSignIn
-				ondone={() => {
-					live.retryNow();
-					void load();
-				}}
-			/>
-		{:else if loadError !== null}
-			<div class="card load-error">
-				<p role="alert">{t('settings.load_failed', { error: loadError })}</p>
-				<div>
-					<button type="button" onclick={() => void load()}>{t('banner.retry')}</button>
-				</div>
-			</div>
-		{:else if settings === null}
-			<p role="status" class="card">{t('settings.loading')}</p>
-		{:else}
-			<div class="body" hidden={section !== 'heating'}>
-				<SafetyGroup {settings} onsaved={setSettings} />
-				<AutoGroup {settings} onsaved={setSettings} />
-				{#if chamberTarget}
-					<p class="card">{t('zones.chamber_target')}</p>
-				{:else if zones !== null}
-					<ZonesGroup
-						{zones}
-						onsaved={(z: Schemas['Zones']) => {
-							zones = z;
-						}}
-						onreload={() => void loadZones()}
-					/>
-				{:else if zonesError !== null}
-					<div class="card load-error">
-						<p role="alert">{t('zones.load_failed', { error: zonesError })}</p>
-						<div>
-							<button type="button" onclick={() => void loadZones()}>{t('banner.retry')}</button>
-						</div>
+		<div class="section">
+			<p class="back"><a href={PLACE_HREF.settings}>{t('settings.all')}</a></p>
+			<h2 id="section-title" tabindex="-1">{SECTION_TEXT[section].name}</h2>
+			{#if signIn}
+				<ReadSignIn
+					ondone={() => {
+						live.retryNow();
+						void loadKeepingFocus();
+					}}
+				/>
+			{:else if loadError !== null}
+				<div class="card load-error">
+					<p role="alert">{t('settings.load_failed', { error: loadError })}</p>
+					<div>
+						<button type="button" onclick={() => void loadKeepingFocus()}>
+							{t('banner.retry')}
+						</button>
 					</div>
+				</div>
+			{:else if settings === null}
+				<p role="status" class="card">{t('settings.loading')}</p>
+			{:else}
+				{#if section === 'heating'}
+					<SafetyGroup {settings} onsaved={setSettings} />
+					<AutoGroup {settings} onsaved={setSettings} />
+					{#if chamberTarget}
+						<p class="card">{t('zones.chamber_target')}</p>
+					{:else if zones !== null}
+						<ZonesGroup
+							{zones}
+							onsaved={(z: Schemas['Zones']) => {
+								zones = z;
+							}}
+							onreload={() => void loadZones()}
+						/>
+					{:else if zonesError !== null}
+						<div class="card load-error">
+							<p role="alert">{t('zones.load_failed', { error: zonesError })}</p>
+							<div>
+								<button type="button" onclick={() => void loadZones()}>{t('banner.retry')}</button>
+							</div>
+						</div>
+					{/if}
+				{:else if section === 'sensors'}
+					<SensorsGroup {settings} {doc} onsaved={setSettings} />
+				{:else if section === 'network'}
+					<NetworkGroup {prov} {hostname} />
+					<ServicesGroup {prov} />
+				{:else if section === 'security'}
+					<SecurityGroup {settings} {setup} onsaved={setSettings} />
+				{:else if section === 'device'}
+					<DeviceGroup {settings} {info} {infoError} {doc} onsaved={setSettings} />
+					<FirmwareGroup {settings} {info} onsaved={setSettings} />
+				{:else}
+					<LogGroup />
 				{/if}
-			</div>
-			<div class="body" hidden={section !== 'sensors'}>
-				<SensorsGroup {settings} {doc} onsaved={setSettings} />
-			</div>
-			<div class="body" hidden={section !== 'network'}>
-				<NetworkGroup {prov} {hostname} />
-				<ServicesGroup {prov} />
-			</div>
-			<div class="body" hidden={section !== 'security'}>
-				<SecurityGroup {settings} {setup} onsaved={setSettings} />
-			</div>
-			<div class="body" hidden={section !== 'device'}>
-				<DeviceGroup {settings} {info} {infoError} {doc} onsaved={setSettings} />
-				<FirmwareGroup {settings} {info} onsaved={setSettings} />
-			</div>
-			<div class="body" hidden={section !== 'log'}>
-				<LogGroup />
-			</div>
-		{/if}
+			{/if}
+		</div>
 	</div>
-</div>
+{/if}
 
 <style>
 	.load-error,
 	.classic,
-	.section,
-	.body:not([hidden]) {
+	.section {
 		display: grid;
 		gap: 1rem;
 		align-items: start;
@@ -342,7 +360,7 @@
 
 	/* A desktop: the side menu is next to the section. */
 	@media (min-width: 48rem) {
-		.layout:not([hidden]) {
+		.layout {
 			display: grid;
 			grid-template-columns: 13rem minmax(0, 1fr);
 			gap: 1.5rem;

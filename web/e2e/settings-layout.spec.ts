@@ -1,6 +1,7 @@
 // The layout of Settings (D40): a list of the sections, and one page for each section. On a
 // phone, the place shows the list and a section has a link back to it. On a desktop, a side
 // menu is next to the section.
+import { http, HttpResponse } from 'msw';
 import {
 	expect,
 	expectAccessible,
@@ -25,8 +26,93 @@ test('the Settings place shows the list of the sections and no group', async ({ 
 	for (const [i, name] of SECTIONS.entries()) {
 		await expect(links.nth(i)).toContainText(name);
 	}
-	await expect(page.getByRole('region', { name: 'Safety' })).toHaveCount(0);
 	await expect(page.getByRole('link', { name: 'Open the classic page' })).toBeVisible();
+	// After a section with loaded settings, the list again shows no group.
+	await openSection(page, 'Heating');
+	await expect(page.getByRole('region', { name: 'Safety' })).toBeVisible();
+	await page.goBack();
+	await expect(
+		page.getByRole('heading', { level: 2, name: 'Settings', exact: true })
+	).toBeFocused();
+	await expect(page.getByRole('region', { name: 'Safety' })).toHaveCount(0);
+});
+
+test('in a section, the link of the place says "true", and the side menu says "page"', async ({
+	page
+}) => {
+	await page.setViewportSize(DESKTOP);
+	await page.goto('/#/settings');
+	const place = page
+		.getByRole('navigation', { name: 'Places' })
+		.getByRole('link', { name: 'Settings' });
+	await expect(place).toHaveAttribute('aria-current', 'page');
+	await page.goto('/#/settings/log');
+	await expect(place).toHaveAttribute('aria-current', 'true');
+});
+
+test('an open dialog goes away with its section: the back button leaves no blocked page', async ({
+	page
+}) => {
+	const posts = requestBodies(page, 'POST', '/api/v3/device/restart');
+	await page.goto('/#/settings');
+	await openSection(page, 'Device and firmware');
+	await page
+		.getByRole('region', { name: 'Device' })
+		.getByRole('button', { name: 'Restart' })
+		.click();
+	await expect(page.getByRole('dialog', { name: 'Restart the heater?' })).toBeVisible();
+	await page.goBack();
+	await expect(page.getByRole('dialog')).toHaveCount(0);
+	await openSection(page, 'Heating');
+	expect(posts).toEqual([]);
+});
+
+test('an old link of a group opens its section and puts the focus on the group', async ({
+	page,
+	network
+}) => {
+	await openFixture(page, network, 'off_klipper');
+	for (const [hash, name] of [
+		['#/settings/services', 'Printer and services'],
+		['#/settings/zones', 'Filament zones'],
+		['#/settings/firmware', 'Firmware']
+	] as const) {
+		await page.goto(`/${hash}`);
+		await expect(page.getByRole('heading', { level: 3, name, exact: true })).toBeFocused();
+	}
+});
+
+test('a link to a group: after the read sign-in, the focus goes to the group', async ({
+	page,
+	network
+}) => {
+	await openFixture(page, network, 'off', { token: 'secret', readAuth: true });
+	await page.goto('/?fixture=off#/settings/device/firmware');
+	const field = page.getByLabel('Control token', { exact: true });
+	await field.fill('secret');
+	await field.press('Enter');
+	await expect(
+		page.getByRole('heading', { level: 3, name: 'Firmware', exact: true })
+	).toBeFocused();
+});
+
+test('after "Try again" of a failed load, the focus goes to the heading of the section', async ({
+	page,
+	network
+}) => {
+	let fail = true;
+	network.use(
+		http.get(`${test.info().project.use.baseURL ?? ''}/api/v3/settings`, () =>
+			fail ? HttpResponse.json({ error: 'internal' }, { status: 500 }) : undefined
+		)
+	);
+	await page.goto('/#/settings/sensors');
+	const retry = page.getByRole('button', { name: 'Try again' });
+	await expect(retry).toBeVisible();
+	fail = false;
+	await retry.click();
+	await expect(page.getByRole('region', { name: 'Sensors' })).toBeVisible();
+	await expect(page.getByRole('heading', { level: 2, name: 'Sensors', exact: true })).toBeFocused();
 });
 
 test('a section shows its groups only, and has its own URL', async ({ page, network }) => {
@@ -129,7 +215,7 @@ test('the keyboard opens a section, and Tab goes from its heading to its first f
 	await expect(page.getByLabel('Maximum target')).toBeFocused();
 });
 
-test('an edit stays when the person opens another section, and Save sends only its group', async ({
+test('an edit that is not saved goes away with its section, as in Home Assistant', async ({
 	page
 }) => {
 	const patches = requestBodies(page, 'PATCH', '/api/v3/settings');
@@ -138,10 +224,8 @@ test('an edit stays when the person opens another section, and Save sends only i
 	await page.goto('/#/settings/device');
 	await expect(page.getByRole('region', { name: 'Device' })).toBeVisible();
 	await page.goBack();
-	await expect(page.getByLabel('Maximum target')).toHaveValue('60');
-	await page.getByRole('region', { name: 'Safety' }).getByRole('button', { name: 'Save' }).click();
-	await expect(page.getByRole('region', { name: 'Safety' }).getByText('Saved.')).toBeVisible();
-	expect(patches).toEqual([{ max_target_c: 60 }]);
+	await expect(page.getByLabel('Maximum target')).toHaveValue('70');
+	expect(patches).toEqual([]);
 });
 
 test('the first-heat banner opens the Sensors section', async ({ page, network }) => {

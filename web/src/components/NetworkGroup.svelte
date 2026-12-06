@@ -101,14 +101,17 @@
 	<h3 id="network-title" tabindex="-1">{t('network.title')}</h3>
 	{#if prov.doc === null}
 		<p>{t('network.load_help')}</p>
+		<!-- The section Network starts the load (D40). After a failure, the person can try again. -->
 		{#if prov.error !== null}
 			<p role="alert">{prov.error}</p>
+			<div>
+				<button type="button" disabled={prov.busy} onclick={() => void prov.load()}>
+					{t('banner.retry')}
+				</button>
+			</div>
+		{:else}
+			<p role="status">{t('network.loading')}</p>
 		{/if}
-		<div>
-			<button type="button" disabled={prov.busy} onclick={() => void prov.load()}>
-				{t('network.show')}
-			</button>
-		</div>
 	{:else}
 		{@const doc = prov.doc}
 		<form

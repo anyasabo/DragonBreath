@@ -66,7 +66,7 @@ All by Anya, 2026-12-05.
 - D38. `GET /api/v3/session` (an addition to v3) tells `token_set`, `token_required` and `signed_in`. It is open, as the login. The answer of a login already tells this. The page shows the sign-in, the sign-out and the token form from it, and never guesses the state from a 403. (Agent decision 2026-12-06, F7.)
 
 - D39. The UI file has a hard limit of 96 KiB after gzip, and no target. The 40 KiB target and the 64 KiB limit had no real constraint. The release image uses about 1.37 MB of the 1.97 MB app partition. The device sends the page with an ETag, so a browser loads it again only after a firmware change. The limit stops an accidental large increase. `mise run size:ui` prints the gzip size of the page and of its main parts. CI has no size report now. (Anya, 2026-12-06.)
-- D40. Settings has one page for each section, as in Home Assistant and Fluidd: Heating, Sensors, Network, Security, Device and firmware, Log. `#/settings` shows the list of the sections. `#/settings/SECTION` shows one section, and `#/settings/SECTION/GROUP` puts the focus on one group of it. On a phone, a section has a link back to the list. On a desktop, a side menu with the sections is next to the section. Each group keeps its own Save. The groups of all sections stay in the DOM. Only the current section is visible. Thus an edit stays after a change of the section. (Anya, 2026-12-06. The details are agent decisions.)
+- D40. Settings has one page for each section, as in Home Assistant and Fluidd: Heating, Sensors, Network, Security, Device and firmware, Log. `#/settings` shows the list of the sections. `#/settings/SECTION` shows one section, and `#/settings/SECTION/GROUP` puts the focus on one group of it. On a phone, a section has a link back to the list. On a desktop, a side menu with the sections is next to the section. Each group keeps its own Save. Only the current section is on the page. An edit that is not saved goes away at a change of the section, as in Home Assistant. (Anya, 2026-12-06. The details are agent decisions, changed after the review of F10.)
 
 ## Feature parity
 
@@ -767,6 +767,11 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
 - Done: `src/lib/route.ts` has the sections. The heading of a section is an `<h2>`, and the heading of a group is an `<h3>`. The groups Sensors and Security are the only group of their section, so their heading is visually hidden: it names the region for a screen reader.
 - Done: at its start, the section Network loads `GET /api/v1/provisioning`. The list and the other sections send no request to the v1 routes.
 - Done: the link "Settings" of the top bar has `aria-current="page"` on the list, and `aria-current="true"` in a section. The side menu marks the section with `aria-current="page"`.
+- Done after the review of F10:
+  - First, the groups of all sections stayed in the DOM, and only the current section was visible. With an open dialog, the back button of the browser hid its section, and the hidden modal dialog blocked the page. Also, a save error in a hidden section was not visible. Now only the current section is on the page.
+  - An old link `#/settings/GROUP` of the one-page Settings opens the section of the group, with the focus on the group.
+  - A link to a group: during the load, the sign-in or a load error, the heading of the section has the focus. When the group is on the page, the focus goes to the group, also to the filament zones after their own load.
+  - While the section Network loads, its groups show a status "Loading". After a failed load, the button is "Try again".
 - Done: the screenshots of the list and of each section (phone 390x844 and desktop 1280x800, light and dark) are in the session scratchpad, folder `ui-shots/layout`.
 
 ## Phase A: accessibility verification

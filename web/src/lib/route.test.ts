@@ -18,6 +18,19 @@ describe('routeOf', () => {
 		});
 	});
 
+	it('opens the section of a group for a link of the one-page Settings (before D40)', () => {
+		const old = (group: string): unknown => routeOf(`#/settings/${group}`);
+		expect(old('services')).toEqual({ place: 'settings', section: 'network', group: 'services' });
+		expect(old('safety')).toEqual({ place: 'settings', section: 'heating', group: 'safety' });
+		expect(old('auto-settings')).toEqual({
+			place: 'settings',
+			section: 'heating',
+			group: 'auto-settings'
+		});
+		expect(old('zones')).toEqual({ place: 'settings', section: 'heating', group: 'zones' });
+		expect(old('firmware')).toEqual({ place: 'settings', section: 'device', group: 'firmware' });
+	});
+
 	it('gives the list of the sections for an unknown section', () => {
 		expect(routeOf('#/settings/other')).toEqual({ place: 'settings', section: null, group: null });
 	});

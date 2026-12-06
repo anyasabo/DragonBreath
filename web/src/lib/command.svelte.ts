@@ -25,7 +25,7 @@ export type Outcome =
 	| { kind: 'sign_in'; error: string | null; busy: boolean };
 
 /** The text of each error code that a command or a sign-in can get. */
-const ERROR_KEYS = {
+export const ERROR_KEYS = {
 	internal: 'error.internal',
 	not_found: 'error.not_found',
 	token_required: 'error.token_required',

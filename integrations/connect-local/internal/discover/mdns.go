@@ -28,7 +28,10 @@ import (
 // Group is the mDNS group address and port of IPv4 (RFC 6762).
 var Group = &net.UDPAddr{IP: net.IPv4(224, 0, 0, 251), Port: 5353} //nolint:mnd // the address of RFC 6762
 
-const service = "_http._tcp.local."
+const (
+	service  = "_http._tcp.local."
+	httpPort = 80
+)
 
 // Heater is one heater that answered.
 type Heater struct {
@@ -221,16 +224,19 @@ func (r *records) heaters() []Heater {
 			continue
 		}
 
+		// The heater serves port 80, the port of the egress entry of module.yaml.
 		srv, ok := r.srv[instance]
-		if !ok {
+		if !ok || srv.Port != httpPort {
 			continue
 		}
 
 		host := strings.ToLower(srv.Target.String())
 
 		// Any device on the LAN can answer. Use only an address of a LAN (RFC 1918), so that
-		// an answer cannot point the module at the server itself, at a metadata service or
-		// at the internet.
+		// an answer cannot point the module at the loopback interface, at a metadata service
+		// or at the internet. An answer can still point it at port 80 of another LAN host,
+		// for example the server: the module then sends a GET with no token, and refuses
+		// the body if it is not a v3 state.
 		addr, ok := r.a[host]
 		if !ok || !addr.IsPrivate() {
 			continue

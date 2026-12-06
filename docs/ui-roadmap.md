@@ -912,6 +912,14 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
   2. No run in a core with a real heater. Anya does it after the card.
   3. mDNS sends one IPv4 query on the default interface. A core in a container with a bridge network does not reach the LAN. Then the person writes `heater_url`.
   4. One instance shows one heater on one printer.
+- Done after the review of phase I (fresh agent, range 2391658..11feb41):
+  - The module does not send a refused token again until the settings change. The heater has one limiter of failed tokens for all clients, so each new attempt kept the lockout on.
+  - The module keeps a failure for 2 seconds, as an answer. The setting `printer` is read with no lock, so a slow heater does not stop the card of another printer.
+  - A cancelled request keeps the discovered address. Each other error of a discovered heater forgets it.
+  - A discovered heater must use port 80. `check.sh` compares the checkout of the SDK with the commit of the tag. The process also stops on SIGTERM.
+  - `pb_ha` clears the retained configs of the three read-only sensors in full-control mode. `docs/control-source.md` tells that the action is `idle` in the control band of the target. `CHANGELOG.md` tells about the mDNS records.
+  - Kept: the command `auto` of Home Assistant arms AUTO, as I1 says. With this source, AUTO gets no printer input and does not heat. The web page lets a person do the same, and the docs tell the reason.
+  - Kept: `plugin.shutdown` answers and does not close the channel. The modules of Prusa Connect v0.1.0-beta.3 do the same, and the host stops the process.
 
 ## Phase R: the old page and v2 leave the image
 

@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/prusa3d/prusa-connect/sdk/fault"
@@ -93,77 +94,110 @@ type service struct {
 	browse   browseFunc
 	cacheFor time.Duration
 
-	// mu also makes the requests to the heater one at a time.
-	mu       sync.Mutex
-	settings Settings
-	found    *url.URL // the address from mDNS, nil until a query finds one heater
-	last     heater.Summary
-	lastAt   time.Time
+	// settings is read without mu, so that a card of another printer does not wait for
+	// a slow heater.
+	settings atomic.Pointer[Settings]
+
+	// mu makes the requests to the heater one at a time, and protects the fields below.
+	mu           sync.Mutex
+	found        *url.URL // the address from mDNS, nil until a query finds one heater
+	last         heater.Summary
+	lastFault    *fault.Fault
+	lastAt       time.Time
+	tokenRefused bool // the heater refused the token of these settings
 }
 
 func newService(log *slog.Logger, browse browseFunc) *service {
-	return &service{log: log, browse: browse, cacheFor: defaultCacheFor}
+	s := &service{log: log, browse: browse, cacheFor: defaultCacheFor}
+	s.settings.Store(&Settings{})
+
+	return s
 }
 
-// configure takes new settings and forgets the address and the answer of the old ones.
+// configure takes new settings and forgets what the module knows of the old ones.
 func (s *service) configure(set Settings) {
+	s.settings.Store(&set)
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	s.settings = set
 	s.found = nil
 	s.lastAt = time.Time{}
+	s.tokenRefused = false
 }
 
 // printer is the ID of the printer that shows the heater.
-func (s *service) printer() string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+func (s *service) printer() string { return s.settings.Load().Printer }
 
-	return s.settings.Printer
-}
-
-// state gives the state of the heater, from the cache or from one request.
+// state gives the state of the heater, or its fault. The module keeps both for cacheFor,
+// so that the cards of many browsers send one request.
 func (s *service) state(ctx context.Context) (heater.Summary, *fault.Fault) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	if !s.lastAt.IsZero() && time.Since(s.lastAt) < s.cacheFor {
-		return s.last, nil
+		return s.last, s.lastFault
 	}
 
-	client, discovered, refused := s.client(ctx)
+	sum, refused := s.ask(ctx)
+	if ctx.Err() != nil {
+		// The caller left. The answer says nothing about the heater, so keep nothing.
+		return heater.Summary{}, HeaterUnreachable.New("the request was cancelled")
+	}
+
+	s.last, s.lastFault, s.lastAt = sum, refused, time.Now()
+
+	return sum, refused
+}
+
+// ask sends one request to the heater. s.mu is held.
+func (s *service) ask(ctx context.Context) (heater.Summary, *fault.Fault) {
+	set := s.settings.Load()
+
+	// The heater has one limiter of failed tokens for all its clients. If the module sends
+	// a refused token again, the lockout does not end, and the other clients get 429.
+	if s.tokenRefused {
+		return heater.Summary{}, HeaterRefusedToken.New("the heater refused the token of these settings")
+	}
+
+	client, discovered, refused := s.client(ctx, set)
 	if refused != nil {
 		return heater.Summary{}, refused
 	}
 
 	sum, err := client.State(ctx)
-	if err != nil {
-		s.log.WarnContext(ctx, "the heater did not give its state",
-			slog.String("event.code", "heater_state_failed"), slog.String("url.full", client.Base.String()),
-			slog.Bool("heater.discovered", discovered), slog.String("error.message", err.Error()))
-
-		if discovered && errors.Is(err, heater.ErrUnreachable) {
-			// The heater can get a new address from DHCP: ask again next time.
-			s.found = nil
-		}
-
-		return heater.Summary{}, heaterFault(err)
+	if err == nil {
+		return sum, nil
 	}
 
-	s.last, s.lastAt = sum, time.Now()
+	if ctx.Err() != nil {
+		return heater.Summary{}, HeaterUnreachable.New("the request was cancelled")
+	}
 
-	return sum, nil
+	s.log.WarnContext(ctx, "the heater did not give its state",
+		slog.String("event.code", "heater_state_failed"), slog.String("url.full", client.Base.String()),
+		slog.Bool("heater.discovered", discovered), slog.String("error.message", err.Error()))
+
+	if discovered {
+		// DHCP can give the address to another device: ask mDNS again next time.
+		s.found = nil
+	}
+
+	if errors.Is(err, heater.ErrAuth) && client.Token != "" {
+		s.tokenRefused = true
+	}
+
+	return heater.Summary{}, heaterFault(err)
 }
 
 // client gives the client of the configured heater, or of the one heater that mDNS finds.
 // The control token goes only to the address that the operator wrote, because any device
 // on the LAN can answer an mDNS query. s.mu is held.
-func (s *service) client(ctx context.Context) (heater.Client, bool, *fault.Fault) {
-	if s.settings.HeaterURL != "" {
-		u, _ := url.Parse(s.settings.HeaterURL) // configure checked it
+func (s *service) client(ctx context.Context, set *Settings) (heater.Client, bool, *fault.Fault) {
+	if set.HeaterURL != "" {
+		u, _ := url.Parse(set.HeaterURL) // configure checked it
 
-		return heater.NewClient(u, s.settings.Token), false, nil
+		return heater.NewClient(u, set.Token), false, nil
 	}
 
 	if s.found == nil {

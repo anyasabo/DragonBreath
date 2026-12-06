@@ -232,6 +232,7 @@ func TestDiscoveryAsksAgainAfterTheHeaterIsGone(t *testing.T) {
 
 		return []discover.Heater{h2.found()}, nil
 	})
+	svc.cacheFor = 0
 
 	if rec, _ := get(t, svc, "/printers/"+printerID+"/heater"); rec.Code != http.StatusGatewayTimeout {
 		t.Fatalf("status %d, want 504", rec.Code)
@@ -320,5 +321,153 @@ func TestOtherPathsGiveRouteNotFound(t *testing.T) {
 	rec, body := get(t, svc, "/printers")
 	if rec.Code != http.StatusNotFound || !strings.HasSuffix(code(body), "ROUTE_NOT_FOUND") {
 		t.Fatalf("status %d: %v", rec.Code, body)
+	}
+}
+
+func getCtx(ctx context.Context, svc *service, path string) int {
+	rec := httptest.NewRecorder()
+	svc.routes().ServeHTTP(rec, httptest.NewRequestWithContext(ctx, http.MethodGet, path, nil))
+
+	return rec.Code
+}
+
+// The heater has one limiter of failed tokens for all clients. After a refusal, the module
+// does not send the token again until the settings change, so the lockout can end.
+func TestARefusedTokenIsNotSentAgain(t *testing.T) {
+	t.Parallel()
+
+	var requests atomic.Int32
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		requests.Add(1)
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	t.Cleanup(srv.Close)
+
+	set := Settings{HeaterURL: srv.URL, Token: "wrong", Printer: printerID}
+	svc := newTestService(set, noBrowse(t))
+	svc.cacheFor = 0
+
+	for range 3 {
+		if rec, body := get(t, svc, "/printers/"+printerID+"/heater"); !strings.HasSuffix(code(body), "HEATER_REFUSED_TOKEN") {
+			t.Fatalf("status %d: %v", rec.Code, body)
+		}
+	}
+
+	if requests.Load() != 1 {
+		t.Errorf("the heater got the refused token %d times, want 1", requests.Load())
+	}
+
+	svc.configure(set)
+	get(t, svc, "/printers/"+printerID+"/heater")
+
+	if requests.Load() != 2 {
+		t.Errorf("after new settings, the heater got %d requests, want 2", requests.Load())
+	}
+}
+
+// A failure is kept as long as an answer: each card of each browser does not send a new
+// request to a heater that does not answer.
+func TestAFailureIsKeptForTheCacheTime(t *testing.T) {
+	t.Parallel()
+
+	var requests atomic.Int32
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		requests.Add(1)
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	t.Cleanup(srv.Close)
+
+	svc := newTestService(Settings{HeaterURL: srv.URL, Printer: printerID}, noBrowse(t))
+	svc.cacheFor = time.Minute
+
+	var browses atomic.Int32
+
+	none := newTestService(Settings{Printer: printerID}, func(context.Context) ([]discover.Heater, error) {
+		browses.Add(1)
+
+		return nil, nil
+	})
+	none.cacheFor = time.Minute
+
+	for range 3 {
+		get(t, svc, "/printers/"+printerID+"/heater")
+		get(t, none, "/printers/"+printerID+"/heater")
+	}
+
+	if requests.Load() != 1 || browses.Load() != 1 {
+		t.Errorf("%d requests and %d mDNS queries, want 1 and 1", requests.Load(), browses.Load())
+	}
+}
+
+// A request that the browser cancels says nothing about the heater: the module keeps the
+// address. Each other error of a discovered heater forgets it, because DHCP can give the
+// address to another device.
+func TestTheDiscoveredAddress(t *testing.T) {
+	t.Parallel()
+
+	h := newFakeHeater(t, fixture(t, "off"))
+
+	var browses atomic.Int32
+
+	svc := newTestService(Settings{Printer: printerID}, func(context.Context) ([]discover.Heater, error) {
+		browses.Add(1)
+
+		return []discover.Heater{h.found()}, nil
+	})
+	svc.cacheFor = 0
+
+	cancelled, cancel := context.WithCancel(t.Context())
+	cancel()
+	getCtx(cancelled, svc, "/printers/"+printerID+"/heater")
+
+	if code := getCtx(t.Context(), svc, "/printers/"+printerID+"/heater"); code != http.StatusOK || browses.Load() != 1 {
+		t.Fatalf("status %d and %d mDNS queries, want 200 and 1", code, browses.Load())
+	}
+
+	other := httptest.NewServer(http.NotFoundHandler())
+	t.Cleanup(other.Close)
+
+	svc.mu.Lock()
+	svc.found, _ = url.Parse(other.URL)
+	svc.mu.Unlock()
+
+	getCtx(t.Context(), svc, "/printers/"+printerID+"/heater")
+
+	if code := getCtx(t.Context(), svc, "/printers/"+printerID+"/heater"); code != http.StatusOK || browses.Load() != 2 {
+		t.Errorf("status %d and %d mDNS queries, want 200 and 2", code, browses.Load())
+	}
+}
+
+// A slow heater does not stop the answer for the card of another printer.
+func TestASlowHeaterDoesNotBlockAnotherPrinter(t *testing.T) {
+	t.Parallel()
+
+	arrived := make(chan struct{})
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {
+		close(arrived)
+		<-release
+	}))
+	t.Cleanup(srv.Close)
+	t.Cleanup(func() { close(release) })
+
+	svc := newTestService(Settings{HeaterURL: srv.URL, Printer: printerID}, noBrowse(t))
+
+	go getCtx(t.Context(), svc, "/printers/"+printerID+"/heater")
+	<-arrived
+
+	done := make(chan int, 1)
+
+	go func() { done <- getCtx(t.Context(), svc, "/printers/printer-2/heater") }()
+
+	select {
+	case code := <-done:
+		if code != http.StatusNotFound {
+			t.Errorf("status %d, want 404", code)
+		}
+	case <-time.After(time.Second):
+		t.Error("the card of another printer waited for the slow heater")
 	}
 }

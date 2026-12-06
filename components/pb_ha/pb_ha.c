@@ -272,6 +272,15 @@ static void publish_discovery(void)
         snprintf(topic, sizeof topic, "homeassistant/sensor/%s_action/config", p);
         if (act > 0 && act < (int)sizeof buf)
             dc_mqtt_publish(s_client, topic, buf, 0, 1, true);
+    } else {
+        // Full control: the climate entity shows the target, the mode and the action.
+        // Clear the retained configs of the read-only sensors, as the read-only mode
+        // clears the climate config above.
+        static const char *const readonly_sensors[] = {"target", "mode", "action"};
+        for (size_t i = 0; i < sizeof readonly_sensors / sizeof readonly_sensors[0]; i++) {
+            snprintf(topic, sizeof topic, "homeassistant/sensor/%s_%s/config", p, readonly_sensors[i]);
+            dc_mqtt_publish(s_client, topic, "", 0, 1, true);
+        }
     }
 }
 

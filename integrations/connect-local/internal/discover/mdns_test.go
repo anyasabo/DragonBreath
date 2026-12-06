@@ -246,3 +246,17 @@ func TestBrowseUsesOnlyAPrivateAddress(t *testing.T) {
 		}
 	}
 }
+
+// The heater serves port 80. An answer with another port is not used, so an answer cannot
+// point the module at another service of a LAN host.
+func TestBrowseUsesOnlyPort80(t *testing.T) {
+	t.Parallel()
+
+	h := service{
+		instance: instance, host: "dragonbreath.local.", port: 22, addr: [4]byte{192, 168, 1, 10},
+		txt: []string{"product=dragonbreath", apiV3, someID},
+	}
+	if found := browse(t, responder(t, response(t, h))); len(found) != 0 {
+		t.Errorf("found %+v, want none", found)
+	}
+}

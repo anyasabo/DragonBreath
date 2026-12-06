@@ -25,7 +25,7 @@ The folder is ready to move to its own repository, `github.com/anyasabo/dragonbr
 
 - The module sends the token only to `heater_url`. Any device on the LAN can answer an mDNS query. Thus, with mDNS, the module sends no token, and a heater with `read_auth` on refuses the request (`HEATER_REFUSED_TOKEN`). For a heater with `read_auth` on, write `heater_url`.
 - The token of API v3 is the control token. The heater serves plain HTTP, so the token is clear text on the LAN.
-- If the address of an mDNS answer is not private (RFC 1918), the module does not use it. Thus an answer cannot point the module at the server itself, at a metadata address or at the internet.
+- If the address of an mDNS answer is not private (RFC 1918), or its port is not 80, the module does not use it. Thus an answer cannot point the module at the loopback interface, at a metadata address or at the internet. An answer can point the module at port 80 of another LAN host, for example the server. Then the module sends a request with no token, and refuses a body that is not a v3 state. The egress list of `module.yaml` cannot name these hosts.
 - The module never follows a redirect, because a redirect can send the token to another host.
 - The codes of the heater do not send the detail to the browser, because the detail has the address of the heater. The log of the module keeps the detail.
 

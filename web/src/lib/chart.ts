@@ -108,6 +108,35 @@ export function chamberSegments(list: readonly Sample[]): { t: number; chamber: 
 	return out;
 }
 
+/**
+ * The parts of the target line, as a step line: a value holds until the next sample. The last
+ * value holds until `now`, because the device sent no change. A sample with no target or a
+ * gap breaks the line, and old data (a gap until `now`) does not hold until `now`.
+ */
+export function targetSteps(list: readonly Sample[], now: number): { t: number; c: number }[][] {
+	const out: { t: number; c: number }[][] = [];
+	let cur: { t: number; c: number }[] = [];
+	let prev: Sample | null = null;
+	for (const s of list) {
+		const gap = prev !== null && s.t - prev.t > GAP_MS;
+		const held = gap ? undefined : cur.at(-1);
+		// The value of the sample before holds until this sample.
+		if (held !== undefined) cur.push({ t: s.t, c: held.c });
+		if (gap || s.target === null) {
+			if (cur.length > 0) out.push(cur);
+			cur = [];
+		}
+		if (s.target !== null && s.target !== held?.c) cur.push({ t: s.t, c: s.target });
+		prev = s;
+	}
+	const last = cur.at(-1);
+	if (last !== undefined && prev !== null && now - prev.t <= GAP_MS && now > last.t) {
+		cur.push({ t: now, c: last.c });
+	}
+	if (cur.length > 0) out.push(cur);
+	return out;
+}
+
 const TICK_STEPS_MIN = [1, 2, 5, 10, 15, 30];
 
 /** At most 4 ticks at round clock times (each 1, 2, 5, 10, 15 or 30 min). */

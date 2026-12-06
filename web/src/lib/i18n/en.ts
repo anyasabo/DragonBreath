@@ -25,7 +25,7 @@ export const en = {
 	'status.action': 'Action',
 	'status.target': 'Target',
 	'status.reason': 'Reason',
-	'status.reason_none': 'None',
+	'status.reason_none': 'Nothing stops the heat.',
 	'status.run_ends': 'Run ends',
 	'status.run_end_value': '{time} ({left} left)',
 	'status.no_target': 'No target',
@@ -68,6 +68,7 @@ export const en = {
 	'fault.clear': 'Clear fault',
 	'fault.stopped':
 		'The heater stopped: {cause}. Find and repair the cause, then select Clear fault.',
+	'fault.stopped_stale': 'At {time}, a fault had stopped the heater: {cause}.',
 	'fault.limit_unknown': 'its limit',
 	'fault.ptc_overtemp': 'the heater element was above {limit}',
 	'fault.chamber_overtemp': 'the chamber was above {limit}',
@@ -85,6 +86,7 @@ export const en = {
 	'fault.unknown': 'an unknown cause',
 	'inhibited.title': 'Heat blocked',
 	'inhibited.text': 'Heat is blocked until the heater restarts. Restart the heater to heat again.',
+	'inhibited.text_stale': 'At {time}, heat was blocked until the heater restarts.',
 	'mode.title': 'Mode',
 	'mode.select': 'Show the settings of a mode',
 	'mode.active': '(active)',
@@ -99,6 +101,10 @@ export const en = {
 	'auto.chamber_target': 'AUTO heats to the chamber target of the printer during a print.',
 	'auto.filament_zone':
 		'The printer sends no chamber target. During a print, AUTO heats to the target of the filament zone. The zones are on the classic page.',
+	'auto.printer_offline':
+		'The printer is not connected. When it prints, AUTO heats to the chamber target of the printer. If the printer sends no chamber target, AUTO uses the target of the filament zone.',
+	'auto.no_printer':
+		'No printer is set up, so AUTO cannot heat. Set the printer source on the classic page.',
 	'auto.helper':
 		'The Klipper helper controls the heat, so AUTO cannot heat. To use AUTO, remove the [dragonbreath] section from the Klipper configuration.',
 	'auto.armed': 'AUTO is armed.',
@@ -126,6 +132,10 @@ export const en = {
 	'banner.print_title': 'The printer prints',
 	'banner.print': 'The printer prints, but the heater is {mode}.',
 	'banner.print_material': 'The printer prints {material}, but the heater is {mode}.',
+	'banner.print_title_stale': 'The printer printed',
+	'banner.print_stale': 'At {time}, the printer printed, and the heater was {mode}.',
+	'banner.print_material_stale':
+		'At {time}, the printer printed {material}, and the heater was {mode}.',
 	'banner.set_up_auto': 'Set up AUTO',
 	'banner.restart_title': 'The heater restarted',
 	'banner.restart': 'The heater restarted at {time} after {cause}.',

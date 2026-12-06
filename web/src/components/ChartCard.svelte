@@ -3,8 +3,8 @@
 	import {
 		chamberAxis,
 		chamberSegments,
-		GAP_MS,
 		summary,
+		targetSteps,
 		timeDomain,
 		timeTicks,
 		type Sample
@@ -49,9 +49,10 @@
 		return s === undefined || s.chamber === null ? null : { t: s.t, chamber: s.chamber };
 	});
 
+	const segments = $derived(chamberSegments(samples));
 	/** The chamber line. A sample with no reading or a gap in the data breaks the line. */
 	const chamberPath = $derived(
-		chamberSegments(samples)
+		segments
 			.map((seg) =>
 				seg
 					.map((p, i) => `${i === 0 ? 'M' : 'L'}${x(p.t).toFixed(1)},${y(p.chamber).toFixed(1)}`)
@@ -59,28 +60,29 @@
 			)
 			.join('')
 	);
+	/** A part of the chamber line with one sample has no length: it is a dot. */
+	const chamberDots = $derived(segments.flatMap((seg) => (seg.length === 1 ? seg : [])));
 
-	/** The target as a step line: it holds its value until the next sample. */
-	const targetPath = $derived.by(() => {
-		let d = '';
-		let prev: number | null = null;
-		let prevT = -Infinity;
-		for (const s of samples) {
-			const px = x(s.t).toFixed(1);
-			if (s.t - prevT > GAP_MS) prev = null;
-			prevT = s.t;
-			if (s.target === null) {
-				prev = null;
-				continue;
-			}
-			d +=
-				prev === null
-					? `M${px},${y(s.target).toFixed(1)}`
-					: `L${px},${y(prev).toFixed(1)}L${px},${y(s.target).toFixed(1)}`;
-			prev = s.target;
-		}
-		return d;
-	});
+	/** A part of the target line this short is also a mark of the legend width. */
+	const MIN_MARK_PX = 12;
+	/** The target as a step line: it holds its value until the next sample, and until now. */
+	const targetPath = $derived(
+		targetSteps(samples, domain.to)
+			.map((seg) => {
+				const first = seg[0];
+				const end = seg.at(-1);
+				if (first === undefined || end === undefined) return '';
+				const line = seg
+					.map((p, i) => `${i === 0 ? 'M' : 'L'}${x(p.t).toFixed(1)},${y(p.c).toFixed(1)}`)
+					.join('');
+				// The first sample of a target ends at the right side: the line has almost no
+				// length yet, so a short mark shows the value.
+				if (x(end.t) - x(first.t) >= MIN_MARK_PX) return line;
+				const ey = y(end.c).toFixed(1);
+				return `M${(x(end.t) - MIN_MARK_PX).toFixed(1)},${ey}H${x(end.t).toFixed(1)}`;
+			})
+			.join('')
+	);
 
 	const text = $derived.by(() => {
 		const sum = summary(samples);
@@ -128,6 +130,9 @@
 					<path class="target" d={targetPath} />
 				{/if}
 				<path class="chamber" d={chamberPath} />
+				{#each chamberDots as p (p.t)}
+					<circle class="chamber" cx={x(p.t)} cy={y(p.chamber)} r="4" />
+				{/each}
 				<!-- The last value: a dot, also when the line has only one sample. -->
 				{#if last !== null}
 					<circle class="chamber" cx={x(last.t)} cy={y(last.chamber)} r="4" />

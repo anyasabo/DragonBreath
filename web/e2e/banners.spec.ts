@@ -1,5 +1,7 @@
 // The attention banners (roadmap S10). A banner has a text and one control. It never sends a
 // heat command. A state with no attention shows no banner.
+import { STATES } from '../src/mocks/fixtures';
+import { createHandlers } from '../src/mocks/handlers';
 import { commandBodies, expect, expectAccessible, openFixture, stopDevice, test } from './fixtures';
 
 const banners = (page: import('@playwright/test').Page) =>
@@ -74,4 +76,53 @@ test('a first-heat result that needs action links to the classic page', async ({
 		'/'
 	);
 	await expectAccessible(page);
+});
+
+test('stale data: the banners tell the last known state in the past tense', async ({
+	page,
+	network
+}) => {
+	await page.clock.install({ time: new Date(2026, 11, 5, 21, 30) });
+	await openFixture(page, network, 'off_printing');
+	const print = page.getByRole('region', { name: /^The printer print/ });
+	await expect(print).toContainText('The printer prints ASA, but the heater is Off.');
+	stopDevice(network);
+	await page.clock.runFor(10_000);
+	await expect(page.getByRole('region', { name: 'No new data' })).toBeVisible();
+	await expect(print).toContainText('At 9:30 PM, the printer printed ASA, and the heater was Off.');
+	await expect(print.getByRole('heading')).toHaveText('The printer printed');
+	await expect(page.getByText('The printer prints ASA')).toHaveCount(0);
+	await expectAccessible(page);
+});
+
+test('stale data: the fault banner tells the last known fault', async ({ page, network }) => {
+	await page.clock.install({ time: new Date(2026, 11, 5, 21, 30) });
+	await openFixture(page, network, 'fault');
+	const fault = page.getByRole('region', { name: 'Fault' });
+	await expect(fault).toContainText('The heater stopped:');
+	stopDevice(network);
+	await page.clock.runFor(10_000);
+	await expect(fault).toContainText('At 9:30 PM, a fault had stopped the heater:');
+	await expect(fault.getByRole('button', { name: 'Clear fault' })).toBeDisabled();
+});
+
+test('a fault that clears while the focus is on "Clear fault": the focus goes to the page', async ({
+	page,
+	network
+}) => {
+	await openFixture(page, network, 'fault');
+	const button = page.getByRole('button', { name: 'Clear fault' });
+	await button.focus();
+	// An other client clears the fault. The next connection of the stream has the new state.
+	const cleared = structuredClone(STATES.fault);
+	cleared.revision += 1;
+	cleared.safety = { ...cleared.safety, fault_latched: false, code: 'none' };
+	cleared.status = { ...cleared.status, action: 'off', reason: 'mode_off' };
+	network.use(
+		...createHandlers('off', 'batch', test.info().project.use.baseURL, {
+			edit: (s) => Object.assign(s, cleared)
+		})
+	);
+	await expect(button).toHaveCount(0);
+	await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeFocused();
 });

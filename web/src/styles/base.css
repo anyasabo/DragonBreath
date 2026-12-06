@@ -86,6 +86,14 @@ input[type='text'] {
 	background: var(--surface);
 }
 
+/* A disabled field: a dashed border and the background of the page, not only a lower contrast. */
+input:disabled {
+	border-style: dashed;
+	background: var(--bg);
+	color: var(--muted);
+	cursor: not-allowed;
+}
+
 .card {
 	background: var(--surface);
 	border: 1px solid var(--border);

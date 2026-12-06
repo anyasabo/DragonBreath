@@ -7,6 +7,7 @@ import {
 	summary,
 	timeDomain,
 	chamberSegments,
+	targetSteps,
 	timeTicks,
 	type Sample
 } from './chart';
@@ -92,5 +93,39 @@ describe('the chamber line', () => {
 
 	test('the time axis ends now, so that old data looks old', () => {
 		expect(timeDomain([s(0, 20)], T0 + 600_000).to).toBe(T0 + 600_000);
+	});
+});
+
+describe('the target line', () => {
+	test('one sample: the target holds from the sample until now', () => {
+		expect(targetSteps([s(0, 24.3, 60)], T0 + 5000)).toEqual([
+			[
+				{ t: T0, c: 60 },
+				{ t: T0 + 5000, c: 60 }
+			]
+		]);
+	});
+
+	test('a step holds the old value until the next sample', () => {
+		expect(targetSteps([s(0, 20, 50), s(1, 21, 60)], T0 + 3000)).toEqual([
+			[
+				{ t: T0, c: 50 },
+				{ t: T0 + 2000, c: 50 },
+				{ t: T0 + 2000, c: 60 },
+				{ t: T0 + 3000, c: 60 }
+			]
+		]);
+	});
+
+	test('no target or a gap breaks the line, and old data does not hold until now', () => {
+		const list = [s(0, 20, 50), s(1, 20, null), s(2, 20, 55), s(20, 20, 55)];
+		expect(targetSteps(list, T0 + 60_000)).toEqual([
+			[
+				{ t: T0, c: 50 },
+				{ t: T0 + 2000, c: 50 }
+			],
+			[{ t: T0 + 4000, c: 55 }],
+			[{ t: T0 + 40_000, c: 55 }]
+		]);
 	});
 });

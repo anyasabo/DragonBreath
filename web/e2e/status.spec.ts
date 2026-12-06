@@ -44,7 +44,7 @@ const CASES: [FixtureName, Expected][] = [
 			mode: 'AUTO',
 			action: 'Heating',
 			target: '60°C, from the chamber target of the printer',
-			reason: 'None'
+			reason: 'Nothing stops the heat.'
 		}
 	],
 	[
@@ -54,12 +54,18 @@ const CASES: [FixtureName, Expected][] = [
 			mode: 'Manual',
 			action: 'Heating',
 			target: '50°C, set in Manual',
-			reason: 'None'
+			reason: 'Nothing stops the heat.'
 		}
 	],
 	[
 		'dry',
-		{ chamber: '24.3°C', mode: 'Dry', action: 'Drying', target: '55°C, set in Dry', reason: 'None' }
+		{
+			chamber: '24.3°C',
+			mode: 'Dry',
+			action: 'Drying',
+			target: '55°C, set in Dry',
+			reason: 'Nothing stops the heat.'
+		}
 	],
 	[
 		'fault',

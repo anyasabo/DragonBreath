@@ -153,6 +153,8 @@ export interface MockOptions {
 	token?: string;
 	/** `read_auth` is on: each read also needs the session, else 403 `auth_failed`. */
 	readAuth?: boolean;
+	/** Change the state of the fixture before the first request, for a test of one field. */
+	edit?: (state: State) => void;
 }
 
 export function createHandlers(
@@ -165,6 +167,7 @@ export function createHandlers(
 		return [http.all(`${origin}/api/*`, () => error(500, 'internal'))];
 	}
 	let state = structuredClone(STATES[fixture === 'stream_stopped' ? 'off' : fixture]);
+	options.edit?.(state);
 	const info = INFOS[fixture === 'setup_ap' ? 'setup_ap' : 'station'];
 	let streams = 0;
 	let signedIn = false;

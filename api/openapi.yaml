@@ -784,7 +784,7 @@ components:
         source_connected: {type: boolean}
         chamber_target_available:
           type: boolean
-          description: The printer sends a chamber target. Then AUTO follows it during a print, and the bed preheat and the filament zones do not apply.
+          description: The printer sends a chamber target. Then AUTO follows it during a print, and the bed preheat and the filament zones do not apply. A source that is not connected (`source_connected` false) sends no values, so this is false. Then it does not tell if the printer sends a chamber target.
         chamber_target_c:
           $ref: '#/components/schemas/NullableCelsius'
           description: The chamber target of the printer, also with no print. null if the printer sends none.

@@ -35,18 +35,29 @@
 	const restartAt = $derived(formatClock(new Date(receivedAt - doc.boot.uptime_s * 1000)));
 	const firstHeat = $derived(firstHeatAction(doc.first_heat));
 
+	// With stale data, a banner tells the last known state in the past tense, with its time.
+	const at = $derived(formatClock(new Date(receivedAt)));
 	const staleText = $derived(
 		connection.kind === 'offline'
-			? t('banner.offline', { time: formatClock(new Date(receivedAt)) })
-			: t('banner.stale', { time: formatClock(new Date(receivedAt)) })
+			? t('banner.offline', { time: at })
+			: t('banner.stale', { time: at })
 	);
-	const printText = $derived(
-		doc.printer.material === null
-			? t('banner.print', { mode: t(MODE_KEYS[doc.mode]) })
-			: t('banner.print_material', {
-					material: doc.printer.material,
-					mode: t(MODE_KEYS[doc.mode])
-				})
+	const printText = $derived.by(() => {
+		const mode = t(MODE_KEYS[doc.mode]);
+		const material = doc.printer.material;
+		if (stale) {
+			return material === null
+				? t('banner.print_stale', { time: at, mode })
+				: t('banner.print_material_stale', { time: at, material, mode });
+		}
+		return material === null
+			? t('banner.print', { mode })
+			: t('banner.print_material', { material, mode });
+	});
+	const faultText = $derived(
+		stale
+			? t('fault.stopped_stale', { time: at, cause: faultCause(doc.safety) })
+			: t('fault.stopped', { cause: faultCause(doc.safety) })
 	);
 	const restartText = $derived(
 		`${t('banner.restart', {
@@ -69,12 +80,19 @@
 			.join(' ')
 	);
 
-	// A cleared fault removes the banner and its button. The outcome stays after the banners,
-	// and the focus goes to it.
-	async function onClearFault(): Promise<void> {
-		await clearFault.run({ name: 'clear_fault' });
-		if (!doc.safety.fault_latched) outcome?.focus();
-	}
+	// A cleared fault removes the banner and its button: this command, a sign-in, or a state
+	// from the stream after an other client cleared it. If the focus was in the banner, it goes
+	// to the outcome (after the banners) if it has a text, else to the heading of the place.
+	// Else it goes to <body>, and a keyboard or screen reader user loses the place.
+	let faultShown = false;
+	$effect(() => {
+		const shown = list.includes('fault');
+		if (faultShown && !shown && document.activeElement === document.body) {
+			const text = outcome?.textContent.trim() ?? '';
+			(text !== '' ? outcome : document.getElementById('dashboard-title'))?.focus();
+		}
+		faultShown = shown;
+	});
 
 	// Show the AUTO panel and put the focus on its radio. Nothing is sent (D13).
 	async function setUpAuto(): Promise<void> {
@@ -109,17 +127,19 @@
 			{#if b === 'inhibited'}
 				<section class="banner danger" aria-labelledby="banner-inhibited">
 					<h2 id="banner-inhibited">{t('inhibited.title')}</h2>
-					<p role="alert">{t('inhibited.text')}</p>
+					<p role="alert">
+						{stale ? t('inhibited.text_stale', { time: at }) : t('inhibited.text')}
+					</p>
 				</section>
 			{:else if b === 'fault'}
 				<section class="banner danger" aria-labelledby="banner-fault">
 					<h2 id="banner-fault">{t('fault.title')}</h2>
-					<p role="alert">{t('fault.stopped', { cause: faultCause(doc.safety) })}</p>
+					<p role="alert">{faultText}</p>
 					<div>
 						<button
 							type="button"
 							disabled={stale || clearFault.busy}
-							onclick={() => void onClearFault()}
+							onclick={() => void clearFault.run({ name: 'clear_fault' })}
 						>
 							{t('fault.clear')}
 						</button>
@@ -127,7 +147,9 @@
 				</section>
 			{:else if b === 'print'}
 				<section class="banner notice" aria-labelledby="banner-print">
-					<h2 id="banner-print">{t('banner.print_title')}</h2>
+					<h2 id="banner-print">
+						{stale ? t('banner.print_title_stale') : t('banner.print_title')}
+					</h2>
 					<p>{printText}</p>
 					<div>
 						<button type="button" onclick={() => void setUpAuto()}>

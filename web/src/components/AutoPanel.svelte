@@ -19,6 +19,7 @@
 	const id = $props.id();
 
 	const chamberTarget = $derived(doc.printer.chamber_target_available);
+	const saved = $derived(doc.params.auto.bed_preheat);
 	const helper = $derived(doc.printer.klipper_helper_present);
 	const armed = $derived(doc.mode === 'auto');
 
@@ -35,6 +36,14 @@
 	function build() {
 		// With a chamber target, AUTO keeps its remembered bed preheat (C7).
 		if (chamberTarget) return { name: 'auto' as const };
+		// The bed preheat is off: its target does not apply, and the field is disabled. The
+		// command keeps the remembered target. The schema needs a target also when it is off:
+		// with no remembered target, the minimum (it has no effect while the preheat is off).
+		if (!usePreheat) {
+			preheatError = null;
+			const keep = saved.target_c ?? PREHEAT_MIN_C;
+			return { name: 'auto' as const, bed_preheat: { enabled: false, target_c: keep } };
+		}
 		const c = checkNumber(preheatC, preheatRule, formatTemperature);
 		preheatError = c.ok ? null : c.error;
 		if (!c.ok) {
@@ -44,11 +53,23 @@
 		return { name: 'auto' as const, bed_preheat: { enabled: usePreheat, target_c: c.value } };
 	}
 
-	const saved = $derived(doc.params.auto.bed_preheat);
+	/**
+	 * The AUTO text. A printer that is not connected sends no values, so chamber_target_available
+	 * is false: that does not tell if the printer sends a chamber target (D33).
+	 */
+	const text = $derived(
+		doc.printer.state === 'not_configured'
+			? t('auto.no_printer')
+			: !doc.printer.source_connected
+				? t('auto.printer_offline')
+				: chamberTarget
+					? t('auto.chamber_target')
+					: t('auto.filament_zone')
+	);
 </script>
 
 <div class="panel">
-	<p>{chamberTarget ? t('auto.chamber_target') : t('auto.filament_zone')}</p>
+	<p>{text}</p>
 	{#if armed && doc.status.follow !== 'none'}
 		<p>{t(FOLLOW_KEYS[doc.status.follow])}</p>
 	{/if}
@@ -80,6 +101,7 @@
 				min={preheatRule.min}
 				max={preheatRule.max}
 				step={0.5}
+				disabled={!usePreheat}
 				error={preheatError}
 				bind:value={preheatC}
 				bind:input={preheatInput}

@@ -58,6 +58,7 @@ All by Anya, 2026-12-05.
 - D30. A radio of the mode control never sends a command. The arrow keys move the selection of a radio group, so a keyboard person can go past Off by accident (WCAG 3.2.2, On Input). "Turn off" is the one control that stops a mode, with one name. The panels have no stop button: "Turn AUTO off" and "Stop drying" are not used. (Agent decision 2026-12-05, phase S. Changed S5, S7 and S8.)
 - D31. The Manual presets are the temperatures of the classic page: 50, 55, 60 and 65 °C. Names of filaments do not fit Manual: the zone table gives PLA and PETG no chamber heat, and the Manual target starts at 30 °C. A preset above the maximum target is not shown. v3 has no route for the custom presets of `/api/v2/presets`. (Agent decision 2026-12-05, phase S.)
 - D32. If a mode or a run is active, each start asks first in a `<dialog>`, also a start of the same mode. Example: a Manual run has 10 hours left, and one tap on "Start Manual heat" starts a new 2-hour run. "Turn off" is never disabled, also while it sends, because `off` is idempotent. A command stops after 10 s with "The heater did not answer". After a later state, the result or the error goes away. Only the newest send of a control shows its outcome. (Agent decision 2026-12-05, from the review after S5.)
+- D33. If the printer source is not connected, the page does not read `printer.chamber_target_available`: it is false because the source sends no values. The AUTO text then tells both cases (a chamber target, else the filament zone), and the bed preheat stays visible. v3 already has `source_connected` and `printer.state`, so the API needs only a clearer description of the field, not a new field. A remembered availability from an earlier connection is also a guess: the printer or its firmware can change while it is offline. (Agent decision 2026-12-06, from the owner review of phase S.)
 
 ## Feature parity
 
@@ -528,7 +529,7 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
 
 - **Change:** The chamber temperature large, then four rows with labels: Mode, Action, Target (with its source), Reason. Use the C4 fields only. The action line is in a `role="status"` element. A timed run shows its end as a clock time and the time left.
   - Done: the C2 host program writes the fixture `off_printing`: mode Off, and PrusaLink prints ASA with a chamber target of 60 °C.
-  - Done: the target row shows `effective_c` with its source, for example "60 °C, from the chamber target of the printer". `effective_c` is the target that the heater uses now. A target of 0 or `none` shows "No target". While the heater heats, the reason is "None".
+  - Done: the target row shows `effective_c` with its source, for example "60 °C, from the chamber target of the printer". `effective_c` is the target that the heater uses now. A target of 0 or `none` shows "No target". While the heater heats, the reason is "Nothing stops the heat." (changed after phase S: the word "None" was not clear).
   - Done: the row "Run ends" shows the end time and the time left (`src/lib/run.ts`). The start of the calculation is the receive time of the document. The mock sends a fixed `remaining_s`, so a unit test checks the countdown.
   - Done: a sensor with no reading shows the cause, for example "No reading: the sensor is not connected."
 - **Acceptance:** For each fixture, a Playwright test reads the four rows by label.
@@ -582,6 +583,7 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
   - Done: while AUTO is armed, the panel shows "AUTO is armed." and the bed preheat values, with no second "Arm AUTO". At each arm, the policy sets the heater target to 0, so a second arm can stop heat for one tick.
   - Done: the C2 host program writes the fixtures `off_klipper` (no chamber target) and `off_klipper_helper`.
   - Done: a panel can hide its start button, and the outcome of the start stays. Thus "AUTO armed." stays after the arm.
+  - Done after phase S: if the bed preheat is off, its target field is disabled and does not block "Arm AUTO". The command sends the remembered target. A printer source that is not connected or not set up has its own text (D33).
 - **Acceptance:** The chamber-target fixture shows "Arm AUTO" and no text "bed preheat".
 - **Test first:** That fixture test.
 - **Depends on:** S5, C3. **Size:** S.
@@ -612,6 +614,7 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
   - Done: the restart banner has the button "Hide" for this boot. After 30 min of uptime, it goes away.
   - Done: the first-heat banner links to the classic page. The settings place of the new page has no sensors group yet (phase F).
   - Done: the stale banner has "Try again", and it polls at once. With the sign-in form, it is not shown.
+  - Done after phase S: with stale data, a banner tells the last known state in the past tense. Example: "At 9:30 PM, the printer printed ASA, and the heater was Off." The fault banner can go away with the focus in it. Then the focus goes to the outcome of "Clear fault", or to the heading of the place.
   - Done: `lib/attention.ts` gives the banners of a state. A unit test checks each fixture. The C2 host program writes the fixtures `restarted` and `first_heat_wrong_roles`.
 - **Acceptance:** A state with no attention shows no banner.
 - **Test first:** The fixture "Off while the printer prints" expects the print banner.
@@ -621,6 +624,7 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
 
 - **Change:** A plain SVG chart. The chamber and the target (a step line) on one axis. The PTC as a number, or on a second axis behind a toggle. Clock times on the time axis. A text summary, for example "Since 21:30: 27.1 to 48.9 °C, rising".
   - Done: the card "Temperature" shows the last 30 min of this page. The page keeps the samples in memory, and a new `boot_id` clears them. The PTC is a number ("Heater element: 90.2 °C"), with no toggle. The chamber line is solid and the target line is dashed, with a text key, so the color is not the only sign. The SVG is hidden from a screen reader: the summary has the same data.
+  - Done after phase S: the target line holds its last value until now, and a target line shorter than 12 px is a short mark. A part of the chamber line with one sample is a dot. Before, the first sample of a page drew no line.
   - Done: on the dev server, the mock moves the chamber and the PTC toward their values, so that the chart shows a line. The Playwright mode `batch` keeps the fixture values.
 - **Acceptance:** The summary changes with the data.
 - **Test first:** A unit test of the scale: a PTC of 95 °C does not change the chamber axis.

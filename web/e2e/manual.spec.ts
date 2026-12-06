@@ -64,3 +64,15 @@ test('a Manual run over AUTO shows that AUTO starts again after it', async ({ pa
 	await openFixture(page, network, 'off');
 	await expect(statusRow(page, 'After the run')).toHaveCount(0);
 });
+
+test('a preset above the maximum target is not shown', async ({ page, network }) => {
+	await openFixture(page, network, 'off', {
+		edit: (s) => {
+			s.target.maximum_c = 60;
+		}
+	});
+	await page.getByRole('radio', { name: 'Manual', exact: true }).check();
+	const presets = page.getByRole('group', { name: 'Fill in the target' });
+	await expect(presets.getByRole('button')).toHaveText(['50°C', '55°C', '60°C']);
+	await expect(page.getByText('30°C to 60°C')).toBeVisible();
+});

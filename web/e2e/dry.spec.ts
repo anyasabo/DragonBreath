@@ -32,3 +32,22 @@ test('hours above 12 show the range', async ({ page, network }) => {
 	await expect(page.getByText('Enter a value from 1 to 12.')).toBeVisible();
 	expect(bodies).toEqual([]);
 });
+
+test('a preset target above the maximum target becomes the maximum', async ({ page, network }) => {
+	await openFixture(page, network, 'off', {
+		edit: (s) => {
+			s.target.maximum_c = 60;
+		}
+	});
+	const bodies = commandBodies(page);
+	await page.getByRole('radio', { name: 'Dry', exact: true }).check();
+	const presets = page.getByRole('group', { name: 'Fill in the values for a filament' });
+	await expect(presets.getByRole('button', { name: 'ABS 70°C, 4 hours' })).toHaveCount(0);
+	await presets.getByRole('button', { name: 'ABS 60°C, 4 hours', exact: true }).click();
+	await expect(page.getByLabel('Target', { exact: true })).toHaveValue('60');
+	await presets.getByRole('button', { name: 'PETG 60°C, 4 hours', exact: true }).click();
+	await expect(page.getByLabel('Target', { exact: true })).toHaveValue('60');
+	await page.getByRole('button', { name: 'Start drying' }).click();
+	await expect(page.getByText('Drying started.')).toBeVisible();
+	expect(bodies[0]?.command).toEqual({ name: 'dry', target_c: 60, hours: 4 });
+});

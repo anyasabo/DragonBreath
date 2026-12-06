@@ -18,6 +18,9 @@ body {
 	font-family: system-ui, sans-serif;
 	font-size: 1rem;
 	line-height: 1.5;
+	/* With large text, a word that is wider than its box breaks. Without it, the longest word
+	   sets the minimum width of each grid column, and the page scrolls sideways (WCAG 1.4.4). */
+	overflow-wrap: anywhere;
 }
 
 h1,
@@ -59,6 +62,9 @@ input,
 select {
 	font: inherit;
 	color: inherit;
+	/* A native field is about 20 characters wide. With large text, it must not be wider than
+	   the phone (WCAG 1.4.4). */
+	max-width: 100%;
 }
 
 button {
@@ -94,8 +100,10 @@ input[type='text'] {
 }
 
 /* A group of fields with a visible legend (a settings form). */
+/* min-width: 0: the browser gives a fieldset min-content as its minimum width. */
 fieldset {
 	display: grid;
+	min-width: 0;
 	gap: 0.75rem;
 	margin: 0;
 	padding: 0.75rem 1rem 1rem;

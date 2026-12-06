@@ -808,6 +808,17 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
 - **Acceptance:** Each failure has a fix or a new item.
 - **Test first:** Not applicable: automatic tools find only a part of the barriers.
 - **Depends on:** A1. **Size:** S.
+- Done (an agent, 2026-12-06): the keyboard, the accessibility tree, the reflow, the text at 200 %, reduced motion, forced colors, the target sizes and the contrast. The results are in `web/ACCESSIBILITY.md`. Two failures, each with a fix and a test:
+  - Text at 200 % on a phone made the page up to 130 px wider than the screen. The grid columns used `auto` and `1fr`, and their minimum was the widest content. Now the columns can shrink, and a long word breaks.
+  - In forced colors, each link of the side menu of Settings had the bar of the current section, because a transparent border shows there.
+- Owner checklist: an agent cannot do these checks. Do them with a real device and a real screen reader, then write the date, the device and the result in `web/ACCESSIBILITY.md`.
+  - [ ] VoiceOver on an iPhone (Safari) and TalkBack on Android (Chrome): open the dashboard. The screen reader reads the mode, the action, the target and the reason. A change of the action (for example "Heating") is read once, not at each update.
+  - [ ] With the screen reader, select Dry, then start a run: the dialog is read with its title and its text, the focus goes into it, and after "Cancel" the focus goes back to the button.
+  - [ ] With the screen reader, a failed command (for example the heater refuses): its error is read.
+  - [ ] NVDA with Firefox or Chrome on Windows: open Settings, then a section. The heading of the section is read. Edit a field and save: "Saved." is read. A save error is read.
+  - [ ] NVDA: a link to a group (the first-heat banner, "Set up AUTO") puts the focus on the heading of the group, and NVDA reads it.
+  - [ ] Windows with a contrast theme (forced colors): the current section in the side menu, the selected mode, the focus and the disabled fields are visible.
+  - [ ] Android with the largest font size and display size: the page has no horizontal scroll, and the bottom bar does not cover the focused control.
 
 ## Phase T: translation
 

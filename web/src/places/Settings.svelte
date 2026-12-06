@@ -272,6 +272,7 @@
 	.classic,
 	.section {
 		display: grid;
+		grid-template-columns: minmax(0, 1fr);
 		gap: 1rem;
 		align-items: start;
 	}
@@ -328,9 +329,10 @@
 	}
 
 	/* The side menu: the current section has bold text and a bar, not color alone. */
+	/* The other links have no border, but the same space: forced colors show a transparent
+	   border in the text color, and then each link has the bar. */
 	.side a {
-		padding: 0 0.75rem;
-		border-left: 0.25rem solid transparent;
+		padding: 0 0.75rem 0 1rem;
 		border-radius: 0.25rem;
 	}
 
@@ -339,7 +341,8 @@
 	}
 
 	.side a[aria-current='page'] {
-		border-left-color: var(--accent);
+		padding-left: 0.75rem;
+		border-left: 0.25rem solid var(--accent);
 		background: var(--surface);
 	}
 

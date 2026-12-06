@@ -136,7 +136,7 @@
 
 	dl > div {
 		display: grid;
-		grid-template-columns: 7rem 1fr;
+		grid-template-columns: minmax(0, 7rem) minmax(0, 1fr);
 		gap: 1rem;
 		padding: 0.5rem 0;
 		border-top: 1px solid var(--border);

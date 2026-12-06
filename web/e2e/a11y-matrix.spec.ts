@@ -258,3 +258,34 @@ test('focus not obscured: on a phone, the bottom bar never covers the focused co
 		expect(covered, `covered controls on ${hash || '#/'}`).toEqual([]);
 	}
 });
+
+// WCAG 1.4.4: the text at 200 % without a loss of content. A browser zoom also makes the
+// viewport smaller (the 320 px rows above). The font size setting of a browser or of Android
+// makes only the text larger. The emulation: the root font size 200 % on a phone.
+test('text at 200 % on a phone: no horizontal scroll, the bottom bar fits', async ({
+	page,
+	network
+}) => {
+	await page.setViewportSize({ width: 390, height: 844 });
+	await openFixture(page, network, 'off_klipper');
+	const sections = ['heating', 'sensors', 'network', 'security', 'device', 'log'];
+	for (const hash of ['', '#/settings', ...sections.map((s) => `#/settings/${s}`)]) {
+		await page.goto(`/${hash}`);
+		await expect(page.getByRole('heading', { level: 2 }).first()).toBeVisible();
+		await expect(page.getByText('Loading the settings of the heater…')).toHaveCount(0);
+		await page.evaluate(() => {
+			document.documentElement.style.fontSize = '200%';
+		});
+		const wide = await page.evaluate(() => {
+			const width = document.documentElement.clientWidth;
+			return (
+				[...document.querySelectorAll('body *')]
+					.filter((el) => el.getBoundingClientRect().right > width + 1)
+					// The outermost element that is too wide, not each of its children.
+					.filter((el) => (el.parentElement?.getBoundingClientRect().right ?? 0) <= width + 1)
+					.map((el) => `${el.tagName} "${el.textContent.trim().slice(0, 30)}"`)
+			);
+		});
+		expect(wide, `elements wider than the phone at ${hash || '#/'}`).toEqual([]);
+	}
+});

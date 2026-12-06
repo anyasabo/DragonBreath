@@ -65,7 +65,7 @@
 	}
 
 	input {
-		width: 8rem;
+		width: min(8rem, 100%);
 	}
 
 	.error {

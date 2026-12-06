@@ -265,3 +265,25 @@ for (const viewport of [PHONE, DESKTOP]) {
 		}
 	});
 }
+
+// Forced colors (Windows contrast themes) show a transparent border in the text color. Only
+// the current section may have the bar of the side menu, or each link has it.
+test('forced colors: only the current section has the bar of the side menu', async ({ page }) => {
+	await page.emulateMedia({ forcedColors: 'active' });
+	await page.setViewportSize(DESKTOP);
+	await page.goto('/#/settings/sensors');
+	const side = page.locator('nav.side');
+	const bars = await side
+		.getByRole('link')
+		.evaluateAll((links) =>
+			links.map((a) => `${a.textContent.trim()}: ${getComputedStyle(a).borderLeftStyle}`)
+		);
+	expect(bars).toEqual([
+		'Heating: none',
+		'Sensors: solid',
+		'Network: none',
+		'Security: none',
+		'Device and firmware: none',
+		'Log: none'
+	]);
+});

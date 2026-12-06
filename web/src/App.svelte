@@ -94,8 +94,11 @@
 		font-size: 1.25rem;
 	}
 
+	/* minmax(0, 1fr): the widest content (a long word in large text) does not make the column
+	   wider than the screen. The content wraps in it (WCAG 1.4.4, 1.4.10). */
 	main {
 		display: grid;
+		grid-template-columns: minmax(0, 1fr);
 		gap: 1rem;
 		padding-bottom: 2rem;
 	}
@@ -148,8 +151,14 @@
 			border-top: 1px solid var(--border);
 		}
 
+		/* Each place gets half of the bar. With large text, a long name breaks, and the bar
+		   stays as wide as the screen (WCAG 1.4.4). */
 		nav a {
 			flex: 1;
+			min-width: 0;
+			padding: 0 0.25rem;
+			overflow-wrap: anywhere;
+			text-align: center;
 		}
 
 		main {

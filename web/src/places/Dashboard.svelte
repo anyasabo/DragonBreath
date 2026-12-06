@@ -93,15 +93,17 @@
 		font-weight: 600;
 	}
 
+	/* minmax(0, 1fr) as in main (App.svelte): large text wraps in the column. */
 	.columns {
 		display: grid;
+		grid-template-columns: minmax(0, 1fr);
 		gap: 1rem;
 		align-items: start;
 	}
 
 	@media (min-width: 56rem) {
 		.columns {
-			grid-template-columns: 1fr 1fr;
+			grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
 		}
 	}
 </style>

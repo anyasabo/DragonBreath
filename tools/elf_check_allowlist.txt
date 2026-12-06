@@ -47,7 +47,8 @@ zones_load nvs_get_u8 1  # blocking
 zones_load nvs_open 1  # blocking
 db_klipper_mqtt_tick __extendsfdf2 1  # double
 pb_heater_set_target_c __extendsfdf2 2  # double
-publish_state __extendsfdf2 3  # double
+pb_ha_state_json __extendsfdf2 1  # double: pb_ha_fmt.c formats the HA state (I1), as publish_state did
+temp_text.constprop.0 __extendsfdf2 1  # double: pb_ha_fmt.c, the same
 publish_telemetry __extendsfdf2 4  # double
 adc_cali_raw_to_voltage (indirect) 1  # indirect
 esp_event_loop_run (indirect) 3  # indirect
@@ -140,7 +141,9 @@ outbox_enqueue calloc 1  # malloc
 outbox_enqueue heap_caps_malloc 1  # malloc
 db_klipper_mqtt_tick snprintf 1  # printf
 dc_evlog_add vsnprintf 1  # printf
-publish_state snprintf 4  # printf
+publish_state snprintf 1  # printf
+pb_ha_state_json snprintf 1  # printf: pb_ha_fmt.c formats the HA state (I1)
+temp_text.constprop.0 snprintf 1  # printf: pb_ha_fmt.c, the same
 publish_telemetry snprintf 6  # printf
 set_power_on snprintf 1  # printf
 # ESP-IDF v6.1.1 (2026-11-22). All are fault paths:

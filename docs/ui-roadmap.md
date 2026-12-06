@@ -743,6 +743,7 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
 - **Acceptance:** A unit test finds each named test in `web/e2e/`.
 - **Test first:** A row that names a missing test fails the unit test.
 - **Depends on:** F1 to F8. **Size:** S.
+- Done: `web/PARITY.md` has the table, with a column of tests. `web/scripts/parity.test.ts` reads it and finds each named test in `web/e2e/`. A row that stays and names no test fails the check. The table splits two rows of the roadmap table: "Safety" and "Filtration band", and the device maintenance (restart, factory reset).
 
 ## Phase A: accessibility verification
 

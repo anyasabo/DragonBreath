@@ -1,5 +1,6 @@
-// T2: numbers, units and times in the locale of the browser (navigator.languages). The text
-// stays English: the catalog has one language (D14). The unit °C or °F is a device setting.
+// T2 (D42): numbers and times in the region of the browser (navigator.languages). The words
+// stay English, also the words of Intl ("hr"): the catalog has one language (D14). The unit
+// °C or °F is a device setting.
 import { expect, openFixture, test } from './fixtures';
 
 test.describe('a browser in German', () => {
@@ -13,8 +14,15 @@ test.describe('a browser in German', () => {
 			}
 		});
 		const status = page.getByRole('region', { name: 'Status' });
-		await expect(status.getByText('48,9 °C', { exact: true })).toBeVisible();
+		await expect(status.getByText('48,9°C', { exact: true })).toBeVisible();
 		await expect(page.getByText(/^Since 15:0\d: /)).toBeVisible();
+	});
+
+	test('a duration of Intl stays English in an English sentence', async ({ page, network }) => {
+		await openFixture(page, network, 'dry');
+		const status = page.getByRole('region', { name: 'Status' });
+		await expect(status.getByText(/\(3 hrs, 0 mins left\)/)).toBeVisible();
+		await expect(status.getByText(/Std\./)).toHaveCount(0);
 	});
 });
 

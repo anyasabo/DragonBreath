@@ -18,8 +18,11 @@ const p = (key: MessageKey): string => {
 	return pseudoText(typeof m === 'string' ? m : m.other);
 };
 
-/** The texts that Intl makes (en-US): units and the clock. */
-const INTL = ['°C', '°F', 'AM', 'PM', 'hr', 'min', 'sec'];
+/** The texts that Intl makes (en-US): units, the clock and the names of the months. */
+const MONTHS = Array.from({ length: 12 }, (_, m) =>
+	new Intl.DateTimeFormat('en-US', { month: 'short' }).format(new Date(2026, m, 1))
+);
+const INTL = ['°C', '°F', 'AM', 'PM', 'hr', 'min', 'sec', ...MONTHS];
 
 /**
  * The words that are not text of the catalog: the filament names of the Dry presets (the same
@@ -152,7 +155,10 @@ test('the list of Settings and each section', async ({ page, network }) => {
 		await page.goto(`/#/settings${hash === '' ? '' : `/${hash}`}`);
 		await expect(page.getByRole('heading', { level: 2 }).first()).toBeVisible();
 		await expect(page.getByText(p('settings.loading'))).toHaveCount(0);
-		if (hash === 'log') await page.getByRole('button', { name: p('log.show') }).click();
+		if (hash === 'log') {
+			await page.getByRole('button', { name: p('log.show') }).click();
+			await expect(page.getByRole('table')).toBeVisible();
+		}
 		await checkPage(page, `settings ${hash}`);
 	}
 });

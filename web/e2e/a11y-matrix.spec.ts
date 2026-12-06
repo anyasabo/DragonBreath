@@ -262,10 +262,7 @@ test('focus not obscured: on a phone, the bottom bar never covers the focused co
 // WCAG 1.4.4: the text at 200 % without a loss of content. A browser zoom also makes the
 // viewport smaller (the 320 px rows above). The font size setting of a browser or of Android
 // makes only the text larger. The emulation: the root font size 200 % on a phone.
-test('text at 200 % on a phone: no horizontal scroll, the bottom bar fits', async ({
-	page,
-	network
-}) => {
+test('text at 200 % on a phone: no element is wider than the screen', async ({ page, network }) => {
 	await page.setViewportSize({ width: 390, height: 844 });
 	await openFixture(page, network, 'off_klipper');
 	const sections = ['heating', 'sensors', 'network', 'security', 'device', 'log'];

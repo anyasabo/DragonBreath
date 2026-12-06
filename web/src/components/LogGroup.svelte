@@ -73,7 +73,8 @@
 					{#each rows as row, i (i)}
 						<tr>
 							<td><time datetime={row.time.toISOString()}>{clock.format(row.time)}</time></td>
-							<td>{row.message}</td>
+							<!-- A log line is English text of the firmware (D41). -->
+							<td lang="en">{row.message}</td>
 						</tr>
 					{/each}
 				</tbody>

@@ -32,7 +32,7 @@ export default defineConfig({
 			reuseExistingServer: false
 		},
 		{
-			command: `npx vite preview --mode pseudo --port ${String(pseudoPort)} --outDir dist-pseudo`,
+			command: `npx vite preview --mode pseudo --port ${String(pseudoPort)}`,
 			url: `http://127.0.0.1:${String(pseudoPort)}/`,
 			reuseExistingServer: false
 		}

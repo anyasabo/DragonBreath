@@ -155,9 +155,14 @@
 			}
 			return;
 		}
+		const waited = waitingFor === key;
 		shown = key;
 		waitingFor = null;
 		void tick().then(() => {
+			// After a wait, the person can be in a field already: do not take the focus away.
+			const active = document.activeElement;
+			const free = active === null || active === document.body || active.id === 'section-title';
+			if (waited && !free) return;
 			// A group that is not in the section (an unknown id): the heading of the section.
 			const heading = group === null ? null : document.getElementById(`${group}-title`);
 			(heading ?? document.getElementById('section-title'))?.focus();

@@ -109,6 +109,7 @@
 					{t('banner.retry')}
 				</button>
 			</div>
+			<p role="status">{prov.busy ? t('network.loading') : ''}</p>
 		{:else}
 			<p role="status">{t('network.loading')}</p>
 		{/if}

@@ -5,6 +5,7 @@
 	import { formatCelsius } from '../lib/format';
 	import { DeviceValues } from '../lib/draft';
 	import { t, type MessageKey } from '../lib/i18n';
+	import { ADVICE_KEYS, FIRST_HEAT_STORED_KEYS } from '../lib/labels';
 	import {
 		changed,
 		checkNumbers,
@@ -47,12 +48,6 @@
 		Key,
 		{ label: MessageKey; sensor: 'chamber' | 'ptc'; reading: MessageKey; none: MessageKey }
 	>;
-	const STORED = {
-		unknown: 'sensors.stored_unknown',
-		pass: 'sensors.stored_pass',
-		wrong_roles: 'sensors.stored_wrong_roles',
-		no_rise: 'sensors.stored_no_rise'
-	} as const satisfies Record<Schemas['FirstHeatStored'], MessageKey>;
 
 	let values: Record<Key, number | null> = $state({ chamber_offset_c: null, ptc_offset_c: null });
 	let errors: Partial<Record<Key, string>> = $state({});
@@ -167,9 +162,9 @@
 	<fieldset>
 		<legend>{t('sensors.first_heat')}</legend>
 		{#if doc !== null}
-			<p>{t(STORED[doc.first_heat.stored])}</p>
-			{#if doc.first_heat.advice_code === 'check_plugs_then_swap'}
-				<p>{t('sensors.advice')}</p>
+			<p>{t(FIRST_HEAT_STORED_KEYS[doc.first_heat.stored])}</p>
+			{#if doc.first_heat.advice_code !== null}
+				<p>{t(ADVICE_KEYS[doc.first_heat.advice_code])}</p>
 			{/if}
 		{/if}
 		<div class="actions">

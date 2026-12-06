@@ -267,7 +267,9 @@ for (const viewport of [PHONE, DESKTOP]) {
 }
 
 // Forced colors (Windows contrast themes) show a transparent border in the text color. Only
-// the current section may have the bar of the side menu, or each link has it.
+// the current section may have the bar of the side menu, or each link has it. Headless Chromium
+// does not draw the system colors, so the test reads the CSS rule, not the pixels: it fails on
+// a transparent border of the other links. The owner checklist of A3 has a real contrast theme.
 test('forced colors: only the current section has the bar of the side menu', async ({ page }) => {
 	await page.emulateMedia({ forcedColors: 'active' });
 	await page.setViewportSize(DESKTOP);
@@ -286,4 +288,57 @@ test('forced colors: only the current section has the bar of the side menu', asy
 		'Device and firmware: none',
 		'Log: none'
 	]);
+});
+
+test('a link to the zones: if the person is in a field before the zones load, the focus stays', async ({
+	page,
+	network
+}) => {
+	await openFixture(page, network, 'off_klipper');
+	let release = (): void => undefined;
+	const gate = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	network.use(
+		http.get(`${test.info().project.use.baseURL ?? ''}/api/v3/zones`, async () => {
+			await gate;
+			return undefined;
+		})
+	);
+	await page.goto('/#/settings/heating/zones');
+	const field = page.getByLabel('Maximum target', { exact: true });
+	await field.focus();
+	release();
+	await expect(page.getByRole('region', { name: 'Filament zones' })).toBeVisible();
+	await expect(field).toBeFocused();
+});
+
+test('a failed load of the Network section: one alert, and a status during the retry', async ({
+	page,
+	network
+}) => {
+	let fail = true;
+	let release = (): void => undefined;
+	const gate = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	network.use(
+		http.get(`${test.info().project.use.baseURL ?? ''}/api/v1/provisioning`, async () => {
+			if (fail) return HttpResponse.json({ error: 'busy' }, { status: 503 });
+			await gate;
+			return undefined;
+		})
+	);
+	await page.goto('/#/settings/network');
+	const main = page.getByRole('main');
+	await expect(main.getByRole('alert')).toHaveCount(1);
+	fail = false;
+	await page
+		.getByRole('region', { name: 'Wi-Fi and access point' })
+		.getByRole('button', { name: 'Try again' })
+		.click();
+	await expect(main.getByText('Loading the network settings of the heater…')).toBeVisible();
+	await expect(main.getByText('Loading the printer settings of the heater…')).toBeVisible();
+	release();
+	await expect(main.getByRole('alert')).toHaveCount(0);
 });

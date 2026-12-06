@@ -117,14 +117,16 @@
 		<p>{t('services.load_help')}</p>
 		<!-- The section Network starts the load (D40). After a failure, the person can try again. -->
 		{#if prov.error !== null}
-			<p role="alert">{prov.error}</p>
+			<!-- The group Wi-Fi above announces the same error. -->
+			<p>{prov.error}</p>
 			<div>
 				<button type="button" disabled={prov.busy} onclick={() => void prov.load()}>
 					{t('banner.retry')}
 				</button>
 			</div>
+			<p role="status">{prov.busy ? t('services.loading') : ''}</p>
 		{:else}
-			<p role="status">{t('network.loading')}</p>
+			<p role="status">{t('services.loading')}</p>
 		{/if}
 	{:else if prov.product === null}
 		<p role="alert">{t('services.unreadable')}</p>

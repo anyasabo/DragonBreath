@@ -18,9 +18,9 @@ body {
 	font-family: system-ui, sans-serif;
 	font-size: 1rem;
 	line-height: 1.5;
-	/* With large text, a word that is wider than its box breaks. Without it, the longest word
-	   sets the minimum width of each grid column, and the page scrolls sideways (WCAG 1.4.4). */
-	overflow-wrap: anywhere;
+	/* With large text, a word that is wider than its box breaks (WCAG 1.4.4). The grid columns
+	   use minmax(0, 1fr), so the longest word does not set their width. */
+	overflow-wrap: break-word;
 }
 
 h1,
@@ -103,6 +103,7 @@ input[type='text'] {
 /* min-width: 0: the browser gives a fieldset min-content as its minimum width. */
 fieldset {
 	display: grid;
+	grid-template-columns: minmax(0, 1fr);
 	min-width: 0;
 	gap: 0.75rem;
 	margin: 0;

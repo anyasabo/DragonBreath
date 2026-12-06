@@ -90,3 +90,16 @@ export const BOOT_RESULT_KEYS = {
 	auto_blocked_inhibited: 'boot.auto_blocked_inhibited',
 	auto_skipped_unclean_reset: 'boot.auto_skipped_unclean_reset'
 } as const satisfies Record<Schemas['BootModeResult'], MessageKey>;
+
+/** The result of the first-heat check that the device stored (C7). */
+export const FIRST_HEAT_STORED_KEYS = {
+	unknown: 'sensors.stored_unknown',
+	pass: 'sensors.stored_pass',
+	wrong_roles: 'sensors.stored_wrong_roles',
+	no_rise: 'sensors.stored_no_rise'
+} as const satisfies Record<Schemas['FirstHeatStored'], MessageKey>;
+
+/** The advice of the first-heat check. */
+export const ADVICE_KEYS = {
+	check_plugs_then_swap: 'sensors.advice'
+} as const satisfies Record<Schemas['AdviceCode'], MessageKey>;

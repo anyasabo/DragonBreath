@@ -247,6 +247,7 @@ export const en = {
 	'services.unreadable':
 		'The heater sent printer settings that this page cannot read. Use the classic page.',
 	'services.saved_message': 'Saved. The heater says: {message}',
+	'services.loading': 'Loading the printer settings of the heater…',
 	'services.searching': 'Searching…',
 	'services.none_found': 'The search found no printer.',
 	'services.use': 'Use {name} ({detail})',

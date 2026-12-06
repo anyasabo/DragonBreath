@@ -8,10 +8,14 @@ import { describe, expect, test } from 'vitest';
 import { parse } from 'yaml';
 import { ERROR_KEYS } from './command.svelte';
 import { faultCause } from './fault';
+import { t } from './i18n';
+import { settingErrorText } from './settings';
 import { en } from './i18n/en';
 import {
 	ACTION_KEYS,
+	ADVICE_KEYS,
 	BOOT_RESULT_KEYS,
+	FIRST_HEAT_STORED_KEYS,
 	FOLLOW_KEYS,
 	MODE_KEYS,
 	REASON_KEYS,
@@ -75,10 +79,22 @@ describe('a message for each code of the contract', () => {
 		['FollowStatus', FOLLOW_KEYS, ['none']],
 		['ResetReason', RESET_REASON_KEYS, []],
 		['BootModeResult', BOOT_RESULT_KEYS, []],
+		['FirstHeatStored', FIRST_HEAT_STORED_KEYS, []],
+		['AdviceCode', ADVICE_KEYS, []],
 		// `auth_failed` opens the sign-in form, which has its own text.
 		['ErrorCode', ERROR_KEYS, ['auth_failed']]
 	] as const)('%s', (schema, keys, silent) => {
 		expect(missingMessages(contract, schema, keys, silent)).toEqual([]);
+	});
+
+	// settingErrorText() has a generic text for an unknown constraint: a new code must not get it.
+	// `type` gets it on purpose: the page sends only values of the correct type.
+	test('SettingConstraint: each code has its own text', () => {
+		for (const code of codes(contract, 'SettingConstraint').filter((c) => c !== 'type')) {
+			const error = { error: 'invalid_setting', constraint: code, limit: 1 };
+			const text = settingErrorText(error as Parameters<typeof settingErrorText>[0], String);
+			expect(text, code).not.toBe(t('setting.invalid'));
+		}
 	});
 
 	// faultCause() is a switch with no default: a new code gives undefined.

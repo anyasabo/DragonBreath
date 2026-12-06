@@ -67,7 +67,8 @@ All by Anya, 2026-12-05.
 
 - D39. The UI file has a hard limit of 96 KiB after gzip, and no target. The 40 KiB target and the 64 KiB limit had no real constraint. The release image uses about 1.37 MB of the 1.97 MB app partition. The device sends the page with an ETag, so a browser loads it again only after a firmware change. The limit stops an accidental large increase. `mise run size:ui` prints the gzip size of the page and of its main parts. CI has no size report now. (Anya, 2026-12-06.)
 - D40. Settings has one page for each section, as in Home Assistant and Fluidd: Heating, Sensors, Network, Security, Device and firmware, Log. `#/settings` shows the list of the sections. `#/settings/SECTION` shows one section, and `#/settings/SECTION/GROUP` puts the focus on one group of it. On a phone, a section has a link back to the list. On a desktop, a side menu with the sections is next to the section. Each group keeps its own Save. Only the current section is on the page. An edit that is not saved goes away at a change of the section, as in Home Assistant. (Anya, 2026-12-06. The details are agent decisions, changed after the review of F10.)
-- D41. Two kinds of page text are not in the catalog. The first kind is the filament names of the Dry presets (`src/lib/presets.ts`), because they are the same in each language. The second kind is the labels of the product setup (D37), because they are English text of the device. Each element with a text of the device has `lang="en"`. If the page has another language, a screen reader then reads this text with an English voice (WCAG 3.1.2). The test of the pseudo build skips these elements. (Agent decision 2026-12-06, T1.)
+- D41. Two kinds of page text are not in the catalog. The first kind is the filament names of the Dry presets (`src/lib/presets.ts`), because they are the same in each language. The second kind is the English text of the device: the labels of the product setup (D37) and the lines of the firmware log. Each element with a text of the device has `lang="en"`. If the page has another language, a screen reader then reads this text with an English voice (WCAG 3.1.2). The test of the pseudo build skips these elements. (Agent decision 2026-12-06, T1.) Limit: the check removes each bracketed text with its values. A raw text in a value of a message (for example the English message of a v1 error in `network.refused`) is not found.
+- D42. The locale of `Intl` is English with the region of the first language of the browser, for example `en-DE` for `de-DE`. The region sets the decimal mark and the clock: "48,9°C" and "15:05". The language stays English, because `Intl` also writes words ("hr", "sec", "Dec") into the English sentences of the catalog (D14). With `de-DE`, a duration was "3 Std., 0 Min." in an English sentence. (Agent decision 2026-12-06, after the review of T3. It changes the T2 acceptance from "48,9 °C" to "48,9°C".)
 
 ## Feature parity
 
@@ -840,10 +841,10 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
 ### T2. Locales
 
 - **Change:** Use `navigator.languages` with English as the fallback. Convert to °F only for the display.
-- **Acceptance:** With `locale: "de-DE"`, a test finds "48,9 °C".
+- **Acceptance:** With `locale: "de-DE"`, a test finds "48,9°C" (changed by D42: the space came from the German locale).
 - **Test first:** The `de-DE` test.
 - **Depends on:** F5. **Size:** S.
-- Done: `src/lib/locale.ts` selects the first language of `navigator.languages` that `Intl` supports, else `en`. Each `Intl` format uses it: the temperatures, the times, the durations, the numbers in a message and the clock of the log. The plural form of a message stays English, because the text is English (D14). `e2e/locale.spec.ts`: `de-DE` shows "48,9 °C" and a 24-hour clock, `en-US` shows "48.9°C" and "AM".
+- Done: `src/lib/locale.ts` gives English with the region of the first language of `navigator.languages`, else `en` (D42). Each `Intl` format uses it: the temperatures, the times, the durations, the numbers in a message and the clock of the log. The plural form of a message stays English, because the text is English (D14). `e2e/locale.spec.ts`: `de-DE` shows "48,9°C", a 24-hour clock and "3 hrs, 0 mins left". `en-US` shows "48.9°C" and "AM".
 
 ### T3. A message for each code
 
@@ -854,6 +855,7 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
 - Done: `src/lib/codes.test.ts`. A copy of the contract with an extra action code fails. A map key that is not in `en.ts` also fails.
   - Most maps already have `satisfies Record<Schemas[…], MessageKey>`, so svelte-check fails for a new code. The map of the error codes is partial, because `auth_failed` opens the sign-in form. Before this test, a new error code showed only the HTTP status.
   - The codes with no text: `TargetSource.none`, `SensorStatus.ok`, `FollowStatus.none` and `ErrorCode.auth_failed`. The test names them.
+  - After the review: the test also covers `FirstHeatStored`, `AdviceCode` (a new advice code showed nothing) and `SettingConstraint` (a new constraint got the general text). The constraint `type` gets the general text, because the page sends only values of the correct type.
 
 ## Phase I: integrations
 

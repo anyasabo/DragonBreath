@@ -1,13 +1,16 @@
 <script lang="ts">
 	import { tick } from 'svelte';
 	import { get } from './api/client';
+	import ConfirmDialog from './components/ConfirmDialog.svelte';
 	import ConnectionStatus from './components/ConnectionStatus.svelte';
 	import { t } from './lib/i18n';
 	import { LiveState, type LiveSnapshot } from './lib/live';
 	import { browserDeps } from './lib/live-browser';
 	import { setLive } from './lib/context';
 	import { loadDisplayUnit } from './lib/unit.svelte';
-	import { PLACE_HREF, routeOf, type Route } from './lib/route';
+	import { LOCALE } from './lib/locale';
+	import { leavesSection, PLACE_HREF, routeOf, type Route } from './lib/route';
+	import { unsavedGroups } from './lib/unsaved.svelte';
 	import Dashboard from './places/Dashboard.svelte';
 	import Settings from './places/Settings.svelte';
 	import './styles/tokens.css';
@@ -29,19 +32,82 @@
 	});
 
 	let route: Route = $state(routeOf(location.hash));
+	/** The hash of `route`: the URL to restore after the back button and "Stay". */
+	let shownHash = location.hash;
 	const place = $derived(route.place);
+
+	// D40: a navigation that leaves a section of Settings with an edit that is not saved asks
+	// first. A link click (the side menu, the list, the places) stops before the URL changes.
+	// The back button changes the URL first: the page shows the section again with
+	// pushState, and "Discard" goes back once more. `allowed` is the hash that "Discard" lets
+	// through.
+	let askLeave: (() => Promise<boolean>) | undefined = $state();
+	let leaveGroups = $state('');
+	let asking = false;
+	let allowed: string | null = null;
+	const listFormat = new Intl.ListFormat(LOCALE, { type: 'conjunction' });
+
+	/** Ask "Discard the changes in GROUP?". After "Stay", the focus goes back to `opener`. */
+	async function confirmLeave(opener: Element | null): Promise<boolean> {
+		if (askLeave === undefined) return false;
+		leaveGroups = listFormat.format(unsavedGroups());
+		asking = true;
+		const ok = await askLeave();
+		asking = false;
+		if (!ok && opener instanceof HTMLElement) opener.focus();
+		return ok;
+	}
+
+	function mustAsk(hash: string): boolean {
+		return hash !== allowed && unsavedGroups().length > 0 && leavesSection(route, routeOf(hash));
+	}
+
+	function onLinkClick(e: MouseEvent): void {
+		if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)
+			return;
+		const link = e.target instanceof Element ? e.target.closest('a[href^="#"]') : null;
+		const href = link?.getAttribute('href') ?? null;
+		if (href === null || !mustAsk(href)) return;
+		e.preventDefault();
+		if (asking) return;
+		void confirmLeave(link).then((ok) => {
+			if (!ok) return;
+			allowed = href;
+			location.hash = href;
+		});
+	}
 
 	// After a change of the place, the focus goes to the heading of the new place, so that a
 	// screen reader tells it. A section of Settings puts the focus on its own heading (D40).
 	async function onHashChange(): Promise<void> {
+		if (mustAsk(location.hash)) {
+			const target = location.hash;
+			// The back button or a typed URL: show the section in the URL again. pushState
+			// fires no hashchange.
+			history.pushState(history.state, '', shownHash === '' ? '#/' : shownHash);
+			if (asking) return;
+			if (await confirmLeave(document.activeElement)) {
+				allowed = target;
+				history.back();
+			}
+			return;
+		}
+		allowed = null;
 		route = routeOf(location.hash);
+		shownHash = location.hash;
 		if (route.section !== null) return;
 		await tick();
 		document.getElementById(`${route.place}-title`)?.focus();
 	}
+
+	// D40: the tab closes or loads again with an edit that is not saved.
+	function onBeforeUnload(e: BeforeUnloadEvent): void {
+		if (unsavedGroups().length > 0) e.preventDefault();
+	}
 </script>
 
-<svelte:window onhashchange={() => void onHashChange()} />
+<svelte:window onhashchange={() => void onHashChange()} onbeforeunload={onBeforeUnload} />
+<svelte:document onclickcapture={onLinkClick} />
 
 <header>
 	<div class="bar">
@@ -69,6 +135,15 @@
 		<Dashboard {snap} {setup} />
 	{/if}
 </main>
+
+<ConfirmDialog
+	title={t('leave.title', { groups: leaveGroups })}
+	confirm={t('leave.discard')}
+	cancel={t('leave.stay')}
+	bind:ask={askLeave}
+>
+	<p>{t('leave.text')}</p>
+</ConfirmDialog>
 
 <style>
 	header {

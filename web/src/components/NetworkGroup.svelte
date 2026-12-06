@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { send } from '../api/client';
 	import { t } from '../lib/i18n';
+	import { trackUnsaved } from '../lib/unsaved.svelte';
 	import { ssidValid, wifiPasswordValid } from '../lib/provisioning';
 	import { v1ErrorText, type Provisioning } from '../lib/provisioning.svelte';
 	import ConfirmDialog from './ConfirmDialog.svelte';
@@ -39,6 +40,20 @@
 		apIp = ap.ip ?? '';
 		apMode = ap.ap_mode ?? 'temp';
 	});
+
+	// An edit that is not saved: the page asks before it leaves the section (D40). A save
+	// restarts the heater, so the fields do not go back to the values of the device after it.
+	trackUnsaved(
+		() => t('network.title'),
+		() =>
+			(wifiDone === null && (choice !== null || password !== '')) ||
+			(apDone === null &&
+				ap !== undefined &&
+				(apSsid !== (ap.ssid ?? '') ||
+					apIp !== (ap.ip ?? '') ||
+					apMode !== (ap.ap_mode ?? 'temp') ||
+					apPassword !== ''))
+	);
 
 	function strength(rssi: number): string {
 		if (rssi >= -60) return t('network.signal_strong');

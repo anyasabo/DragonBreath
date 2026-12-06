@@ -7,18 +7,20 @@
 	// closes, the browser puts the focus back on the control that opened it.
 	// `ask` is bound by the parent: it opens the dialog and gives true for the confirm button.
 	// With `word`, the confirm button works only after the person types the word (a factory
-	// reset, F5).
+	// reset, F5). `cancel` names the cancel button, for example "Stay" (D40).
 	let {
 		title,
 		confirm,
 		children,
 		word,
+		cancel: cancelText = t('confirm.cancel'),
 		ask = $bindable()
 	}: {
 		title: string;
 		confirm: string;
 		children: Snippet;
 		word?: string;
+		cancel?: string;
 		ask?: (() => Promise<boolean>) | undefined;
 	} = $props();
 
@@ -98,7 +100,7 @@
 				finish(false);
 			}}
 		>
-			{t('confirm.cancel')}
+			{cancelText}
 		</button>
 	</div>
 </dialog>

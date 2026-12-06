@@ -217,19 +217,6 @@ test('the keyboard opens a section, and Tab goes from its heading to its first f
 	await expect(page.getByLabel('Maximum target')).toBeFocused();
 });
 
-test('an edit that is not saved goes away with its section, as in Home Assistant', async ({
-	page
-}) => {
-	const patches = requestBodies(page, 'PATCH', '/api/v3/settings');
-	await page.goto('/#/settings/heating');
-	await page.getByLabel('Maximum target').fill('60');
-	await page.goto('/#/settings/device');
-	await expect(page.getByRole('region', { name: 'Device' })).toBeVisible();
-	await page.goBack();
-	await expect(page.getByLabel('Maximum target')).toHaveValue('70');
-	expect(patches).toEqual([]);
-});
-
 test('the first-heat banner opens the Sensors section', async ({ page, network }) => {
 	await openFixture(page, network, 'first_heat_wrong_roles');
 	await page.getByRole('link', { name: 'Open the sensor settings' }).click();

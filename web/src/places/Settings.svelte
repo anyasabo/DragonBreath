@@ -201,8 +201,8 @@
 	<h2 id="settings-title" tabindex="-1">{t('place.settings')}</h2>
 	{@render menu(false)}
 {/if}
-<!-- Only the current section is on the page: an edit that is not saved goes away with it, as
-     in Home Assistant (D40). A hidden section with an open modal dialog blocks the page. -->
+<!-- Only the current section is on the page (D40). A hidden section with an open modal dialog
+     blocks the page. Before the page leaves a section with an edit that is not saved, App asks. -->
 {#if section !== null}
 	<div class="layout">
 		{@render menu(true)}

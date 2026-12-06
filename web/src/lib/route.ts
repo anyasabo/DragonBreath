@@ -53,3 +53,16 @@ export function routeOf(hash: string): Route {
 export function sectionHref(section: Section, group?: string): string {
 	return `${PLACE_HREF.settings}/${section}${group === undefined ? '' : `/${group}`}`;
 }
+
+/**
+ * The navigation from `from` to `to` leaves the current section of Settings: to another
+ * section, to the list or to another place (D40). A link to a group of the same section does
+ * not leave it.
+ */
+export function leavesSection(from: Route, to: Route): boolean {
+	return (
+		from.place === 'settings' &&
+		from.section !== null &&
+		(to.place !== 'settings' || to.section !== from.section)
+	);
+}

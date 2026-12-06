@@ -9,6 +9,7 @@
 	import ConfirmDialog from './ConfirmDialog.svelte';
 	import SettingsGroup from './SettingsGroup.svelte';
 	import SignInForm from './SignInForm.svelte';
+	import { trackUnsaved } from '../lib/unsaved.svelte';
 
 	// The group "Security" (F7): the state of the control token and of the session of this
 	// browser (GET /api/v3/session), the sign-in and the sign-out, the token, and the setting
@@ -77,6 +78,11 @@
 	// The token.
 	const TOKEN = /^[\x21-\x7e]{1,64}$/;
 	let newToken = $state('');
+	// A typed token that is not set: the page asks before it leaves the section (D40).
+	trackUnsaved(
+		() => t('security.title'),
+		() => newToken !== ''
+	);
 	let tokenError: string | null = $state(null);
 	let tokenInput: HTMLInputElement | undefined = $state();
 	let askSet: (() => Promise<boolean>) | undefined = $state();

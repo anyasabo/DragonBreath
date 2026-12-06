@@ -423,6 +423,11 @@ export const en = {
 	'confirm.replace': 'This ends {mode}.',
 	'confirm.restart': 'This replaces the {mode} run with a new run.',
 	'confirm.cancel': 'Cancel',
+	'leave.title': 'Discard the changes in {groups}?',
+	'leave.text':
+		'The changes are not saved. If you discard them, the fields get the values of the heater again.',
+	'leave.discard': 'Discard',
+	'leave.stay': 'Stay',
 	'confirm.type_word': 'Type {word} to confirm',
 	'confirm.word_error': 'Type the word {word}.',
 	'auto.arm': 'Arm AUTO',

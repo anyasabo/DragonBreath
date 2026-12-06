@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { AUTH_HEADER, AUTH_HEADER_VALUE, send } from '../api/client';
 	import { t } from '../lib/i18n';
+	import { trackUnsaved } from '../lib/unsaved.svelte';
 	import { sectionVisible, type ProductSection } from '../lib/provisioning';
 	import { v1ErrorText, type Provisioning } from '../lib/provisioning.svelte';
 
@@ -11,6 +12,8 @@
 	let { prov }: { prov: Provisioning } = $props();
 
 	let values: Record<string, string> = $state({});
+	/** The values of the device: after the load and after each save. */
+	let stored: Record<string, string> = $state({});
 	let loaded: object | null = null;
 	$effect.pre(() => {
 		const product = prov.product;
@@ -22,7 +25,13 @@
 				.filter((f) => f.key !== 'ctl_token')
 				.map((f) => [f.key, f.value])
 		);
+		stored = { ...values };
 	});
+	// An edit that is not saved: the page asks before it leaves the section (D40).
+	trackUnsaved(
+		() => t('services.title'),
+		() => Object.entries(values).some(([k, v]) => v !== stored[k])
+	);
 	// The token field of a build that needs a token (ctl_token): the group Security sets the
 	// token, with its dialog. Two places for one setting confuse, so the form leaves it out.
 	const sections = $derived(
@@ -58,6 +67,7 @@
 				? t('settings.saved')
 				: t('services.saved_message', { message: r.data.message });
 		for (const f of secret) values[f.key] = '';
+		stored = { ...values };
 	}
 
 	// The discovery of a section (Bambu LAN): a scan, then the list of printers. A tap on a

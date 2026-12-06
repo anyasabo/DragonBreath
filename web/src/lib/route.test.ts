@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { routeOf, sectionHref } from './route';
+import { leavesSection, routeOf, sectionHref } from './route';
 
 describe('routeOf', () => {
 	it('finds the place, the section and the group', () => {
@@ -45,5 +45,19 @@ describe('sectionHref', () => {
 	it('gives the link of a section and of a group in it', () => {
 		expect(sectionHref('heating')).toBe('#/settings/heating');
 		expect(sectionHref('network', 'services')).toBe('#/settings/network/services');
+	});
+});
+
+describe('leavesSection', () => {
+	const r = (hash: string) => routeOf(hash);
+	it('is true for another section, the list and another place', () => {
+		expect(leavesSection(r('#/settings/heating'), r('#/settings/sensors'))).toBe(true);
+		expect(leavesSection(r('#/settings/heating'), r('#/settings'))).toBe(true);
+		expect(leavesSection(r('#/settings/heating'), r('#/'))).toBe(true);
+	});
+	it('is false for a group of the same section and outside a section', () => {
+		expect(leavesSection(r('#/settings/heating'), r('#/settings/heating/zones'))).toBe(false);
+		expect(leavesSection(r('#/settings'), r('#/settings/heating'))).toBe(false);
+		expect(leavesSection(r('#/'), r('#/settings'))).toBe(false);
 	});
 });

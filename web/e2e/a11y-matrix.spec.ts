@@ -154,8 +154,15 @@ for (const width of WIDTHS) {
 	test(`matrix ${px}: the other dialogs of Settings`, async ({ page, network }) => {
 		test.slow();
 		await open(page, network, width, 'first_heat_wrong_roles');
-		const check = async (hash: string, title: string, act: () => Promise<void>) => {
+		// `leave`: the section before has an edit that is not saved, so the page asks first (D40).
+		const check = async (hash: string, title: string, act: () => Promise<void>, leave = false) => {
 			await page.goto(`/${hash}`);
+			if (leave) {
+				await page
+					.getByRole('dialog', { name: /^Discard the changes in/ })
+					.getByRole('button', { name: 'Discard' })
+					.click();
+			}
 			await expect(page.getByRole('heading', { level: 2 }).first()).toBeVisible();
 			await expect(page.getByText('Loading the settings of the heater…')).toHaveCount(0);
 			await act();
@@ -173,19 +180,34 @@ for (const width of WIDTHS) {
 		});
 		await check('#/settings/sensors', 'Run the check again?', () => button('Run the check again'));
 		await check('#/settings/sensors', 'Apply the swap?', () => button('Apply the swap'));
-		await check('#/settings/security', 'Set the control token?', async () => {
-			await page.getByLabel('New control token', { exact: true }).fill('a-token');
-			await button('Set the token');
-		});
-		await check('#/settings/network', 'Join HomeNet?', async () => {
-			await page.getByRole('radio', { name: /^HomeNet/ }).check();
-			await page.getByLabel('Wi-Fi password', { exact: true }).fill('password');
-			await button('Join the network');
-		});
+		await check(
+			'#/settings/security',
+			'Set the control token?',
+			async () => {
+				await page.getByLabel('New control token', { exact: true }).fill('a-token');
+				await button('Set the token');
+			},
+			true
+		);
+		await check(
+			'#/settings/network',
+			'Join HomeNet?',
+			async () => {
+				await page.getByRole('radio', { name: /^HomeNet/ }).check();
+				await page.getByLabel('Wi-Fi password', { exact: true }).fill('password');
+				await button('Join the network');
+			},
+			true
+		);
 		await check('#/settings/network', 'Save the access point and restart?', () =>
 			button('Save the access point')
 		);
-		await check('#/settings/device', 'Boot the other slot?', () => button('Boot the other slot'));
+		await check(
+			'#/settings/device',
+			'Boot the other slot?',
+			() => button('Boot the other slot'),
+			true
+		);
 	});
 
 	test(`matrix ${px}: the sign-in and a load error in a section`, async ({ page, network }) => {

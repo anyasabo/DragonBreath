@@ -2,6 +2,7 @@
 	import type { Snippet } from 'svelte';
 	import { RequestRunner, type RequestResult } from '../lib/command.svelte';
 	import { getLive } from '../lib/context';
+	import { trackUnsaved } from '../lib/unsaved.svelte';
 	import { t } from '../lib/i18n';
 	import type { Schemas } from '../api/client';
 	import CommandStatus from './CommandStatus.svelte';
@@ -49,6 +50,12 @@
 		 */
 		titleHidden?: boolean;
 	} = $props();
+
+	// An edit that is not saved: the page asks before it leaves the section (D40).
+	trackUnsaved(
+		() => title,
+		() => dirty
+	);
 
 	const runner = new RequestRunner<T>(getLive(), {
 		onResult: (r: RequestResult<T>) => {

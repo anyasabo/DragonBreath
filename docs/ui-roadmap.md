@@ -799,6 +799,8 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
 - **Acceptance:** Accessibility 100 and Best practices 100.
 - **Test first:** Not applicable: a measurement. A1 stays the gate.
 - **Depends on:** A1. **Size:** S.
+- Done: Accessibility 100 and Best practices 100 on the dashboard of four fixtures, on the list of Settings and on each section (`web/ACCESSIBILITY.md`). The fixture `offline` gets 96 for best practices: its HTTP 500 answers go to the console.
+- Done: Lighthouse needs the built file with the mocks. `npm run preview:mocks` (`vite.preview.config.ts`) serves the built file and answers `/api/` with the MSW handlers, through `getResponse()` of MSW. It is a measurement tool, not a fake device for integrations (D17): `vite.config.ts` does not load it, so a build never sees the mocks.
 
 ### A3. The manual audit
 

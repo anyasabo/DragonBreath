@@ -65,6 +65,49 @@ function warm(state: State): State {
 	return next;
 }
 
+type Settings = Schemas['Settings'];
+
+/**
+ * A PATCH of the settings (simplified): each field must exist and be in the range of the
+ * device, else nothing changes (C8). A lower `max_target_c` lowers the follow range.
+ */
+export function patchSettings(
+	cur: Settings,
+	body: Record<string, unknown>
+): { ok: true; next: Settings } | { ok: false; error: Record<string, unknown> } {
+	const next = structuredClone(cur);
+	const fields = next as unknown as Record<string, { value: unknown; min?: number; max?: number }>;
+	const bad = (field: string, constraint: string, limit: number | null = null) => ({
+		ok: false as const,
+		error: { error: 'invalid_setting', field, constraint, limit }
+	});
+	for (const [key, value] of Object.entries(body)) {
+		if (key === 'ui') {
+			const ui = (value ?? {}) as Record<string, unknown>;
+			for (const [k, v] of Object.entries(ui)) {
+				const f = (next.ui as unknown as Record<string, { value: unknown } | undefined>)[k];
+				if (f === undefined) return bad(`ui.${k}`, 'unknown_field');
+				f.value = v;
+			}
+			continue;
+		}
+		const f = fields[key];
+		if (f === undefined || key === 'api_version') return bad(key, 'unknown_field');
+		if (typeof value === 'number' && f.min !== undefined && f.max !== undefined) {
+			if (value < f.min) return bad(key, 'minimum', f.min);
+			if (value > f.max) return bad(key, 'maximum', f.max);
+		}
+		f.value = value;
+	}
+	if (next.follow_min_c.value > next.follow_max_c.value) return bad('follow_min_c', 'follow_order');
+	const max = next.max_target_c.value;
+	next.follow_max_c.value = Math.min(next.follow_max_c.value, max);
+	next.follow_min_c.value = Math.min(next.follow_min_c.value, next.follow_max_c.value);
+	next.follow_min_c.max = max;
+	next.follow_max_c.max = max;
+	return { ok: true, next };
+}
+
 /** The mode, the action and the reason after a command (simplified). */
 function applyCommand(state: State, command: CommandRequest['command']): State {
 	const next = structuredClone(state);
@@ -168,6 +211,7 @@ export function createHandlers(
 	}
 	let state = structuredClone(STATES[fixture === 'stream_stopped' ? 'off' : fixture]);
 	options.edit?.(state);
+	let settings = structuredClone(SETTINGS);
 	const info = INFOS[fixture === 'setup_ap' ? 'setup_ap' : 'station'];
 	let streams = 0;
 	let signedIn = false;
@@ -183,7 +227,21 @@ export function createHandlers(
 		http.get(`${origin}/api/v3/state`, () =>
 			fixture === 'stream_stopped' ? HttpResponse.error() : HttpResponse.json(state)
 		),
-		http.get(`${origin}/api/v3/settings`, () => HttpResponse.json(SETTINGS)),
+		http.get(`${origin}/api/v3/settings`, () => HttpResponse.json(settings)),
+		http.patch(`${origin}/api/v3/settings`, async ({ request }) => {
+			if (options.token !== undefined && !signedIn) return error(403, 'auth_failed');
+			const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
+			if (body === null || typeof body !== 'object') return error(400, 'invalid_setting');
+			const r = patchSettings(settings, body);
+			if (!r.ok) return HttpResponse.json(r.error, { status: 400 });
+			settings = r.next;
+			state = {
+				...state,
+				revision: state.revision + 1,
+				target: { ...state.target, maximum_c: settings.max_target_c.value }
+			};
+			return HttpResponse.json(settings);
+		}),
 		http.get(`${origin}/api/v3/zones`, () => HttpResponse.json(ZONES)),
 		http.get(`${origin}/api/v3/logs`, () => HttpResponse.json(LOGS)),
 

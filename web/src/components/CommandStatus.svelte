@@ -1,15 +1,17 @@
 <script lang="ts">
 	import type { Schemas } from '../api/client';
-	import type { CommandRunner } from '../lib/command.svelte';
+	import type { RunnerView } from '../lib/command.svelte';
 	import { t } from '../lib/i18n';
 	import SignInForm from './SignInForm.svelte';
 
 	// The progress, the result or the error of one control, next to the control (S4).
 	// A result or an error goes away after a later state: then it is no longer true (D32).
-	let { runner, doc }: { runner: CommandRunner; doc: Schemas['State'] } = $props();
+	// `doc`: the state that can make a result old. A runner of settings has no state.
+	let { runner, doc = null }: { runner: RunnerView; doc?: Schemas['State'] | null } = $props();
 	const o = $derived(runner.outcome);
 	const old = $derived(
-		(o.kind === 'done' || o.kind === 'error') &&
+		doc !== null &&
+			(o.kind === 'done' || o.kind === 'error') &&
 			o.revision !== null &&
 			(o.boot_id !== doc.boot_id || o.revision < doc.revision)
 	);

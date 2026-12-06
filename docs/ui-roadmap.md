@@ -635,6 +635,9 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
 ### F1. Settings groups with one Save
 
 - **Change:** Each group is a `<form>` with one Save button, active only after a change. Save sends one `PATCH /api/v3/settings` through `runCommand()`. A field error shows next to its field. The form shows the values of the response.
+  - Done: `RequestRunner` (`src/lib/command.svelte.ts`) is the runner of each request with a sign-in: a command, a save, a device action. `CommandRunner` adds the body of a command. A result of a save does not go away with a later state.
+  - Done: `SettingsGroup.svelte` is the form of a group. `src/lib/settings.ts` has the text of each `invalid_setting` constraint. When the Settings place opens, it loads `GET /api/v3/settings`. A 403 shows the read sign-in, as on the dashboard (`ReadSignIn.svelte`).
+  - Done: the mock answers `PATCH /api/v3/settings` with the range check of the device and keeps the result.
 - **Acceptance:** A test changes a value, saves, and finds the value of the device.
 - **Test first:** A test changes "Maximum target" and expects zero requests before Save.
 - **Depends on:** S4, C8. **Size:** M.

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { Schemas } from '../api/client';
-	import { formatTemperature } from '../lib/format';
+	import { formatCelsius } from '../lib/format';
 	import { t, type MessageKey } from '../lib/i18n';
 	import {
 		changed,
@@ -92,7 +92,7 @@
 	function onfielderror(error: Schemas['Error']): void {
 		const key = keys.find((k) => k === error.field);
 		if (key === undefined) return;
-		errors = { [key]: settingErrorText(error, formatTemperature) };
+		errors = { [key]: settingErrorText(error, formatCelsius) };
 		inputs[key]?.focus();
 	}
 </script>
@@ -101,8 +101,8 @@
 	<NumberField
 		label={LABELS[k].label}
 		hint={t('field.range', {
-			min: formatTemperature(settings[k].min),
-			max: formatTemperature(settings[k].max)
+			min: formatCelsius(settings[k].min),
+			max: formatCelsius(settings[k].max)
 		})}
 		help={LABELS[k].help}
 		min={settings[k].min}

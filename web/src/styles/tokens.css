@@ -1,38 +1,29 @@
-/* The design tokens of both themes (roadmap S1). src/styles/tokens.test.ts checks the
-   contrast of each pair that the page uses: 4.5:1 for text, 3:1 for borders and focus rings.
-   Each color is #rrggbb, so that the test can read it. The theme follows the system. */
+/* The design tokens of both themes (roadmap S1). Each token is light-dark(LIGHT, DARK).
+   src/styles/tokens.test.ts checks the contrast of each pair that the page uses: 4.5:1 for
+   text, 3:1 for borders and focus rings. Each color is #rrggbb, so that the test can read it.
+   The theme follows the system. The theme setting of this browser (F5, src/lib/theme.ts)
+   sets data-theme on <html>, and color-scheme then selects one side of light-dark(). */
 :root {
-	color-scheme: light;
-	--bg: #f2f3f5;
-	--surface: #ffffff;
-	--text: #1b1d21;
-	--muted: #545a63;
-	--border: #6f7580;
-	--accent: #0a58a8;
-	--on-accent: #ffffff;
-	--focus: #0a58a8;
-	--danger: #b3261e;
-	--danger-bg: #fdeceb;
-	--notice-bg: #fff4dc;
-	--chart-chamber: #0a58a8;
-	--chart-target: #b3261e;
+	color-scheme: light dark;
+	--bg: light-dark(#f2f3f5, #121418);
+	--surface: light-dark(#ffffff, #1d2026);
+	--text: light-dark(#1b1d21, #eceef2);
+	--muted: light-dark(#545a63, #aeb4bd);
+	--border: light-dark(#6f7580, #79808c);
+	--accent: light-dark(#0a58a8, #8cc2ff);
+	--on-accent: light-dark(#ffffff, #0b1b2e);
+	--focus: light-dark(#0a58a8, #8cc2ff);
+	--danger: light-dark(#b3261e, #ff958c);
+	--danger-bg: light-dark(#fdeceb, #3a1714);
+	--notice-bg: light-dark(#fff4dc, #33280f);
+	--chart-chamber: light-dark(#0a58a8, #8cc2ff);
+	--chart-target: light-dark(#b3261e, #ff958c);
 }
 
-@media (prefers-color-scheme: dark) {
-	:root {
-		color-scheme: dark;
-		--bg: #121418;
-		--surface: #1d2026;
-		--text: #eceef2;
-		--muted: #aeb4bd;
-		--border: #79808c;
-		--accent: #8cc2ff;
-		--on-accent: #0b1b2e;
-		--focus: #8cc2ff;
-		--danger: #ff958c;
-		--danger-bg: #3a1714;
-		--notice-bg: #33280f;
-		--chart-chamber: #8cc2ff;
-		--chart-target: #ff958c;
-	}
+:root[data-theme='light'] {
+	color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+	color-scheme: dark;
 }

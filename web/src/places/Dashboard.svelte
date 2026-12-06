@@ -6,6 +6,7 @@
 	import ModeCard from '../components/ModeCard.svelte';
 	import StatusCard from '../components/StatusCard.svelte';
 	import { getLive } from '../lib/context';
+	import { loadDisplayUnit } from '../lib/unit.svelte';
 	import { t } from '../lib/i18n';
 	import type { LiveSnapshot } from '../lib/live';
 
@@ -36,6 +37,7 @@
 		locked={snap.pollError === 'auth_locked'}
 		ondone={() => {
 			live.retryNow();
+			loadDisplayUnit();
 		}}
 	/>
 {/if}

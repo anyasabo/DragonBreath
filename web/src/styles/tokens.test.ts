@@ -7,21 +7,18 @@ import { describe, expect, test } from 'vitest';
 
 const CSS = readFileSync(join(import.meta.dirname, 'tokens.css'), 'utf8');
 
-/** The custom properties of the first `:root { ... }` block after `start`. */
-function tokens(start: number): Map<string, string> {
-	const open = CSS.indexOf(':root', start);
-	const body = CSS.slice(CSS.indexOf('{', open) + 1, CSS.indexOf('}', open));
+/** The custom properties of `:root`: side 0 is the light theme, side 1 the dark theme. */
+function tokens(side: 0 | 1): Map<string, string> {
 	const map = new Map<string, string>();
-	for (const m of body.matchAll(/(--[\w-]+):\s*([^;]+);/g)) {
-		map.set(m[1] ?? '', (m[2] ?? '').trim());
+	for (const m of CSS.matchAll(/(--[\w-]+):\s*light-dark\(\s*(#\w+),\s*(#\w+)\s*\);/g)) {
+		map.set(m[1] ?? '', m[side + 2] ?? '');
 	}
 	return map;
 }
 
-const DARK_MEDIA = '@media (prefers-color-scheme: dark)';
 const THEMES = {
 	light: tokens(0),
-	dark: tokens(CSS.indexOf(DARK_MEDIA))
+	dark: tokens(1)
 };
 
 function channel(hex: string): number {

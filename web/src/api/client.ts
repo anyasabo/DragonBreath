@@ -106,11 +106,14 @@ export function get<P extends PathsWith<'get'>>(
 	return request('get', path, undefined, signal);
 }
 
-/** Send a request with a JSON body (POST, PUT or PATCH). */
+/**
+ * Send a request (POST, PUT or PATCH). `body` is the JSON body. A route with no request body
+ * (a device action) takes `undefined`.
+ */
 export async function send<M extends 'post' | 'put' | 'patch', P extends PathsWith<M>>(
 	method: M,
 	path: P,
-	body: RequestBody<P, M>
+	...[body]: [RequestBody<P, M>] extends [never] ? [] : [RequestBody<P, M>]
 ): Promise<ApiResult<P, M>> {
 	const abort = new AbortController();
 	const timer = setTimeout(() => {

@@ -60,6 +60,8 @@ All by Anya, 2026-12-05.
 - D32. If a mode or a run is active, each start asks first in a `<dialog>`, also a start of the same mode. Example: a Manual run has 10 hours left, and one tap on "Start Manual heat" starts a new 2-hour run. "Turn off" is never disabled, also while it sends, because `off` is idempotent. A command stops after 10 s with "The heater did not answer". After a later state, the result or the error goes away. Only the newest send of a control shows its outcome. (Agent decision 2026-12-05, from the review after S5.)
 - D33. If the printer source is not connected, the page does not read `printer.chamber_target_available`: it is false because the source sends no values. The AUTO text then tells both cases (a chamber target, else the filament zone), and the bed preheat stays visible. v3 already has `source_connected` and `printer.state`, so the API needs only a clearer description of the field, not a new field. A remembered availability from an earlier connection is also a guess: the printer or its firmware can change while it is offline. (Agent decision 2026-12-06, from the owner review of phase S.)
 - D34. The group "Sensors" shows the reading of each sensor with its offset, not a raw value. The firmware adds the offset before the filter, so the reading minus the offset is not the raw value. A new raw field in v3 needs a second filter for each sensor. The reading with the offset is enough for a calibration against a reference thermometer. (Agent decision 2026-12-06, F4.)
+- D35. With °F, the page converts only the values that it shows: the status, the chart, the banners and the texts. Each number field, its limits and its presets stay in °C, and the hint of each field names the unit. A field in °F needs a conversion back to °C with rounding, and the device then gets a value that the person did not type. T2 can change this with a test for each field. (Agent decision 2026-12-06, F5.)
+- D36. Each design token is `light-dark(LIGHT, DARK)`, and `color-scheme` selects the theme. The theme setting of this browser sets `data-theme` on `<html>`. Thus the tokens are in one place, and a page with no script follows the system with no flash. (Agent decision 2026-12-06, F5.)
 
 ## Feature parity
 
@@ -683,6 +685,9 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
 - **Acceptance:** With °F, the target 60 °C shows "140 °F". The command still sends `target_c: 60`.
 - **Test first:** A factory reset sends nothing before the typed word is correct.
 - **Depends on:** F1, C10. **Size:** M.
+- Done: the theme is in local storage (`src/lib/theme.ts`, D36). The temperature unit applies to the display at once (D35). The page loads the unit at the start and after each save.
+- Done: if a mode is on or the heater heats, the group tells that the heater refuses the device actions. The 409 `heater_active` shows its text next to the buttons. The firmware rule is `device_armed()` of `pb_httpd.c`.
+- Done: `send()` of the API client takes no body for a route with no request body.
 
 ### F6. Firmware update and the release check
 

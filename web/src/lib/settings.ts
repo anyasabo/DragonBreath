@@ -4,7 +4,7 @@
 import { send, type Schemas } from '../api/client';
 import type { RequestResult } from './command.svelte';
 import { checkNumber } from './fields';
-import { formatTemperature } from './format';
+import { formatCelsius } from './format';
 import { t } from './i18n';
 
 export type Settings = Schemas['Settings'];
@@ -29,7 +29,7 @@ export function checkNumbers<K extends NumberKey>(
 	values: Record<K, number | null>,
 	settings: Settings,
 	integer: (key: K) => boolean,
-	format: (key: K) => (v: number) => string = () => formatTemperature
+	format: (key: K) => (v: number) => string = () => formatCelsius
 ): { values: Partial<Record<K, number>>; errors: Partial<Record<K, string>> } {
 	const out: Partial<Record<K, number>> = {};
 	const errors: Partial<Record<K, string>> = {};

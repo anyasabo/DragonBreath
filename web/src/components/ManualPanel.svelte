@@ -2,7 +2,7 @@
 	import { untrack } from 'svelte';
 	import type { Schemas } from '../api/client';
 	import { checkNumber } from '../lib/fields';
-	import { formatTemperature } from '../lib/format';
+	import { formatCelsius } from '../lib/format';
 	import { t } from '../lib/i18n';
 	import NumberField from './NumberField.svelte';
 	import StartButton from './StartButton.svelte';
@@ -28,7 +28,7 @@
 	const targetRule = $derived({ min: MANUAL_MIN_C, max: doc.target.maximum_c, integer: false });
 
 	function build() {
-		const tc = checkNumber(target, targetRule, formatTemperature);
+		const tc = checkNumber(target, targetRule, formatCelsius);
 		const h = checkNumber(hours, HOURS, String);
 		targetError = tc.ok ? null : tc.error;
 		hoursError = h.ok ? null : h.error;
@@ -51,7 +51,7 @@
 					targetError = null;
 				}}
 			>
-				{formatTemperature(c)}
+				{formatCelsius(c)}
 			</button>
 		{/each}
 	</div>
@@ -59,8 +59,8 @@
 		<NumberField
 			label={t('field.target')}
 			hint={t('field.range', {
-				min: formatTemperature(targetRule.min),
-				max: formatTemperature(targetRule.max)
+				min: formatCelsius(targetRule.min),
+				max: formatCelsius(targetRule.max)
 			})}
 			min={targetRule.min}
 			max={targetRule.max}

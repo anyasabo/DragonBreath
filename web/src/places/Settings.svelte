@@ -4,6 +4,8 @@
 	import AutoGroup from '../components/AutoGroup.svelte';
 	import SensorsGroup from '../components/SensorsGroup.svelte';
 	import ZonesGroup from '../components/ZonesGroup.svelte';
+	import DeviceGroup from '../components/DeviceGroup.svelte';
+	import { useSettingsUnit } from '../lib/unit.svelte';
 	import ReadSignIn from '../components/ReadSignIn.svelte';
 	import SafetyGroup from '../components/SafetyGroup.svelte';
 	import { errorText } from '../lib/command.svelte';
@@ -20,6 +22,13 @@
 	const live = getLive();
 	let settings: Settings | null = $state(null);
 	let zones: Schemas['Zones'] | null = $state(null);
+	let info: Schemas['Info'] | null = $state(null);
+
+	/** The settings of the device: after a load and after each save. */
+	function setSettings(s: Settings): void {
+		settings = s;
+		useSettingsUnit(s);
+	}
 	let zonesError: string | null = $state(null);
 	/**
 	 * The zones apply only to a printer that sends no chamber target. A printer that is not
@@ -35,9 +44,12 @@
 		loadError = null;
 		const r = await get('/api/v3/settings');
 		if (r.ok) {
-			settings = r.data;
+			setSettings(r.data);
 			signIn = false;
 			void loadZones();
+			void get('/api/v3/info').then((i) => {
+				if (i.ok) info = i.data;
+			});
 			return;
 		}
 		const code = r.error?.error ?? null;
@@ -86,25 +98,10 @@
 	<p role="status" class="card">{t('settings.loading')}</p>
 {:else}
 	<div class="columns">
-		<SafetyGroup
-			{settings}
-			onsaved={(s: Settings) => {
-				settings = s;
-			}}
-		/>
-		<SensorsGroup
-			{settings}
-			{doc}
-			onsaved={(s: Settings) => {
-				settings = s;
-			}}
-		/>
-		<AutoGroup
-			{settings}
-			onsaved={(s: Settings) => {
-				settings = s;
-			}}
-		/>
+		<SafetyGroup {settings} onsaved={setSettings} />
+		<SensorsGroup {settings} {doc} onsaved={setSettings} />
+		<AutoGroup {settings} onsaved={setSettings} />
+		<DeviceGroup {settings} {info} {doc} onsaved={setSettings} />
 		{#if chamberTarget}
 			<p class="card">{t('zones.chamber_target')}</p>
 		{:else if zones !== null}

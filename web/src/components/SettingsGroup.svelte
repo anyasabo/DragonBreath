@@ -19,7 +19,8 @@
 		onsaved,
 		onfielderror,
 		children,
-		description
+		description,
+		after
 	}: {
 		id: string;
 		title: string;
@@ -36,6 +37,8 @@
 		children: Snippet;
 		/** Text under the heading. */
 		description?: Snippet;
+		/** Controls after the form that the Save does not send: the theme, a device action. */
+		after?: Snippet;
 	} = $props();
 
 	const runner = new RequestRunner<T>(getLive(), {
@@ -70,6 +73,7 @@
 			<CommandStatus {runner} />
 		</div>
 	</form>
+	{@render after?.()}
 </section>
 
 <style>

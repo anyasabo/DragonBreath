@@ -2,7 +2,7 @@
 	import { untrack } from 'svelte';
 	import type { Schemas } from '../api/client';
 	import { checkNumber } from '../lib/fields';
-	import { formatTemperature } from '../lib/format';
+	import { formatCelsius, formatTemperature } from '../lib/format';
 	import { t } from '../lib/i18n';
 	import { FOLLOW_KEYS } from '../lib/labels';
 	import NumberField from './NumberField.svelte';
@@ -44,7 +44,7 @@
 			const keep = saved.target_c ?? PREHEAT_MIN_C;
 			return { name: 'auto' as const, bed_preheat: { enabled: false, target_c: keep } };
 		}
-		const c = checkNumber(preheatC, preheatRule, formatTemperature);
+		const c = checkNumber(preheatC, preheatRule, formatCelsius);
 		preheatError = c.ok ? null : c.error;
 		if (!c.ok) {
 			preheatInput?.focus();
@@ -95,8 +95,8 @@
 			<NumberField
 				label={t('auto.preheat_target')}
 				hint={t('field.range', {
-					min: formatTemperature(preheatRule.min),
-					max: formatTemperature(preheatRule.max)
+					min: formatCelsius(preheatRule.min),
+					max: formatCelsius(preheatRule.max)
 				})}
 				min={preheatRule.min}
 				max={preheatRule.max}

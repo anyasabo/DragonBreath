@@ -2,7 +2,7 @@
 	import { send, type Schemas } from '../api/client';
 	import { RequestRunner, type RequestResult } from '../lib/command.svelte';
 	import { getLive } from '../lib/context';
-	import { formatTemperature } from '../lib/format';
+	import { formatCelsius, formatTemperature } from '../lib/format';
 	import { t, type MessageKey } from '../lib/i18n';
 	import {
 		changed,
@@ -93,7 +93,7 @@
 	function onfielderror(error: Schemas['Error']): void {
 		const key = KEYS.find((k) => k === error.field);
 		if (key === undefined) return;
-		errors = { [key]: settingErrorText(error, formatTemperature) };
+		errors = { [key]: settingErrorText(error, formatCelsius) };
 		inputs[key]?.focus();
 	}
 
@@ -129,8 +129,8 @@
 		<NumberField
 			label={t(FIELDS[k].label)}
 			hint={t('field.range', {
-				min: formatTemperature(settings[k].min),
-				max: formatTemperature(settings[k].max)
+				min: formatCelsius(settings[k].min),
+				max: formatCelsius(settings[k].max)
 			})}
 			help={help(k) || undefined}
 			min={settings[k].min}

@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { Schemas } from '../api/client';
 	import { checkNumber } from '../lib/fields';
-	import { formatSeconds, formatTemperature } from '../lib/format';
+	import { formatCelsius, formatSeconds, formatTemperature } from '../lib/format';
 	import { t } from '../lib/i18n';
 	import {
 		changed,
@@ -33,7 +33,7 @@
 		{
 			key: 'max_target_c',
 			label: t('safety.max_target'),
-			format: formatTemperature,
+			format: formatCelsius,
 			integer: false,
 			step: 0.5
 		},
@@ -49,7 +49,7 @@
 			key: 'cool_release_c',
 			label: t('safety.cool_release'),
 			help: t('safety.cool_release_help'),
-			format: formatTemperature,
+			format: formatCelsius,
 			integer: false,
 			step: 0.5
 		}
@@ -92,16 +92,12 @@
 			values,
 			settings,
 			(k) => spec(k)?.integer ?? false,
-			(k) => spec(k)?.format ?? formatTemperature
+			(k) => spec(k)?.format ?? formatCelsius
 		);
 		errors = r.errors;
 		let foldback: number | null = null;
 		if (!fbAuto) {
-			const c = checkNumber(
-				fbValue,
-				{ min: fb.min, max: fb.max, integer: false },
-				formatTemperature
-			);
+			const c = checkNumber(fbValue, { min: fb.min, max: fb.max, integer: false }, formatCelsius);
 			if (c.ok) foldback = c.value;
 			else errors.foldback_cut_c = c.error;
 		}
@@ -125,7 +121,7 @@
 			errors = { [spec.key]: settingErrorText(error, spec.format) };
 			inputs[spec.key]?.focus();
 		} else if (error.field === 'foldback_cut_c') {
-			errors = { foldback_cut_c: settingErrorText(error, formatTemperature) };
+			errors = { foldback_cut_c: settingErrorText(error, formatCelsius) };
 			inputs.foldback_cut_c?.focus();
 		}
 	}
@@ -169,11 +165,11 @@
 		<p class="danger-text">{t('safety.foldback_danger')}</p>
 		<label class="check">
 			<input type="checkbox" bind:checked={fbAuto} />
-			{t('safety.foldback_auto', { value: formatTemperature(fb.auto_c) })}
+			{t('safety.foldback_auto', { value: formatCelsius(fb.auto_c) })}
 		</label>
 		<NumberField
 			label={t('safety.foldback')}
-			hint={t('field.range', { min: formatTemperature(fb.min), max: formatTemperature(fb.max) })}
+			hint={t('field.range', { min: formatCelsius(fb.min), max: formatCelsius(fb.max) })}
 			help={t('safety.foldback_help')}
 			min={fb.min}
 			max={fb.max}

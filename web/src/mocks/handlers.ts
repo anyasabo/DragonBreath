@@ -198,6 +198,8 @@ export interface MockOptions {
 	readAuth?: boolean;
 	/** Change the state of the fixture before the first request, for a test of one field. */
 	edit?: (state: State) => void;
+	/** Change the settings of the fixture before the first request. */
+	settings?: (settings: Settings) => void;
 }
 
 export function createHandlers(
@@ -212,6 +214,7 @@ export function createHandlers(
 	let state = structuredClone(STATES[fixture === 'stream_stopped' ? 'off' : fixture]);
 	options.edit?.(state);
 	let settings = structuredClone(SETTINGS);
+	options.settings?.(settings);
 	let zones = structuredClone(ZONES);
 	const info = INFOS[fixture === 'setup_ap' ? 'setup_ap' : 'station'];
 	let streams = 0;
@@ -243,6 +246,21 @@ export function createHandlers(
 			};
 			return HttpResponse.json(settings);
 		}),
+		// The device actions: pb_v3_device_check() of the firmware. The mock does not restart.
+		...(['restart', 'boot-inactive', 'factory-reset'] as const).map((action) =>
+			http.post(`${origin}/api/v3/device/${action}`, async ({ request }) => {
+				if (options.token !== undefined && !signedIn) return error(403, 'auth_failed');
+				if (state.mode !== 'off' || state.heater.output) return error(409, 'heater_active');
+				if (action === 'boot-inactive' && info.inactive_slot === null) {
+					return error(409, 'empty_slot');
+				}
+				if (action === 'factory-reset') {
+					const body = (await request.json().catch(() => null)) as { confirm?: unknown } | null;
+					if (body?.confirm !== 'factory-reset') return error(400, 'confirmation_required');
+				}
+				return HttpResponse.json({ action: action.replace('-', '_') }, { status: 202 });
+			})
+		),
 		// POST /api/v3/first-heat: pb_v3_post_first_heat() of the firmware.
 		http.post(`${origin}/api/v3/first-heat`, async ({ request }) => {
 			if (options.token !== undefined && !signedIn) return error(403, 'auth_failed');

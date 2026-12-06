@@ -2,7 +2,7 @@
 	import { send, type Schemas } from '../api/client';
 	import type { RequestResult } from '../lib/command.svelte';
 	import { checkNumber } from '../lib/fields';
-	import { formatTemperature } from '../lib/format';
+	import { formatCelsius } from '../lib/format';
 	import { t } from '../lib/i18n';
 	import { settingErrorText } from '../lib/settings';
 	import NumberField from './NumberField.svelte';
@@ -52,13 +52,13 @@
 		const set: { name: string; target_c: number }[] = [];
 		for (const { zone: z, target, remove } of rows) {
 			if (remove) continue;
-			const c = checkNumber(target, rule, formatTemperature);
+			const c = checkNumber(target, rule, formatCelsius);
 			if (!c.ok) errors[z.name] = c.error;
 			else if (c.value !== z.target_c) set.push({ name: z.name, target_c: c.value });
 		}
 		const name = newName.trim();
 		if (name !== '' || newTarget !== null) {
-			const c = checkNumber(newTarget, rule, formatTemperature);
+			const c = checkNumber(newTarget, rule, formatCelsius);
 			if (name === '') {
 				errors[`${NEW}name`] = t('zones.name_needed');
 			} else if (name.length > NAME_MAX) {
@@ -91,7 +91,7 @@
 		const m = /^zones\[(\d+)\]/.exec(error.field ?? '');
 		const name = m === null ? undefined : sent[Number(m[1])];
 		if (name === undefined) return;
-		const text = settingErrorText(error, formatTemperature);
+		const text = settingErrorText(error, formatCelsius);
 		if (error.field?.endsWith('.name') === true) {
 			errors = { [`${NEW}name`]: text };
 			nameInput?.focus();
@@ -114,7 +114,7 @@
 >
 	{#snippet description()}
 		<p class="muted">
-			{t('zones.help', { max: formatTemperature(zones.max_c) })}
+			{t('zones.help', { max: formatCelsius(zones.max_c) })}
 		</p>
 	{/snippet}
 	<div class="zones">
@@ -125,7 +125,7 @@
 					label={z.name}
 					hint={z.custom
 						? t('zones.custom')
-						: t('zones.default', { value: formatTemperature(z.default_c) })}
+						: t('zones.default', { value: formatCelsius(z.default_c) })}
 					min={0}
 					max={zones.max_c}
 					step={1}
@@ -164,7 +164,7 @@
 			</div>
 			<NumberField
 				label={t('zones.new_target')}
-				hint={t('field.range', { min: formatTemperature(0), max: formatTemperature(zones.max_c) })}
+				hint={t('field.range', { min: formatCelsius(0), max: formatCelsius(zones.max_c) })}
 				min={0}
 				max={zones.max_c}
 				step={1}

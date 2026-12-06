@@ -84,6 +84,44 @@ export const en = {
 	'error.no_wrong_roles_result':
 		'The heater has no stored result "wrong roles" of the first-heat check, so it did not apply the swap. Check the plugs of the sensors.',
 	'banner.first_heat_link': 'Open the sensor settings',
+	'device.title': 'Device',
+	'device.firmware': 'Firmware: {version} ({build})',
+	'device.build_release': 'release build',
+	'device.build_development': 'development build',
+	'device.id': 'Device ID: {id}',
+	'device.inactive_slot': 'Other slot ({label}): {project} {version}',
+	'device.leds': 'LEDs of the heater',
+	'device.unit': 'Temperature unit',
+	'device.unit_c': 'Celsius (°C)',
+	'device.unit_f': 'Fahrenheit (°F)',
+	'device.unit_note':
+		'The unit is for the display on all pages. The number fields of the settings and the commands stay in °C.',
+	'device.theme': 'Theme of this browser',
+	'device.theme_system': 'As the system',
+	'device.theme_light': 'Light',
+	'device.theme_dark': 'Dark',
+	'device.armed':
+		'The heater refuses a restart, a boot of the other slot and a factory reset while a mode is on. Turn off the heater first.',
+	'device.restart': 'Restart',
+	'device.restart_confirm': 'Restart the heater?',
+	'device.restart_text':
+		'The heater restarts. It does not heat for approximately 10 seconds, and the page connects again when the heater answers.',
+	'device.restart_done': 'The heater restarts. The page connects again when the heater answers.',
+	'device.boot_inactive': 'Boot the other slot',
+	'device.boot_inactive_confirm': 'Boot the other slot?',
+	'device.boot_inactive_text':
+		'The heater restarts with the firmware of the other slot. The settings stay. To go back, boot the other slot again.',
+	'device.boot_inactive_done': 'The heater restarts with the firmware of the other slot.',
+	'device.factory_reset': 'Factory reset',
+	'device.factory_reset_confirm': 'Reset the heater to the factory settings?',
+	'device.factory_reset_text':
+		'The heater erases the Wi-Fi settings, the token and all settings, then restarts in setup mode. To use it again, connect to its Wi-Fi network and set it up.',
+	'device.factory_reset_word': 'reset',
+	'device.factory_reset_done': 'The heater erases its settings and restarts in setup mode.',
+	'error.heater_active':
+		'The heater refused, because a mode is on. Turn off the heater, then try again.',
+	'error.empty_slot': 'The other slot has no firmware.',
+	'error.confirmation_required': 'The heater needs a confirmation for a factory reset. Try again.',
 	'zones.title': 'Filament zones',
 	'zones.help':
 		'During a print, AUTO heats to the target of the zone of the printing filament. 0 is no heat. The highest target is {max}.',
@@ -202,6 +240,8 @@ export const en = {
 	'confirm.replace': 'This ends {mode}.',
 	'confirm.restart': 'This replaces the {mode} run with a new run.',
 	'confirm.cancel': 'Cancel',
+	'confirm.type_word': 'Type {word} to confirm',
+	'confirm.word_error': 'Type the word {word}.',
 	'auto.arm': 'Arm AUTO',
 	'manual.start': 'Start Manual heat',
 	'auto.chamber_target': 'AUTO heats to the chamber target of the printer during a print.',

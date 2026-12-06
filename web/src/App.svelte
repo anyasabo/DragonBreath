@@ -5,6 +5,7 @@
 	import { LiveState, type LiveSnapshot } from './lib/live';
 	import { browserDeps } from './lib/live-browser';
 	import { setLive } from './lib/context';
+	import { loadDisplayUnit } from './lib/unit.svelte';
 	import { PLACE_HREF, routeOf, type Route } from './lib/route';
 	import Dashboard from './places/Dashboard.svelte';
 	import Settings from './places/Settings.svelte';
@@ -18,6 +19,7 @@
 	let snap: LiveSnapshot = $state.raw(live.snapshot);
 	setLive(live);
 	live.start();
+	loadDisplayUnit();
 
 	let route: Route = $state(routeOf(location.hash));
 	const place = $derived(route.place);

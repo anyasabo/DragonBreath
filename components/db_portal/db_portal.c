@@ -997,7 +997,8 @@ static esp_err_t register_product_routes(httpd_handle_t server, void *ctx)
     const httpd_uri_t diag = { .uri = "/diag", .method = HTTP_GET, .handler = diag_page };
     err = pb_httpd_register_route(server, &diag);
     if (err != ESP_OK) return err;
-    // The new web UI (docs/ui-roadmap.md B7), next to the old page until phase R.
+    // The web UI (docs/ui-roadmap.md R1): "/next" for old links, and the old page at
+    // "/classic" until R3. dc_portal serves "/" through serve_page.
     err = db_ui_register(server);
     if (err != ESP_OK) return err;
     const httpd_uri_t favicon = { .uri = "/favicon.ico", .method = HTTP_GET, .handler = favicon_get };
@@ -1031,6 +1032,8 @@ esp_err_t db_portal_start(void)
         .validate_image = validate_image,
         .factory_reset = factory_reset,
         .httpd_config = &httpd,
+        // The web UI at "/", "/setup" and the catch-all, also the captive portal (R1).
+        .serve_page = db_ui_page_get,
     };
     esp_err_t err = dc_portal_start(&cfg);
     if (err == ESP_OK) {

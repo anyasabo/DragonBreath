@@ -20,7 +20,7 @@ The priorities of the brief ([`CLAUDE.md`](../CLAUDE.md)) rule each item:
 - Never send a request to the real heater or to a different LAN device. Never point a browser at it. Use the fixtures and the mocks. Only Anya captures fixtures from the heater.
 - Do not build firmware on the laptop. Run one CPU-heavy job at a time on `nasty`.
 - Sizes: S is less than 1 day, M is 1 to 3 days, L is more than 3 days.
-- Line references are to DragonBreath [f304f50][db-root] and dragon-core [1a6a077][dc-root]. The firmware pins dragon-core 9456989, which has the same `dc_ui` and `dc_portal`.
+- Line references are to DragonBreath [f304f50][db-root] and dragon-core [1a6a077][dc-root]. The firmware pins dragon-core 72261e2. It has the same `dc_ui`, and `dc_portal` adds the page callback of R1.
 
 ## Decisions
 
@@ -69,6 +69,8 @@ All by Anya, 2026-12-05.
 - D40. Settings has one page for each section, as in Home Assistant and Fluidd: Heating, Sensors, Network, Security, Device and firmware, Log. `#/settings` shows the list of the sections. `#/settings/SECTION` shows one section, and `#/settings/SECTION/GROUP` puts the focus on one group of it. On a phone, a section has a link back to the list. On a desktop, a side menu with the sections is next to the section. Each group keeps its own Save. Only the current section is on the page, so a hidden section never keeps an open dialog. A person can leave a section with an edit that is not saved. Then the page asks "Discard the changes in GROUP?", with the buttons "Discard" and "Stay". The ways to leave are the side menu, the list, the back button of the browser and the links of the places. "Stay" keeps the section and the edits, and the focus goes back to the control that started the navigation. "Discard" leaves and drops the edits. With no edit, the page does not ask. If the tab closes with an edit, `beforeunload` asks. (Anya, 2026-12-06. The details are agent decisions, changed after the review of F10. The dialog is a change of Anya after phase T: before it, an edit went away with no question.)
 - D41. Two kinds of page text are not in the catalog. The first kind is the filament names of the Dry presets (`src/lib/presets.ts`), because they are the same in each language. The second kind is the English text of the device: the labels of the product setup (D37) and the lines of the firmware log. Each element with a text of the device has `lang="en"`. If the page has another language, a screen reader then reads this text with an English voice (WCAG 3.1.2). The test of the pseudo build skips these elements. (Agent decision 2026-12-06, T1.) Limit: the check removes each bracketed text with its values. A raw text in a value of a message (for example the English message of a v1 error in `network.refused`) is not found.
 - D42. The locale of `Intl` is English with the region of the first language of the browser, for example `en-DE` for `de-DE`. The region sets the decimal mark and the clock: "48,9°C" and "15:05". The language stays English, because `Intl` also writes words ("hr", "sec", "Dec") into the English sentences of the catalog (D14). With `de-DE`, a duration was "3 Std., 0 Min." in an English sentence. (Agent decision 2026-12-06, after the review of T3. It changes the T2 acceptance from "48,9 °C" to "48,9°C". Accepted by Anya, 2026-12-06.)
+
+- D43. Phase R has two steps. R1 and R2 come now. R3 comes only after Anya uses the new page on the heater. Until R3, the old page stays at `/classic` with its own routes and API v2, so Anya can go back to it. R4 comes after R3. (Anya, 2026-12-06.)
 
 ## Feature parity
 
@@ -925,11 +927,18 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
 
 ### R1. The new UI at `/`
 
-- **Change:** Add an optional asset callback to `dc_portal_config_t` ([dc_portal.h:40-56][dc-portal-cfg]) in the dragon-core fork. DragonBreath gives the new UI for `/`, `/setup` and the catch-all ([dc_portal.c:715][dc-catchall]). The old page moves to `/legacy` for one release.
-  - Change the text `services.unreadable` (a product schema that the page cannot read). It tells to use the classic page, and the classic page moves to `/legacy`. The catalog test of F9 names it.
+- **Change:** Add an optional page callback to `dc_portal_config_t` ([dc_portal.h:40-56][dc-portal-cfg]) in the dragon-core fork. DragonBreath gives the new UI for `/`, `/setup` and the catch-all ([dc_portal.c:715][dc-catchall]). The old page moves to `/classic` until R3 (D43). (Changed: `/legacy` became `/classic`, the name that the page already uses.)
+  - Change the text `services.unreadable` (a product schema that the page cannot read). It tells to use the classic page, and the classic page moves to `/classic`. The catalog test of F9 names it.
 - **Acceptance:** On a dev board, `/` gives the new UI with the B5 headers. The captive portal opens the setup steps on a phone.
 - **Test first:** A host test of the route table: `/` maps to the `db_ui` asset.
 - **Depends on:** phase A. **Repos:** dragon-core, DragonBreath. **Size:** M.
+- Done: dragon-core [72261e2][dc-serve-page] adds `serve_page` to `dc_portal_config_t`. If it is set, `spa_get()` calls it for `/`, `/setup` and the catch-all `/*`. The captive portal uses the catch-all, so a phone on the setup access point gets the new page. (Changed: a page handler, not an asset callback. The new page needs its security headers, and an asset has no headers.) The route count does not change: httpd refuses a second handler for `/`, so the product cannot register its own `/`.
+- Done: `db_portal.c` sets `serve_page` to `db_ui_page_get()`. `db_ui_register()` adds two routes. `/next` serves the same page, for old links and bookmarks. `/classic` serves the page of `dc_ui` with the headers of `spa_get()`. It has no CSP, because its inline scripts have no hashes. The check of C1 counts 66 of 80 handlers.
+- Done: the ETag of each page is the first 8 bytes of the ELF SHA-256, with `Cache-Control: no-cache`. A browser that kept the old page at `/` asks with the ETag of the old firmware. The new firmware has a new ELF, so the browser gets the new page. `tests/db_ui_host_test.c` checks the routes, the headers, the bodies and the 304. If `db_portal.c` does not give `serve_page`, the fuzz target `fuzz_portal` fails.
+- Done: the page uses hash routes and API paths from the root, so it works at each path of the captive portal. `web/e2e/routes.spec.ts` opens the AP fixture at `/generate_204`, `/hotspot-detect.html`, `/setup` and `/next`, and follows the setup link.
+- Done: the Wi-Fi dialogs give the address `http://NAME.local/`. A product schema that the page cannot read links to `/classic`. The firmware pages link to `/`, which is now the new page. After a firmware update, the old page goes to `/`, the new page.
+- Done: the new page sends `frame-ancestors 'none'` (D12). An embed in Fluidd or Mainsail (README) must use `/classic` until L1. `CHANGELOG.md` and `README.md` tell it.
+- Open: the device checks. Anya does them, because agents do not flash. `curl -sI http://HEATER/` gives the CSP of `web/dist/headers.json`. `/classic` gives the old page. A phone on the setup access point opens the setup steps of the new page.
 
 ### R2. The tools use v3
 
@@ -944,12 +953,12 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
 
 - **Change:**
   - Make `dc_ui` optional in `dc_portal` (dragon-core fork). Drop `dc_ui` from [main/idf_component.yml][db-idf-comp].
-  - Remove `/legacy`, the v2 routes ([pb_httpd.c:1562-1582][db-routes]), `/settings`, `/api/v2/presets`, and `tests/check_api_v2_contract.sh`. Move `bambu/scan` and `bambu/discovered` to v3.
+  - Remove `/classic`, the v2 routes ([pb_httpd.c:1562-1582][db-routes]), `/settings`, `/api/v2/presets`, and `tests/check_api_v2_contract.sh`. Move `bambu/scan` and `bambu/discovered` to v3.
   - Keep the lease support of `pb_policy` (`pb_policy_lease_t`) and its host tests. A v3 lease later uses it (D21).
   - Rename `docs/api-v2.md` to `docs/api.md`. Keep the rules and the safety text, and link to `api/openapi.yaml` for the fields.
 - **Acceptance:** The ELF has no symbol `_binary_dc_ui_app_html_gz_start`. The C1 route check passes.
 - **Test first:** A check in `tools/elf_check.py` for that symbol. It fails before the change.
-- **Depends on:** R1, R2. **Repos:** dragon-core, DragonBreath. **Size:** M.
+- **Depends on:** R1, R2, and Anya uses the new page on the heater first (D43). **Repos:** dragon-core, DragonBreath. **Size:** M.
 
 ### R4. Documents
 
@@ -1011,6 +1020,7 @@ Do not do these items of the web-quality and frontend-design skills:
 [dc-console-tok]: https://github.com/anyasabo/dragon-core/blob/1a6a07727e1f097e30e48c87d28f324688ad8fbc/components/dc_portal/dc_portal.c#L469-L471
 [dc-builtins]: https://github.com/anyasabo/dragon-core/blob/1a6a07727e1f097e30e48c87d28f324688ad8fbc/components/dc_portal/dc_portal.c#L687-L701
 [dc-catchall]: https://github.com/anyasabo/dragon-core/blob/1a6a07727e1f097e30e48c87d28f324688ad8fbc/components/dc_portal/dc_portal.c#L715
+[dc-serve-page]: https://github.com/anyasabo/dragon-core/commit/72261e2b2fb67f35cfa6d35c3a2ba8b522a15ee0
 [dc-portal-cfg]: https://github.com/anyasabo/dragon-core/blob/1a6a07727e1f097e30e48c87d28f324688ad8fbc/components/dc_portal/include/dc_portal.h#L40-L56
 [dc-mdns]: https://github.com/anyasabo/dragon-core/blob/1a6a07727e1f097e30e48c87d28f324688ad8fbc/components/dc_wifi/dc_wifi.c#L94-L100
 [dc-app]: https://github.com/anyasabo/dragon-core/blob/1a6a07727e1f097e30e48c87d28f324688ad8fbc/components/dc_ui/www/app.html

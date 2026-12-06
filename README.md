@@ -361,6 +361,8 @@ LAN traffic (no TLS). They do not stop a person at the front panel. OTA images a
 not signed. The device checks only the image format and the project name.
 
 ## Show the dashboard in Fluidd / Mainsail
+The new page at `/` refuses a frame (`frame-ancestors 'none'`). Thus an embed must use the old page at `/classic`, until the old page leaves the firmware. A setting for embedding is a later item (`docs/ui-roadmap.md`, L1).
+
 The dashboard embeds directly in the Fluidd/Mainsail printer view as an **iframe
 "camera."** Moonraker's `[webcam]` section supports an `iframe` service that renders a
 URL instead of a video stream — point it at the DragonBreath device and the dashboard
@@ -377,7 +379,7 @@ enabled: true
 service: iframe
 # Full URL to the DragonBreath DEVICE (a separate box from the printer). Prefer its
 # static-DHCP IP; dragonbreath.local only works if mDNS resolves reliably.
-stream_url: http://dragonbreath.local/
+stream_url: http://dragonbreath.local/classic
 aspect_ratio: 4:3
 ```
 

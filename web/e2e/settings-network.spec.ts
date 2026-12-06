@@ -67,7 +67,7 @@ test('"Join" asks first, says what happens, then sends the network', async ({ pa
 	await group.getByRole('button', { name: 'Join the network' }).click();
 	const dialog = page.getByRole('dialog', { name: 'Join HomeNet?' });
 	await expect(dialog).toContainText('The heater saves the network and restarts');
-	await expect(dialog).toContainText('http://dragonbreath.local/next');
+	await expect(dialog).toContainText('http://dragonbreath.local/.');
 	await dialog.getByRole('button', { name: 'Cancel' }).click();
 	expect(bodies).toEqual([]);
 	await group.getByRole('button', { name: 'Join the network' }).click();

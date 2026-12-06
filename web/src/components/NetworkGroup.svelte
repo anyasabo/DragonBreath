@@ -22,7 +22,7 @@
 	let scanning = $state(false);
 	let askJoin: (() => Promise<boolean>) | undefined = $state();
 	const ssid = $derived(choice === OTHER ? hidden : (choice ?? ''));
-	const address = $derived(`http://${hostname ?? 'dragonbreath'}.local/next`);
+	const address = $derived(`http://${hostname ?? 'dragonbreath'}.local/`);
 
 	const ap = $derived(prov.doc?.fallback_ap);
 	let apSsid = $state('');

@@ -369,10 +369,18 @@ static esp_err_t reset_post(httpd_req_t *req)
     return send_reply(req, NULL, reply);
 }
 
-// The page at /next (components/db_ui) is a static file: the harness does not serve it.
+// The page of components/db_ui is a static file: the harness does not serve it.
+// tests/db_ui_host_test.c tests db_ui.c.
 esp_err_t db_ui_register(httpd_handle_t server)
 {
     (void)server;
+    return ESP_OK;
+}
+
+esp_err_t db_ui_page_get(httpd_req_t *req, void *ctx)
+{
+    (void)req;
+    (void)ctx;
     return ESP_OK;
 }
 
@@ -381,6 +389,8 @@ esp_err_t dc_portal_start(const dc_portal_config_t *config)
     FUZZ_CHECK(config->apply_product && config->describe_product && config->authorize
                && config->guard_operation && config->factory_reset
                && config->register_product_routes, "db_portal left out a callback");
+    // R1: dc_portal serves the new page at "/", "/setup" and the captive portal.
+    FUZZ_CHECK(config->serve_page == db_ui_page_get, "dc_portal does not serve the web UI at /");
     s_portal = *config;
     static const httpd_uri_t own[] = {
         { .uri = "/api/v1/provisioning", .method = HTTP_GET, .handler = provisioning_get },

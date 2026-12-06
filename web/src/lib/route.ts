@@ -1,5 +1,5 @@
 // The two places of the page (roadmap S1), in the hash of the URL. The firmware serves one
-// file at /next, so the place cannot be a path.
+// file at "/", "/next" and each path of the captive portal (R1), so the place cannot be a path.
 // Settings has one page for each section (D40): `#/settings` is the list of the sections,
 // `#/settings/SECTION` a section, and `#/settings/SECTION/GROUP` a group of a section.
 export type Place = 'dashboard' | 'settings';

@@ -1,4 +1,4 @@
-# The web UI of web/ (roadmap B7). `mise run build:ui` writes web/dist: the page as
+# The web UI of web/ (roadmap B7, at "/" since R1). `mise run build:ui` writes web/dist: the page as
 # index.html.gz and its security headers as headers.json (B5). This component embeds both.
 # It never runs npm (D3): the ESP-IDF container has no Node.
 set(DB_UI_DIST "${PROJECT_DIR}/web/dist")
@@ -11,7 +11,7 @@ idf_component_register(
     INCLUDE_DIRS "include"
     PRIV_INCLUDE_DIRS "${CMAKE_CURRENT_BINARY_DIR}"
     REQUIRES esp_http_server
-    PRIV_REQUIRES esp_app_format
+    PRIV_REQUIRES esp_app_format dc_ui
 )
 
 include("${CMAKE_CURRENT_LIST_DIR}/ui_dist.cmake")

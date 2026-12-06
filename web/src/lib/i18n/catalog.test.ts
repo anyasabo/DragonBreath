@@ -29,11 +29,12 @@ describe('the message catalog', () => {
 
 	test('only a fallback sends a person to the classic page', () => {
 		// Parity is complete (F9): each setting is on this page. Only the fallback for a product
-		// schema that this page cannot read names the classic page, until it leaves (phase R).
+		// schema that this page cannot read links to the classic page at /classic (R1), until R3
+		// removes it.
 		const classic = Object.entries(en)
 			.filter(([, text]) => JSON.stringify(text).includes('classic page'))
 			.map(([key]) => key);
-		expect(classic).toEqual(['services.unreadable']);
+		expect(classic).toEqual(['services.classic']);
 	});
 
 	test('t() gives the text of a key', () => {

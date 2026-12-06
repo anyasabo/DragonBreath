@@ -242,8 +242,8 @@ export const en = {
 		'The printer that the heater follows, Home Assistant, syslog and the clock.',
 	'services.help':
 		'The heater sends these sections, in English. A blank password or key keeps the stored value.',
-	'services.unreadable':
-		'The heater sent printer settings that this page cannot read. Use the classic page.',
+	'services.unreadable': 'The heater sent printer settings that this page cannot read.',
+	'services.classic': 'Open the classic page',
 	'services.saved_message': 'Saved. The heater says: {message}',
 	'services.loading': 'Loading the printer settings of the heater…',
 	'services.searching': 'Searching…',

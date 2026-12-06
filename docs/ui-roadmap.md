@@ -109,6 +109,7 @@ The old page ([app.html][dc-app]) does these things for DragonBreath. The last c
 - The app partition is 1,966,080 bytes ([partitions.csv:11-12][db-partitions]). The notes give a release image of 1.31 MB.
 - The UI file has a limit of 64 KiB after `gzip -9 -n`, and a target of 40 KiB. The old page is 58,402 bytes.
 - After F3, the file is 42,353 bytes, more than the target. Most of the increase is text of the settings: each field tells its range and what it does. Clarity has a higher priority than the target, so the text stays. The limit stays the gate. The settings use one generic form, so each new group adds only its fields and texts.
+- After F8, the file is 59,753 bytes: 5,783 bytes under the limit, and more than the old page. F7 added 8,165 bytes (the network, the product sections and the security texts), and F8 added 1,215 bytes. The texts of the catalog are 8,198 bytes after gzip. The compiled Svelte of each settings group is 2 to 3 KiB after gzip. Before phase R adds a feature, find bytes to remove. Candidates: shorter keys of the catalog, a smaller DOM for the groups, or one component for the forms of the v1 routes. If the limit must go up, the owner must decide.
 - If the image is more than 90 % of the app partition, the build fails.
 
 ## Versions
@@ -733,6 +734,8 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
 - **Acceptance:** Each entry shows a clock time.
 - **Test first:** A log entry with `uptime_ms` expects a clock time.
 - **Depends on:** S1, C10. **Size:** S.
+- Done: API v3 addition: the logs document has `uptime_ms`: the uptime of the device at the time of the document. Before this, no field gave an entry with no `@timestamp` a clock time: `state.boot.uptime_s` has whole seconds and comes from another request. If the device has a clock, the page uses `@timestamp`. Else it uses the time of the response minus the age of the entry (`src/lib/logs.ts`).
+- Done: the group "Event log" is in Settings. It loads the log only at a tap, because the log is not live. It shows the newest entry first, and links to the four pages of the firmware.
 
 ### F9. Parity check
 

@@ -1149,9 +1149,13 @@ components:
     Logs:
       type: object
       additionalProperties: false
-      required: [api_version, entries]
+      required: [api_version, uptime_ms, entries]
       properties:
         api_version: {const: 3}
+        uptime_ms:
+          type: integer
+          minimum: 0
+          description: The uptime of the device when it built this document. A client gives an entry with no `@timestamp` a clock time from it, the `uptime_ms` of the entry and the time of the response.
         entries:
           type: array
           items: {$ref: '#/components/schemas/LogEntry'}

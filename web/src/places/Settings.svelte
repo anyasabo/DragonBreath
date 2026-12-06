@@ -9,6 +9,7 @@
 	import SecurityGroup from '../components/SecurityGroup.svelte';
 	import NetworkGroup from '../components/NetworkGroup.svelte';
 	import ServicesGroup from '../components/ServicesGroup.svelte';
+	import LogGroup from '../components/LogGroup.svelte';
 	import { Provisioning } from '../lib/provisioning.svelte';
 	import { useSettingsUnit } from '../lib/unit.svelte';
 	import ReadSignIn from '../components/ReadSignIn.svelte';
@@ -181,6 +182,7 @@
 	{#if !setup}
 		{@render network()}
 	{/if}
+	<LogGroup />
 	<section aria-labelledby="classic-title" class="card">
 		<h2 id="classic-title">{t('settings.classic_title')}</h2>
 		<p>{t('settings.classic')}</p>

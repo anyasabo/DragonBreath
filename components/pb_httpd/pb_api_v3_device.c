@@ -56,7 +56,8 @@ static bool action_of(const char *text, char out[16])
 cJSON *pb_v3_logs_json(const pb_v3_log_entry_t *e, size_t n, uint32_t now_ms, int64_t wall_now_ms)
 {
     cJSON *o = cJSON_CreateObject();
-    bool ok = o && cJSON_AddNumberToObject(o, "api_version", 3);
+    bool ok = o && cJSON_AddNumberToObject(o, "api_version", 3)
+        && cJSON_AddNumberToObject(o, "uptime_ms", now_ms);
     cJSON *arr = o ? cJSON_AddArrayToObject(o, "entries") : NULL;
     ok = ok && arr;
     for (size_t k = 0; ok && k < n; k++) {

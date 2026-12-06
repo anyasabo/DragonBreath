@@ -1,5 +1,6 @@
 {
 	"api_version":	3,
+	"uptime_ms":	100000,
 	"entries":	[{
 			"@timestamp":	null,
 			"log.level":	"info",

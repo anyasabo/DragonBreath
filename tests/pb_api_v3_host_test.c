@@ -1096,6 +1096,8 @@ static void check_logs(void)
     CHECK(cJSON_IsNull(cJSON_GetObjectItemCaseSensitive(e1, "event.code")));
     CHECK(cJSON_IsNull(cJSON_GetObjectItemCaseSensitive(e2, "event.action")));
     CHECK(cJSON_GetObjectItemCaseSensitive(e2, "uptime_ms")->valuedouble == 62000);
+    // The uptime of the document: a client gives an entry with no clock a clock time (F8).
+    CHECK(num_is(o, "uptime_ms", 100000));
     cJSON_Delete(o);
     // No clock: no @timestamp, never a guess.
     o = reparse(pb_v3_logs_json(k_logs, 3, 100000, 0));

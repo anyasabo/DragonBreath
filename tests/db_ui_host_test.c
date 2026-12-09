@@ -52,9 +52,13 @@ static int s_route_count;
 
 static struct {
     char if_none_match[64];
+    // The real httpd keeps the pointers of the status, the type and each header, and reads them
+    // in httpd_resp_send (esp_http_server/src/httpd_txrx.c of ESP-IDF v6.1.1). The stub does the
+    // same, so a value in a buffer that is gone before the send fails the test (with ASan).
+    const char *status_pending, *type_pending;
     char status[32];
     char type[64];
-    struct { char field[48]; char value[160]; } hdr[MAX_HDRS];
+    struct { const char *field_pending, *pending; char field[48]; char value[160]; } hdr[MAX_HDRS];
     int hdr_count;
     char body[64];
     ssize_t body_len;
@@ -81,14 +85,14 @@ esp_err_t httpd_req_get_hdr_value_str(httpd_req_t *r, const char *field, char *v
 esp_err_t httpd_resp_set_status(httpd_req_t *r, const char *status)
 {
     (void)r;
-    snprintf(s_resp.status, sizeof s_resp.status, "%s", status);
+    s_resp.status_pending = status;
     return ESP_OK;
 }
 
 esp_err_t httpd_resp_set_type(httpd_req_t *r, const char *type)
 {
     (void)r;
-    snprintf(s_resp.type, sizeof s_resp.type, "%s", type);
+    s_resp.type_pending = type;
     return ESP_OK;
 }
 
@@ -96,8 +100,8 @@ esp_err_t httpd_resp_set_hdr(httpd_req_t *r, const char *field, const char *valu
 {
     (void)r;
     if (s_resp.hdr_count == MAX_HDRS) return ESP_FAIL;
-    snprintf(s_resp.hdr[s_resp.hdr_count].field, sizeof s_resp.hdr[0].field, "%s", field);
-    snprintf(s_resp.hdr[s_resp.hdr_count].value, sizeof s_resp.hdr[0].value, "%s", value);
+    s_resp.hdr[s_resp.hdr_count].field_pending = field;
+    s_resp.hdr[s_resp.hdr_count].pending = value;
     s_resp.hdr_count++;
     return ESP_OK;
 }
@@ -106,6 +110,12 @@ esp_err_t httpd_resp_send(httpd_req_t *r, const char *buf, ssize_t buf_len)
 {
     (void)r;
     s_resp.sends++;
+    if (s_resp.status_pending) snprintf(s_resp.status, sizeof s_resp.status, "%s", s_resp.status_pending);
+    if (s_resp.type_pending) snprintf(s_resp.type, sizeof s_resp.type, "%s", s_resp.type_pending);
+    for (int i = 0; i < s_resp.hdr_count; i++) {
+        snprintf(s_resp.hdr[i].field, sizeof s_resp.hdr[0].field, "%s", s_resp.hdr[i].field_pending);
+        snprintf(s_resp.hdr[i].value, sizeof s_resp.hdr[0].value, "%s", s_resp.hdr[i].pending);
+    }
     s_resp.body_len = buf_len;
     if (buf && buf_len > 0 && (size_t)buf_len < sizeof s_resp.body) memcpy(s_resp.body, buf, (size_t)buf_len);
     return ESP_OK;
@@ -153,7 +163,8 @@ static void check_new_page(handler_fn handler)
           && strcmp(hdr("Content-Security-Policy"), DB_UI_CONTENT_SECURITY_POLICY) == 0);
     CHECK(hdr("X-Content-Type-Options") != NULL);
     CHECK(hdr("Cache-Control") && strcmp(hdr("Cache-Control"), "no-cache") == 0);
-    CHECK(hdr("ETag") != NULL);
+    // s_desc.app_elf_sha256 starts with 0xa0 to 0xa7.
+    CHECK(hdr("ETag") && strcmp(hdr("ETag"), "\"a0a1a2a3a4a5a6a7\"") == 0);
 }
 
 // A browser with the current page gets 304 and no body.

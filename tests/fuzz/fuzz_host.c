@@ -343,6 +343,30 @@ static size_t s_consumed;      // body bytes given to the handler
 static unsigned s_timeouts;    // consecutive injected timeouts
 static unsigned s_stalls;      // timeouts for a stalled client
 static bool s_last_short;      // the last recv() gave less than the handler asked for
+
+// The real httpd keeps the pointers of the status, the type and each header, and reads them only
+// when it sends the headers: in httpd_resp_send, or in the first httpd_resp_send_chunk
+// (esp_http_server/src/httpd_txrx.c of ESP-IDF v6.1.1, httpd_resp_set_hdr and httpd_resp_send).
+// The stub keeps them too and reads each byte at that time. Then ASan finds a value in a buffer
+// that is gone before the send (the db_ui ETag, 2026-12-09).
+#define MAX_PENDING 40
+static const char *s_pending[MAX_PENDING];
+static unsigned s_pending_count;
+
+static void pending_add(const char *s)
+{
+    FUZZ_CHECK(s_pending_count < MAX_PENDING, "too many response headers");
+    s_pending[s_pending_count++] = s;
+}
+
+// Read each kept string, as httpd does when it sends the headers.
+static void pending_send(void)
+{
+    volatile size_t total = 0;
+    for (unsigned i = 0; i < s_pending_count; i++) total += strlen(s_pending[i]);
+    (void)total;
+    s_pending_count = 0;
+}
 static int64_t s_held_us;      // time that the httpd task waited for this client
 
 bool fuzz_in_request(void) { return s_cur != NULL; }
@@ -525,6 +549,7 @@ esp_err_t httpd_resp_set_status(httpd_req_t *r, const char *status)
     check_req(r);
     FUZZ_CHECK(status && atoi(status) >= 100 && atoi(status) <= 599, "bad HTTP status");
     s_resp->status = atoi(status);
+    pending_add(status);
     return ESP_OK;
 }
 
@@ -532,6 +557,7 @@ esp_err_t httpd_resp_set_type(httpd_req_t *r, const char *type)
 {
     check_req(r);
     s_resp->json = !strcmp(type, "application/json");
+    pending_add(type);
     return ESP_OK;
 }
 
@@ -541,6 +567,8 @@ esp_err_t httpd_resp_set_hdr(httpd_req_t *r, const char *field, const char *valu
     FUZZ_CHECK(field && value, "NULL response header");
     if (!strcasecmp(field, "X-Content-Type-Options") && !strcmp(value, "nosniff"))
         s_resp->nosniff = true;
+    pending_add(field);
+    pending_add(value);
     return ESP_OK;
 }
 
@@ -561,6 +589,7 @@ esp_err_t httpd_resp_send(httpd_req_t *r, const char *buf, ssize_t buf_len)
     FUZZ_CHECK(buf_len >= 0, "negative response length");
     FUZZ_CHECK(buf || buf_len == 0, "NULL response body");
     s_resp->sends++;
+    pending_send();
     if (buf_len) resp_append(buf, (size_t)buf_len);   // reads every byte: ASan checks the length
     return ESP_OK;
 }
@@ -570,6 +599,7 @@ esp_err_t httpd_resp_send_chunk(httpd_req_t *r, const char *buf, ssize_t buf_len
     check_req(r);
     if (buf_len == HTTPD_RESP_USE_STRLEN) buf_len = buf ? (ssize_t)strlen(buf) : 0;
     FUZZ_CHECK(buf_len >= 0, "negative chunk length");
+    if (s_resp->chunks == 0) pending_send();
     s_resp->chunks++;
     if (buf_len) resp_append(buf, (size_t)buf_len);
     // An event stream client goes away after a few events.
@@ -723,6 +753,7 @@ void fuzz_run(const fuzz_route_t *route, const fuzz_request_t *req, fuzz_respons
     s_timeouts = 0;
     s_stalls = 0;
     s_last_short = false;
+    s_pending_count = 0;
     s_held_us = 0;
     unsigned before = s_mutations;
 

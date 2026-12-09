@@ -16,20 +16,28 @@ extern const uint8_t index_html_gz_end[] asm("_binary_index_html_gz_end");
 // firmware gives a new ETag. "no-cache" lets the browser keep the page and ask each time, and
 // an unchanged firmware answers 304 with no body. Thus a browser that kept the old page at "/"
 // gets the new page after the firmware update: the ELF and its ETag changed (roadmap R1).
-static void page_etag(char etag[19])
+//
+// httpd_resp_set_hdr() keeps the pointer and reads the value in httpd_resp_send(), so the value
+// must not be on the stack of a function that returns before the send. A stack buffer here sent
+// garbage bytes in the ETag (seen on the heater, c67490b). Thus the ETag is static. The ELF hash
+// does not change while the firmware runs, and the httpd task is the only reader and writer.
+static const char *page_etag(void)
 {
-    const esp_app_desc_t *desc = esp_app_get_description();
-    etag[0] = '"';
-    for (int i = 0; i < 8; i++) snprintf(etag + 1 + i * 2, 3, "%02x", desc->app_elf_sha256[i]);
-    etag[17] = '"';
-    etag[18] = '\0';
+    static char etag[19];
+    if (!etag[0]) {
+        const esp_app_desc_t *desc = esp_app_get_description();
+        etag[0] = '"';
+        for (int i = 0; i < 8; i++) snprintf(etag + 1 + i * 2, 3, "%02x", desc->app_elf_sha256[i]);
+        etag[17] = '"';
+        etag[18] = '\0';
+    }
+    return etag;
 }
 
 // Set the cache headers. If the browser has this firmware's page, send 304 and return true.
 static bool not_modified(httpd_req_t *req, esp_err_t *result)
 {
-    char etag[19];
-    page_etag(etag);
+    const char *etag = page_etag();
     httpd_resp_set_hdr(req, "ETag", etag);
     httpd_resp_set_hdr(req, "Cache-Control", "no-cache");
     char inm[24] = { 0 };

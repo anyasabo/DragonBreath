@@ -13,7 +13,10 @@ test('Off while the printer prints', async ({ page, network }) => {
 
 /** The text of each row, or null: the card has no such row. */
 interface Expected {
+	/** The regulation temperature and its source. */
 	chamber: string;
+	/** The chamber sensor of the heater, when the heater regulates on the printer value. */
+	sensor?: string;
 	target: string | null;
 	ptc: string;
 	mode: string;
@@ -24,12 +27,19 @@ interface Expected {
 const CASES: [FixtureName, Expected][] = [
 	[
 		'off',
-		{ chamber: '24.3°C', target: null, ptc: '25°C', mode: 'Off', action: null, reason: null }
+		{
+			chamber: '24.3°C Chamber (heater)',
+			target: null,
+			ptc: '25°C',
+			mode: 'Off',
+			action: null,
+			reason: null
+		}
 	],
 	[
 		'auto_armed',
 		{
-			chamber: '24.3°C',
+			chamber: '24.3°C Chamber (heater)',
 			target: 'No target',
 			ptc: '25°C',
 			mode: 'AUTO',
@@ -40,7 +50,7 @@ const CASES: [FixtureName, Expected][] = [
 	[
 		'auto_heating',
 		{
-			chamber: '41.5°C',
+			chamber: '41.5°C Chamber (heater)',
 			target: '60°C From the chamber target of the printer',
 			ptc: '92.4°C',
 			mode: 'AUTO',
@@ -49,9 +59,23 @@ const CASES: [FixtureName, Expected][] = [
 		}
 	],
 	[
+		// The device case: AUTO regulates on the printer chamber value at the target, and the
+		// relay is off. The chamber sensor of the heater reads less.
+		'auto_holding',
+		{
+			chamber: '56.1°C Chamber (printer)',
+			sensor: '51°C',
+			target: '55°C From the chamber target of the printer',
+			ptc: '64.2°C',
+			mode: 'AUTO',
+			action: 'At target, heater off',
+			reason: null
+		}
+	],
+	[
 		'manual',
 		{
-			chamber: '24.3°C',
+			chamber: '24.3°C Chamber (heater)',
 			target: '50°C Set in Manual',
 			ptc: '25°C',
 			mode: 'Manual',
@@ -62,7 +86,7 @@ const CASES: [FixtureName, Expected][] = [
 	[
 		'dry',
 		{
-			chamber: '24.3°C',
+			chamber: '24.3°C Chamber (heater)',
 			target: '55°C Set in Dry',
 			ptc: '25°C',
 			mode: 'Dry',
@@ -71,9 +95,20 @@ const CASES: [FixtureName, Expected][] = [
 		}
 	],
 	[
+		'fan_only',
+		{
+			chamber: '24.3°C Chamber (heater)',
+			target: null,
+			ptc: '62°C',
+			mode: 'Fan only',
+			action: 'Cooling down',
+			reason: null
+		}
+	],
+	[
 		'fault',
 		{
-			chamber: '24.3°C',
+			chamber: '24.3°C Chamber (heater)',
 			target: null,
 			ptc: '106°C',
 			mode: 'Off',
@@ -84,7 +119,7 @@ const CASES: [FixtureName, Expected][] = [
 	[
 		'inhibited',
 		{
-			chamber: '24.3°C',
+			chamber: '24.3°C Chamber (heater)',
 			target: null,
 			ptc: '25°C',
 			mode: 'Off',
@@ -95,7 +130,7 @@ const CASES: [FixtureName, Expected][] = [
 	[
 		'setup_ap',
 		{
-			chamber: 'No reading: the sensor is not connected.',
+			chamber: 'No reading: the sensor is not connected. Chamber (heater)',
 			target: null,
 			ptc: '25°C',
 			mode: 'Off',
@@ -109,6 +144,8 @@ for (const [fixture, e] of CASES) {
 	test(`the status card of ${fixture}`, async ({ page, network }) => {
 		await openFixture(page, network, fixture);
 		await expect(statusRow(page, 'Chamber')).toHaveText(e.chamber);
+		if (e.sensor === undefined) await expect(statusRow(page, 'Chamber (heater)')).toHaveCount(0);
+		else await expect(statusRow(page, 'Chamber (heater)')).toHaveText(e.sensor);
 		await expect(statusRow(page, 'Heater element')).toHaveText(e.ptc);
 		await expect(statusRow(page, 'Mode')).toHaveText(e.mode);
 		for (const [label, text] of [
@@ -133,12 +170,15 @@ test('the action is a live region, also while its row is hidden', async ({ page,
 	await openFixture(page, network, 'off');
 	const card = page.getByRole('region', { name: 'Status' });
 	await expect(card.getByRole('status').filter({ hasText: 'Off' })).toHaveCount(1);
+	await page.getByRole('tab', { name: 'Fan only' }).click();
 	await page.getByRole('button', { name: 'Start fan only' }).click();
 	await expect(statusRow(page, 'Action')).toHaveText('Fan only');
 	await expect(card.getByRole('status').filter({ hasText: 'Fan only' })).toHaveCount(1);
-	// A screen reader reads the action once, not in the live region and again in the row.
+	// A screen reader reads the action once, not in the live region and again in the row. The
+	// other "Fan only" is the mode.
 	const tree = await card.ariaSnapshot();
-	expect(tree.match(/Fan only/g)).toHaveLength(1);
+	expect(tree.match(/Fan only/g)).toHaveLength(2);
+	expect(tree).toContain('Mode');
 	expect(tree).toContain('Action: Fan only');
 });
 

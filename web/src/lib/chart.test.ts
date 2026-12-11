@@ -62,6 +62,8 @@ describe('the samples', () => {
 		const doc = structuredClone(STATES.off);
 		doc.sensors.chamber.status = 'open';
 		doc.sensors.chamber.temperature_c = null;
+		// The device sends no regulation value then (pb_policy_regulation_c()).
+		doc.heater.regulation.temperature_c = null;
 		expect(addSample([], doc, T0)[0]).toMatchObject({ chamber: null, target: null });
 	});
 });
@@ -128,4 +130,12 @@ describe('the target line', () => {
 			[{ t: T0 + 40_000, c: 55 }]
 		]);
 	});
+});
+
+test('the chamber line is the regulation temperature, the same value as the status card', () => {
+	// AUTO regulates on the printer value (56.1 °C), and the heater sensor reads 51 °C.
+	const [sample] = addSample([], STATES.auto_holding, T0);
+	expect(sample?.chamber).toBe(56.1);
+	expect(sample?.target).toBe(55);
+	expect(addSample([], STATES.off, T0)[0]?.chamber).toBe(24.3);
 });

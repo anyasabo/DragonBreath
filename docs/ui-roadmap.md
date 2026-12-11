@@ -214,7 +214,7 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
     - `target_below_follow_min`, `target_above_follow_max`, `klipper_helper_owns_heat`
     - `no_target`: the source gives no print state. HA and Klipper MQTT do not send one.
     - `fault_latched`, `inhibited`, `run_ended`
-  - `holding`: a target is set, and the chamber is at most 2 °C below the target, or above it (`PB_POLICY_STATUS_HOLD_BAND_C`). The bang-bang drive turns on 1 °C below the target, so a held target stays in the band.
+  - `holding`: a target is set, and the controller keeps the element off because the regulation temperature is at the target (`pb_heater_telemetry_t.holding`). Changed (2026-12-11): the old rule used a 2 °C band of the chamber sensor of the heater. In AUTO with the printer value, that rule showed `heating` while the relay was off.
   - The AUTO conditions are in [pb_policy.c:1437-1467][db-auto-tick].
   - Add `status.follow` from the follow status. C2 has the target source (`target.source`).
   - Add the metrics `dragonbreath_action{action}` and `dragonbreath_heat_reason{reason}`, in the form of `dragonbreath_mode` ([pb_metrics_fmt.c:398-403][db-metrics-mode]). Add a state timeline panel to the dashboard.
@@ -618,6 +618,7 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
   - Done: the card "Filter" has the toggle "Run the filter" and the text "Filter: on" or "Filter: off". Thus the state is not only in the border. The filter is apart from the mode ([pb_policy.c:920-950][db-set-fan]). With stale data, the toggle is disabled. v3 has the code `busy`, not `heater_busy` (the v2 name).
 - **Acceptance:** "Turn off" does not change the filter.
 - **Test first:** A second tap sends `on: false`.
+- Changed (2026-12-11): fan only is a mode, as `fan_only` of a Home Assistant climate entity. The command `filter` is removed. The mode card has the tab "Fan only" with "Start fan only". "Turn off" sends only `off`, and `off` stops fan only. The cool-down after heat continues after each command.
 - **Depends on:** S4. **Size:** S.
 
 ### S10. Attention banners

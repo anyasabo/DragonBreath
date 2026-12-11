@@ -36,6 +36,7 @@ pb_ha_mode_cmd_t pb_ha_parse_mode(const char *payload)
     if (strcmp(payload, "heat") == 0) return PB_HA_MODE_CMD_HEAT;
     if (strcmp(payload, "auto") == 0) return PB_HA_MODE_CMD_AUTO;
     if (strcmp(payload, "dry") == 0) return PB_HA_MODE_CMD_REFUSED;
+    if (strcmp(payload, "fan_only") == 0) return PB_HA_MODE_CMD_FAN_ONLY;
     return PB_HA_MODE_CMD_OFF;   // "off", or an unknown payload: the safe side
 }
 
@@ -46,7 +47,7 @@ int pb_ha_climate_config(char *buf, size_t len, const char *p)
     return snprintf(buf, len,
         "{\"name\":\"DragonBreath\",\"uniq_id\":\"%s_climate\","
         "\"avty_t\":\"%s/availability\","
-        "\"curr_temp_t\":\"%s/state\",\"curr_temp_tpl\":\"{{value_json.chamber}}\","
+        "\"curr_temp_t\":\"%s/state\",\"curr_temp_tpl\":\"{{value_json.current}}\","
         "\"temp_stat_t\":\"%s/state\",\"temp_stat_tpl\":\"{{value_json.target}}\","
         "\"temp_cmd_t\":\"%s/temp/set\","
         "\"mode_stat_t\":\"%s/state\",\"mode_stat_tpl\":\"{{value_json.mode}}\","
@@ -58,7 +59,7 @@ int pb_ha_climate_config(char *buf, size_t len, const char *p)
         "\"temp_unit\":\"C\","
         // "dry" is in the list, so that HA accepts the state of a Dry run. HA can
         // also send it as a command: pb_ha refuses it (pb_ha_parse_mode()).
-        "\"modes\":[\"off\",\"auto\",\"heat\",\"dry\"],\"min_temp\":20,\"max_temp\":70,\"temp_step\":1,"
+        "\"modes\":[\"off\",\"auto\",\"heat\",\"dry\",\"fan_only\"],\"min_temp\":20,\"max_temp\":70,\"temp_step\":1,"
         "\"dev\":{\"ids\":[\"%s\"],\"name\":\"DragonBreath\",\"mdl\":\"Panda Breath\",\"mf\":\"DragonBreath\"}}",
         p, p, p, p, p, p, p, p, p);
 }
@@ -80,15 +81,18 @@ static void temp_text(char *out, size_t len, float c)
 
 int pb_ha_state_json(char *buf, size_t len, const pb_policy_snapshot_t *s)
 {
-    char cb[16], pb[16];
+    char cb[16], pb[16], rb[16];
     temp_text(cb, sizeof cb, s->chamber_c);
     temp_text(pb, sizeof pb, s->ptc_c);
+    // "current" (the current temperature of the climate entity) is the temperature
+    // that the controller regulates on, so it agrees with the action and the target.
+    temp_text(rb, sizeof rb, pb_policy_regulation_c(s, NULL));
     // The action does not depend on the printer state: only the reason does
     // (pb_policy_status(), checked by tests/pb_policy_status_host_test.c). Thus
     // pb_ha needs no printer input.
     pb_policy_status_t st = pb_policy_status(s, PB_V3_PRINTER_STATE_UNKNOWN);
     return snprintf(buf, len,
-        "{\"chamber\":%s,\"ptc\":%s,\"target\":%.0f,\"mode\":\"%s\",\"action\":\"%s\",\"fan\":%u}",
-        cb, pb, (double)s->effective_target_c, pb_ha_mode(s->mode), pb_ha_action(st.action),
+        "{\"chamber\":%s,\"ptc\":%s,\"current\":%s,\"target\":%.0f,\"mode\":\"%s\",\"action\":\"%s\",\"fan\":%u}",
+        cb, pb, rb, (double)s->effective_target_c, pb_ha_mode(s->mode), pb_ha_action(st.action),
         (unsigned)s->effective_fan_percent);
 }

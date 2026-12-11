@@ -292,8 +292,8 @@ static pb_policy_result_t run_command(const pb_v3_command_t *c)
     case PB_V3_COMMAND_NAME_OFF:
         pb_policy_set_mode_off(c->source);   // also ends a Dry run
         return PB_POLICY_OK;
-    case PB_V3_COMMAND_NAME_FILTER:
-        return pb_policy_set_fan(c->filter_on ? 100 : 0, c->source);
+    case PB_V3_COMMAND_NAME_FAN_ONLY:
+        return pb_policy_set_fan_only(c->source);   // stops the heat, never heats
     case PB_V3_COMMAND_NAME_AUTO: {
         // Without bed_preheat, AUTO keeps its remembered values. The policy
         // also needs the bed threshold: the remembered one (D27, v3 does not

@@ -1,11 +1,10 @@
 {
-	"request_id":	"r",
+	"request_id":	"r6",
 	"actor":	{
 		"kind":	"web",
 		"id":	"tab-1"
 	},
 	"command":	{
-		"name":	"filter",
-		"on":	1
+		"name":	"fan_only"
 	}
 }

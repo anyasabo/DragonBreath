@@ -59,6 +59,7 @@ static pb_heater_pid_state_t s_pid; // control-task only — shared dc_pid state
 static float       s_commanded_duty; // guarded by s_mux; PID output after approach limit
 static float       s_approach_limit; // guarded by s_mux; product-owned active duty ceiling
 static pb_heater_constraint_t s_constraint; // guarded by s_mux
+static bool        s_holding;        // guarded by s_mux; see pb_heater_telemetry_t.holding
 static bool        s_fb_cut;        // control-task only — element-foldback hysteresis latch:
                                     // true while the SSR is force-cut for element over-temp
                                     // (holds until the element cools below the resume point)
@@ -166,12 +167,13 @@ static void ssr_set(bool on)        // control-task context only
 }
 
 static void telemetry_set(float commanded_duty, float approach_limit,
-                          pb_heater_constraint_t constraint)
+                          pb_heater_constraint_t constraint, bool holding)
 {
     taskENTER_CRITICAL(&s_mux);
     s_commanded_duty = commanded_duty;
     s_approach_limit = approach_limit;
     s_constraint = constraint;
+    s_holding = holding;
     taskEXIT_CRITICAL(&s_mux);
 }
 
@@ -182,6 +184,7 @@ void pb_heater_get_telemetry(pb_heater_telemetry_t *out)
     out->commanded_duty = s_commanded_duty;
     out->approach_limit = s_approach_limit;
     out->constraint = s_constraint;
+    out->holding = s_holding;
     taskEXIT_CRITICAL(&s_mux);
 }
 
@@ -229,6 +232,7 @@ esp_err_t pb_heater_init(void)
     s_commanded_duty = 0.0f;
     s_approach_limit = 0.0f;
     s_constraint = PB_HEATER_CONSTRAINT_OFF;
+    s_holding = false;
     // Conservative defaults ONLY — nvs isn't up yet; pb_heater_load_config()
     // applies persisted values later (called after nvs_init in app_main).
     s_max_target_c = PB_HEATER_MAX_TARGET_C_DEFAULT;
@@ -264,6 +268,9 @@ esp_err_t pb_heater_set_target_c(float target_c)
     if ((s_latched_off || s_inhibited) && target_c > 0.0f) {
         r = ESP_ERR_INVALID_STATE;       // never queue heat behind a fault/inhibit
     } else {
+        // "holding" was for the old target. The next tick decides again, so a
+        // command response does not say "holding" for a new target.
+        if (target_c != s_target_c) s_holding = false;
         s_target_c = target_c;
     }
     taskEXIT_CRITICAL(&s_mux);
@@ -604,6 +611,7 @@ static void do_latch(pb_fault_reason_t code, const char *reason,
     s_commanded_duty = 0.0f;
     s_approach_limit = 0.0f;
     s_constraint = PB_HEATER_CONSTRAINT_OFF;
+    s_holding = false;
     taskEXIT_CRITICAL(&s_mux);
     if (write) {
         if (s_persist_lock) xSemaphoreTake(s_persist_lock, portMAX_DELAY);
@@ -1338,7 +1346,7 @@ static void heater_tick(void)      // control-task context; sole writer of s_on
         s_heat_intent = false;   // drop the bang-bang + foldback latches so the next
         s_fb_cut      = false;   // arm starts clean rather than mid-cycle
         s_local_cut   = false;
-        telemetry_set(0.0f, 0.0f, PB_HEATER_CONSTRAINT_OFF);
+        telemetry_set(0.0f, 0.0f, PB_HEATER_CONSTRAINT_OFF, false);
         fh_abort(latched ? "fault latched" : "heat stopped");
         if (!latched) fh_release_fail(false);
         return;
@@ -1414,7 +1422,9 @@ static void heater_tick(void)      // control-task context; sole writer of s_on
         if (s_fb_cut)                    bb_constraint = PB_HEATER_CONSTRAINT_ELEMENT_FOLDBACK;
         else if (s_local_cut)            bb_constraint = PB_HEATER_CONSTRAINT_LOCAL_FOLDBACK;
         else if (regulation_c >= target) bb_constraint = PB_HEATER_CONSTRAINT_TARGET_REACHED;
-        telemetry_set(bb_drive ? 1.0f : 0.0f, 1.0f, bb_constraint);
+        // Holding: the hysteresis keeps the element off at the target. A foldback
+        // cut while the intent is on is not holding: the constraint tells the cut.
+        telemetry_set(bb_drive ? 1.0f : 0.0f, 1.0f, bb_constraint, !s_heat_intent);
         const bool bb_was_on = s_on;
         if (bb_drive != s_on) ssr_set(bb_drive);
         fh_after_drive(bb_drive, bb_was_on, ptc_c, chamber_c, now_us);
@@ -1453,7 +1463,10 @@ static void heater_tick(void)      // control-task context; sole writer of s_on
     // thermal governors. Keep the underlying PID state private; diagnostics
     // should report the command the actuator was allowed to receive.
     float commanded_duty = safety_inhibited ? 0.0f : duty;
-    telemetry_set(commanded_duty, approach_limit, constraint);
+    // Holding: the PID gives no duty for this window (the regulation temperature
+    // is at or above the target). A foldback cut of a positive duty is not
+    // holding, and a PID error is not holding: the constraint tells both.
+    telemetry_set(commanded_duty, approach_limit, constraint, pid_ok && duty <= 0.0f);
 
     // Step 5 — time-proportion normalized duty through a slow 10 s window. This is
     // still plain on/off drive of a zero-cross SSR; there is no phase cutting.

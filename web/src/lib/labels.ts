@@ -21,19 +21,27 @@ export const FAN_REASON_KEYS = {
 	fault: 'fan.reason_fault',
 	cooling_down: 'fan.reason_cooling_down',
 	heater: 'fan.reason_heater',
-	auto_filter: 'fan.reason_auto_filter',
-	filter: 'fan.reason_filter'
+	fan_only: 'fan.reason_fan_only',
+	auto_filter: 'fan.reason_auto_filter'
 } as const satisfies Record<Schemas['FanReason'], MessageKey>;
+
+/** The source of the regulation temperature. The label of the chamber sensor row too. */
+export const REGULATION_KEYS = {
+	chamber_sensor: 'regulation.chamber_sensor',
+	printer: 'regulation.printer'
+} as const satisfies Record<Schemas['RegulationSource'], MessageKey>;
 
 export const MODE_KEYS = {
 	off: 'mode.off',
 	auto: 'mode.auto',
 	heat: 'mode.heat',
-	dry: 'mode.dry'
+	dry: 'mode.dry',
+	fan_only: 'mode.fan_only'
 } as const satisfies Record<Schemas['Mode'], MessageKey>;
 
 export const REASON_KEYS = {
 	mode_off: 'reason.mode_off',
+	mode_fan_only: 'reason.mode_fan_only',
 	run_ended: 'reason.run_ended',
 	no_print: 'reason.no_print',
 	no_target: 'reason.no_target',

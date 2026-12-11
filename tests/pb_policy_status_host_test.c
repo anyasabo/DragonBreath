@@ -17,6 +17,7 @@ static pb_policy_snapshot_t base(void)
     s.mode = PB_MODE_OFF;
     s.source = DB_SOURCE_WEB;
     s.chamber_c = 25.0f;
+    s.control_chamber_c = NAN;   // the heater regulates on its chamber sensor
     s.ptc_c = 25.0f;
     s.chamber_status = PB_NTC_OK;
     s.ptc_status = PB_NTC_OK;
@@ -50,26 +51,43 @@ int main(void)
     s.thermal_purge = true;
     s.effective_fan_percent = 100;
     expect("cooling_down", &s, PB_V3_PRINTER_STATE_IDLE, PB_V3_ACTION_COOLING_DOWN, "mode_off");
-    s = base();
-    s.requested_fan_percent = 100;
-    s.effective_fan_percent = 100;
-    expect("filter", &s, PB_V3_PRINTER_STATE_IDLE, PB_V3_ACTION_FILTERING, "mode_off");
 
-    // Heat: heating below the band, holding in it and above it.
+    // Fan only: the blower runs with no heat. The cool-down after heat wins.
     s = base();
-    s.mode = PB_MODE_POWER_ON;
-    s.effective_target_c = 50.0f;
+    s.mode = PB_MODE_FAN_ONLY;
+    s.effective_fan_percent = 100;
+    expect("fan_only", &s, PB_V3_PRINTER_STATE_IDLE, PB_V3_ACTION_FILTERING, "mode_fan_only");
+    s.thermal_purge = true;
+    expect("fan_only_cooling_down", &s, PB_V3_PRINTER_STATE_IDLE, PB_V3_ACTION_COOLING_DOWN,
+           "mode_fan_only");
+
+    // Heat: the action comes from the controller (pb_heater), not from a band of
+    // the local chamber sensor. The device case: AUTO regulates on the printer
+    // chamber value (56.1 C) against 55 C, the relay is off, and the local sensor
+    // reads 51.0 C. That is "holding".
+    s = base();
+    s.mode = PB_MODE_AUTO;
+    s.effective_target_c = 55.0f;
     s.heater_demand = true;
-    s.chamber_c = 47.9f;
-    expect("heating", &s, PB_V3_PRINTER_STATE_IDLE, PB_V3_ACTION_HEATING, "null");
-    s.chamber_c = 48.0f;
-    expect("holding_low", &s, PB_V3_PRINTER_STATE_IDLE, PB_V3_ACTION_HOLDING, "null");
-    s.chamber_c = 53.0f;
-    expect("holding_high", &s, PB_V3_PRINTER_STATE_IDLE, PB_V3_ACTION_HOLDING, "null");
-    // With no chamber value the heater cannot hold: "heating".
+    s.chamber_c = 51.0f;
+    s.control_chamber_c = 56.1f;
+    s.heater_holding = true;
+    expect("holding_on_the_printer_value", &s, PB_V3_PRINTER_STATE_PRINTING,
+           PB_V3_ACTION_HOLDING, "null");
+    pb_v3_regulation_source_t src;
+    CHECK(pb_policy_regulation_c(&s, &src) == 56.1f && src == PB_V3_REGULATION_SOURCE_PRINTER);
+    s.control_chamber_c = NAN;
+    CHECK(pb_policy_regulation_c(&s, &src) == 51.0f && src == PB_V3_REGULATION_SOURCE_CHAMBER_SENSOR);
+    s.control_chamber_c = 56.1f;
+    // The controller drives the element: "heating", also far above the target
+    // on the local sensor.
+    s.heater_holding = false;
+    s.chamber_c = 70.0f;
+    expect("heating", &s, PB_V3_PRINTER_STATE_PRINTING, PB_V3_ACTION_HEATING, "null");
+    // With no chamber value the controller still decides.
     s.chamber_status = PB_NTC_OPEN;
     s.chamber_c = NAN;
-    expect("heating_no_sensor", &s, PB_V3_PRINTER_STATE_IDLE, PB_V3_ACTION_HEATING, "null");
+    expect("heating_no_sensor", &s, PB_V3_PRINTER_STATE_PRINTING, PB_V3_ACTION_HEATING, "null");
 
     // Dry.
     s = base();
@@ -79,6 +97,9 @@ int main(void)
     s.heater_demand = true;
     s.chamber_c = 55.0f;
     expect("drying", &s, PB_V3_PRINTER_STATE_IDLE, PB_V3_ACTION_DRYING, "null");
+    // A Dry run at its target stays "drying": the run is the information.
+    s.heater_holding = true;
+    expect("drying_at_target", &s, PB_V3_PRINTER_STATE_IDLE, PB_V3_ACTION_DRYING, "null");
 
     // A heat mode with no target (not a normal state).
     s = base();
@@ -133,17 +154,18 @@ int main(void)
     expect("inhibited", &s, PB_V3_PRINTER_STATE_PRINTING, PB_V3_ACTION_FAULT, "inhibited");
 
     // Each policy value has a v3 code.
-    for (int m = PB_MODE_OFF; m <= PB_MODE_DRYING; m++)
+    for (int m = PB_MODE_OFF; m <= PB_MODE_FAN_ONLY; m++)
         CHECK(pb_v3_mode_str(pb_v3_mode_of((pb_mode_t)m)) != NULL);
     CHECK(pb_v3_mode_of(PB_MODE_POWER_ON) == PB_V3_MODE_HEAT);
     CHECK(pb_v3_mode_of(PB_MODE_DRYING) == PB_V3_MODE_DRY);
+    CHECK(pb_v3_mode_of(PB_MODE_FAN_ONLY) == PB_V3_MODE_FAN_ONLY);
     for (int f = PB_FOLLOW_NONE; f <= PB_FOLLOW_ABOVE_MAX_IGNORED; f++)
         for (int g = f + 1; g <= PB_FOLLOW_ABOVE_MAX_IGNORED; g++)
             CHECK(pb_v3_follow_of((pb_follow_status_t)f) != pb_v3_follow_of((pb_follow_status_t)g));
 
     // The action does not depend on the printer state: only the reason does. pb_ha
     // (pb_ha_fmt.c) publishes the action with no printer input, so this must stay true.
-    for (int mode = PB_MODE_OFF; mode <= PB_MODE_DRYING; mode++)
+    for (int mode = PB_MODE_OFF; mode <= PB_MODE_FAN_ONLY; mode++)
         for (int bits = 0; bits < 64; bits++) {
             pb_policy_snapshot_t s = base();
             s.mode = (pb_mode_t)mode;

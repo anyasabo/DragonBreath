@@ -57,6 +57,12 @@ typedef struct {
     // Product-owned maximum duty for the current temperature error (0..1).
     float approach_limit;
     pb_heater_constraint_t constraint;
+    // A target is set, and the controller keeps the element off because the
+    // regulation temperature is at the target: bang-bang with the heat intent off
+    // (the hysteresis band), or PID with a duty of 0. False with no target, while
+    // the controller asks for heat (also during a foldback cut), and on a PID
+    // error. The v3 action "holding" comes from this value (pb_policy_status()).
+    bool holding;
 } pb_heater_telemetry_t;
 
 // Metrics counters since boot. A trip counts once for each cause in a latch

@@ -288,13 +288,15 @@ unknown/faulted sensor keeps the fan on). It is strictly session-gated: the fan
 **power-cycle-while-hot does not spin the fan**. A fault forces airflow ON
 unconditionally, independent of this purge.
 
-## Fan-only filtration is heater-independent and idle-only to enable
-The manual filtration blower (`filter` command) and the AUTO fan-only filtration
-band drive **only the blower** — they never engage the heater/SSR. Enabling manual
-filtration is **idle-only**: turning it on while the heater is heating or the
-cooldown purge is running is rejected (`heater_busy`, HTTP 409) so a status-page
-toggle can't disturb an active heat cycle; turning it *off* is always allowed. The
-AUTO band fails to no-airflow if disabled or if Moonraker disconnects.
+## Fan only never heats, and no command ends the cool-down
+The mode fan only (`fan_only` command) and the filtration band of the bed drive
+**only the blower**. They never engage the heater/SSR: the `fan_only` command sets
+the heater target to 0 in the call, and the tick gives FAN_ONLY no target
+(`pb_policy.c`, `tests/pb_policy_host_test.c` `test_fan_only_mode`, and the
+check of the HTTP fuzz target). The cool-down after heat does not depend on the
+mode: `fan_only` and `off` during a cool-down change the mode, and the blower runs
+until both sensors are below `cool_release` (`test_fan_only_and_off_keep_the_cool_down`).
+The AUTO band fails to no-airflow if disabled or if Moonraker disconnects.
 
 ## What is NOT protected
 - **Over-current** is only the 6.3 A mains fuse. There is no PCB over-temp cutoff.

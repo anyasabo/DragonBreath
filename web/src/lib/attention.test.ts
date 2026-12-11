@@ -13,9 +13,11 @@ test('the banners of each fixture', () => {
 		first_heat_wrong_roles: ['first_heat'],
 		auto_armed: [],
 		auto_heating: [],
+		auto_holding: [],
 		manual: [],
 		manual_over_auto: [],
 		dry: [],
+		fan_only: [],
 		fault: ['fault'],
 		inhibited: ['inhibited'],
 		setup_ap: []

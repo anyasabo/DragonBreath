@@ -92,13 +92,8 @@ bool pb_v3_command_parse(const cJSON *root, pb_v3_command_t *out)
     if (!command_name(cmd, &out->name)) return false;
     switch (out->name) {
     case PB_V3_COMMAND_NAME_OFF:
+    case PB_V3_COMMAND_NAME_FAN_ONLY:
         return true;
-    case PB_V3_COMMAND_NAME_FILTER: {
-        const cJSON *on = item(cmd, "on");
-        if (!cJSON_IsBool(on)) return false;
-        out->filter_on = cJSON_IsTrue(on);
-        return true;
-    }
     case PB_V3_COMMAND_NAME_AUTO: {
         const cJSON *bp = item(cmd, "bed_preheat");
         if (bp) {

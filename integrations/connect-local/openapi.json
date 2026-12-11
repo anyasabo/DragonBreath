@@ -26,7 +26,7 @@
                   "properties": {
                     "device_id": {"type": "string", "description": "The device ID of the heater."},
                     "firmware": {"type": "string", "description": "The firmware version of the heater."},
-                    "mode": {"type": "string", "enum": ["off", "auto", "heat", "dry"], "description": "The mode (schema Mode of the DragonBreath API v3). heat is Manual."},
+                    "mode": {"type": "string", "enum": ["off", "auto", "heat", "dry", "fan_only"], "description": "The mode (schema Mode of the DragonBreath API v3). heat is Manual. fan_only runs the blower with no heat."},
                     "action": {"type": "string", "enum": ["off", "idle", "waiting", "heating", "holding", "drying", "cooling_down", "filtering", "fault"], "description": "What the heater does now (schema Action of the DragonBreath API v3)."},
                     "reason": {"type": "string", "description": "The code of the reason for no heat (schema HeatReason of the DragonBreath API v3). Absent while the heater heats."},
                     "chamber_c": {"type": ["number", "null"], "description": "The chamber temperature in °C, or null if the sensor has no reading."},

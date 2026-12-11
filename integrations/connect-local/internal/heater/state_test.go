@@ -39,6 +39,7 @@ func TestParseStateOfEachFixture(t *testing.T) {
 		{"auto_heating", heater.ModeAuto, heater.ActionHeating, 41.5, 60},
 		{"manual", heater.ModeHeat, heater.ActionHeating, 24.3, 50},
 		{"dry", heater.ModeDry, heater.ActionDrying, 24.3, 55},
+		{"fan_only", heater.ModeFanOnly, heater.ActionCoolingDown, 24.3, 0},
 		{"fault", heater.ModeOff, heater.ActionFault, 24.3, 0},
 	}
 	for _, tc := range tests {

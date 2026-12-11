@@ -86,7 +86,7 @@
 "\"auto\""
 "\"drying_start\""
 "\"drying_stop\""
-"\"filter\""
+"\"fan_only\""
 "\"target_c\""
 "\"bed_threshold_c\""
 "\"percent\""

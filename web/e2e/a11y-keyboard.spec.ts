@@ -23,7 +23,7 @@ test('keyboard: select AUTO with the arrow keys, then "Arm AUTO"', async ({ page
 	const bodies = commandBodies(page);
 	await tabTo(page, page.getByRole('tab', { name: 'AUTO', exact: true }));
 	await page.keyboard.press('ArrowLeft');
-	await expect(page.getByRole('tab', { name: 'Dry', exact: true })).toHaveAttribute(
+	await expect(page.getByRole('tab', { name: 'Fan only', exact: true })).toHaveAttribute(
 		'aria-selected',
 		'true'
 	);
@@ -97,13 +97,20 @@ test('keyboard: "Turn off"', async ({ page, network }) => {
 	expect(bodies.map((b) => b.command)).toEqual([{ name: 'off' }]);
 });
 
-test('keyboard: "Start fan only" with Space', async ({ page, network }) => {
+test('keyboard: select Fan only with End, then "Start fan only" with Space', async ({
+	page,
+	network
+}) => {
 	await openFixture(page, network, 'off');
 	const bodies = commandBodies(page);
+	await tabTo(page, page.getByRole('tab', { name: 'AUTO', exact: true }));
+	await page.keyboard.press('End');
+	await expect(page.getByRole('tab', { name: 'Fan only', exact: true })).toBeFocused();
 	await tabTo(page, page.getByRole('button', { name: 'Start fan only' }));
 	await page.keyboard.press('Space');
-	await expect(page.getByRole('button', { name: 'Stop fan only' })).toBeFocused();
-	expect(bodies.map((b) => b.command)).toEqual([{ name: 'filter', on: true }]);
+	await expect(page.getByText('Fan only started.')).toBeVisible();
+	await expect(statusRow(page, 'Mode')).toHaveText('Fan only');
+	expect(bodies.map((b) => b.command)).toEqual([{ name: 'fan_only' }]);
 });
 
 test('keyboard: "Clear fault"', async ({ page, network }) => {

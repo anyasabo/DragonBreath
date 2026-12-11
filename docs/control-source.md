@@ -79,9 +79,10 @@ DragonBreath publishes one retained state document on `PREFIX/state` (the defaul
 
 | Field of `PREFIX/state` | Before I1 | From I1 |
 |---|---|---|
-| `mode` | `off`, or `heat` for each other mode | `off`, `auto` (AUTO is armed), `heat` (Manual) or `dry` (a drying run) |
+| `mode` | `off`, or `heat` for each other mode | `off`, `auto` (AUTO is armed), `heat` (Manual), `dry` (a drying run) or `fan_only` |
 | `action` | not sent | `off`, `idle`, `heating`, `drying` or `fan` |
 | `chamber`, `ptc`, `target`, `fan` | no change | no change |
+| `current` | not sent | The temperature that the controller regulates on (`heater.regulation` of API v3): the printer value in AUTO with a printer that sends it, else `chamber`. The current temperature of the climate entity. |
 
 The action comes from `status.action` of API v3, with this mapping:
 
@@ -95,10 +96,10 @@ The action comes from `status.action` of API v3, with this mapping:
 
 The entities:
 
-- Full control (Home Assistant is the control source): the climate entity has the modes `off`, `auto`, `heat` and `dry`, and its action comes from `action`. It accepts the commands `off`, `heat` and `auto` on `PREFIX/mode/set`. `heat` starts Manual heat at the remembered target. `auto` arms AUTO with its remembered values. With Home Assistant as the control source, AUTO gets no printer input, so it does not heat. The web page tells this reason. The heater refuses `dry`, because a drying run needs a target and hours: start it on the web page. Each other payload turns the heater off, as before.
+- Full control (Home Assistant is the control source): the climate entity has the modes `off`, `auto`, `heat`, `dry` and `fan_only`, and its action comes from `action`. It accepts the commands `off`, `heat`, `auto` and `fan_only` on `PREFIX/mode/set`. `fan_only` runs the blower with no heat. The cool-down after heat continues. `heat` starts Manual heat at the remembered target. `auto` arms AUTO with its remembered values. With Home Assistant as the control source, AUTO gets no printer input, so it does not heat. The web page tells this reason. The heater refuses `dry`, because a drying run needs a target and hours: start it on the web page. Each other payload turns the heater off, as before.
 - Read-only (Home Assistant next to a printer source): the sensors "DragonBreath Mode" and "DragonBreath Target", and the new sensor "DragonBreath Action". The sensor "DragonBreath Mode" now shows `auto` and `dry` too.
 
-If an automation or a template compares the mode with `heat`, change it. Example: an automation for "the heater heats" used `mode == "heat"`. Use `action == "heating"` (or the `hvac_action` attribute of the climate entity) for "the heater heats to its target". In the control band of the target (`holding`), the element cycles, and the action is `idle`. Thus, for "a heat mode has a target", use `action` in `heating` and `idle`, or `mode != "off"` for "a mode is on".
+If an automation or a template compares the mode with `heat`, change it. Example: an automation for "the heater heats" used `mode == "heat"`. Use `action == "heating"` (or the `hvac_action` attribute of the climate entity) for "the heater heats to its target". While the controller keeps the element off at the target (`holding`), the action is `idle`. Thus, for "a heat mode has a target", use `action` in `heating` and `idle`, or `mode != "off"` for "a mode is on".
 
 ## Safety note
 

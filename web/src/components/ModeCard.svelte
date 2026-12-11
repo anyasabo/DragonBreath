@@ -9,32 +9,30 @@
 	import AutoPanel from './AutoPanel.svelte';
 	import CommandStatus from './CommandStatus.svelte';
 	import DryPanel from './DryPanel.svelte';
+	import FanOnlyPanel from './FanOnlyPanel.svelte';
 	import ManualPanel from './ManualPanel.svelte';
 
 	// The mode card (S5, review 1.1). The top of the card is the true state: the device mode,
 	// with "Turn off" next to it, because the person looks here to change the mode. Below it, the
-	// tabs AUTO, Manual and Dry only show the panel of a mode and send nothing (WCAG 3.2.2): each
-	// panel has one start button. "Turn off" is the one control that stops a mode.
+	// tabs (AUTO, Manual, Dry, Fan only) show the panel of a mode and send nothing (WCAG 3.2.2):
+	// each panel has one start button. "Turn off" is the one control that stops a mode.
 	let { doc, stale }: { doc: Schemas['State']; stale: boolean } = $props();
 
-	const MODES: StartMode[] = ['auto', 'heat', 'dry'];
+	const MODES: StartMode[] = ['auto', 'heat', 'dry', 'fan_only'];
 	const id = $props.id();
 
 	// "Turn off" also works with stale data: a stale client can always stop the heat (C7: `off`
 	// needs no revision). It shows while there is something to stop.
 	//
-	// "Turn off" stops the mode and also fan only (review 1.2). The command `off` does not change
-	// fan only (pb_policy.c set_off_locked() keeps requested_fan_percent), and the person who
-	// taps "Turn off" expects the fan to stop too. Thus the page sends `filter` off after `off`,
-	// if the state after `off` still has fan only. A stop of fan only is always accepted and
-	// needs no revision (pb_policy_set_fan()). The fan can still run after that: the cooldown
-	// after heat, the fan band of a warm bed, or a fault. The result then tells it, so that
-	// "Turned off." is never false while the fan runs.
+	// "Turn off" sends one command: `off` stops each mode, also fan only (review 1.2). The fan can
+	// still run after that: the cool-down after heat (no command stops it), the fan band of a
+	// warm bed, or a fault. The result then tells it, so that "Turned off." is never false while
+	// the fan runs.
 	const live = getLive();
 	const turnOff = new RequestRunner<Schemas['CommandResponse']>(live, {
 		stateOf: (data) => data.state
 	});
-	const canTurnOff = $derived(stale || doc.mode !== 'off' || doc.fan.filter);
+	const canTurnOff = $derived(stale || doc.mode !== 'off');
 
 	function offText(state: Schemas['State']): string {
 		// The reason, not `fan.on`: `fan.on` is the fan level of the last control tick, and it
@@ -45,16 +43,10 @@
 	}
 
 	async function turnOffAll(): Promise<void> {
-		// One body for each command: a send after a sign-in repeats the same request IDs.
+		// One body: a send after a sign-in repeats the same request ID.
 		const off = commandBody({ name: 'off' });
-		const fanOff = commandBody({ name: 'filter', on: false });
 		await turnOff.send(
-			async () => {
-				const r = await send('post', '/api/v3/command', off);
-				if (!r.ok || !r.data.state.fan.filter) return r;
-				live.apply(r.data.state);
-				return send('post', '/api/v3/command', fanOff);
-			},
+			() => send('post', '/api/v3/command', off),
 			(data) => offText(data.state)
 		);
 	}
@@ -152,8 +144,10 @@
 			<AutoPanel {doc} {stale} />
 		{:else if selected === 'heat'}
 			<ManualPanel {doc} {stale} />
-		{:else}
+		{:else if selected === 'dry'}
 			<DryPanel {doc} {stale} />
+		{:else}
+			<FanOnlyPanel {doc} {stale} />
 		{/if}
 	</div>
 </section>

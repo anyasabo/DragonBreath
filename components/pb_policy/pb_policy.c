@@ -78,7 +78,6 @@ typedef struct {
     pb_mode_t resume_mode;
 
     float requested_target_c;
-    uint8_t requested_fan_percent;
 
     bool mk_connected;
     bool klipper_helper_present; // Klipper [dragonbreath] helper is installed (an
@@ -117,6 +116,7 @@ typedef struct {
 
     bool heated_this_session;
     bool last_cooldown;          // hysteresis memory for the residual-heat purge
+    float control_chamber_c;     // the printer value given to the heater; NAN: local NTC
     bool last_faulted;
 
     pb_policy_params_t params;   // remembered mode parameters
@@ -254,12 +254,14 @@ static pb_policy_result_t heat_precheck_locked(float target_c,
     return PB_POLICY_OK;
 }
 
-static void set_off_locked(db_source_t source)
+// Enter a mode with no heat: OFF, or FAN_ONLY. The blower of FAN_ONLY and the
+// cool-down after heat follow in pb_policy_tick().
+static void set_no_heat_locked(pb_mode_t mode, db_source_t source)
 {
     cancel_on_button_selection_locked();
     // Target zero is accepted even while faulted/inhibited.
     (void)pb_heater_set_target_c(0.0f);
-    s.mode = PB_MODE_OFF;
+    s.mode = mode;
     s.requested_target_c = 0.0f;
     s.auto_engaged = false;
     s.drying_deadline_us = 0;
@@ -267,6 +269,11 @@ static void set_off_locked(db_source_t source)
     s.resume_mode = PB_MODE_OFF;   // #72: explicit/hard OFF never reverts
     lease_invalidate_locked();
     revision_advance_locked(source);
+}
+
+static void set_off_locked(db_source_t source)
+{
+    set_no_heat_locked(PB_MODE_OFF, source);
 }
 
 // #72: end a POWER_ON run. If it was a one-off override of AUTO, return to AUTO
@@ -690,6 +697,7 @@ esp_err_t pb_policy_init(void)
     s.source = DB_SOURCE_BOOT;
     s.control_source = DC_SRC_KLIPPER;
     s.revision = 1;
+    s.control_chamber_c = NAN;
     s.auto_bed_threshold_c = PB_DEFAULT_AUTO_BED_C;
     s.last_faulted = pb_heater_is_faulted();
     params_defaults_locked();
@@ -908,6 +916,15 @@ void pb_policy_set_mode_off(db_source_t source)
     wake_control_task();
 }
 
+void pb_policy_end_heat(db_source_t source)
+{
+    if (!s_lock) return;
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    if (s.mode != PB_MODE_OFF && s.mode != PB_MODE_FAN_ONLY) set_off_locked(source);
+    xSemaphoreGive(s_lock);
+    wake_control_task();
+}
+
 // #72: stop a manual run *as a run* (the on-device On-button toggle-off) — revert
 // to AUTO "waiting" if this run was a one-off override of AUTO, else OFF. This is
 // NOT the master-OFF path; the Power button and the `off` command stay hard OFF.
@@ -920,33 +937,14 @@ static void pb_policy_stop_power_on(db_source_t source)
     wake_control_task();
 }
 
-// Manual filtration blower — run the chamber blower fan-only, heater untouched.
-// This is deliberately INDEPENDENT of the heat mode: it is not cleared by OFF and
-// does not change s.mode, so it can filter/purge air "out of band" while OFF, or
-// add airflow on top of any heat mode (whichever wants more air wins in the tick).
-// Fan-only has no heat path, so it is safe even while faulted (extra cooling) and
-// needs no revision gate. It never persists: the device always boots with fan 0.
-pb_policy_result_t pb_policy_set_fan(uint8_t percent, db_source_t source)
+// FAN_ONLY (pb_policy.h). It drops the heat target in the call, as OFF does, so
+// no tick between the command and the next tick can heat. It does not touch the
+// cool-down state (heated_this_session, last_cooldown): a cool-down continues.
+pb_policy_result_t pb_policy_set_fan_only(db_source_t source)
 {
     if (!s_lock) return PB_POLICY_INVALID;
-    if (percent > 100) percent = 100;
     xSemaphoreTake(s_lock, portMAX_DELAY);
-    // Manual filtration may only be ENABLED while idle. While the heater is heating
-    // (armed and not tripped, incl. through foldback cycling) or the residual-heat
-    // cooldown purge is running, the blower is owned by the safety-airflow logic, so
-    // a status-page toggle can't switch it ON and disturb the heat cycle. Turning it
-    // OFF (percent == 0) is always allowed — it can't reduce required airflow (the
-    // heat/cooldown path forces the fan on regardless) and it lets "Stop" clear a
-    // lingering filtration request mid-cycle. (heat_mode() called under s_lock, as
-    // pb_policy_tick does.)
-    if (percent > 0 && (pb_heater_heat_mode() || s.last_cooldown)) {
-        xSemaphoreGive(s_lock);
-        return PB_POLICY_BUSY;
-    }
-    if (s.requested_fan_percent != percent) {
-        s.requested_fan_percent = percent;
-        revision_advance_locked(source);
-    }
+    if (s.mode != PB_MODE_FAN_ONLY) set_no_heat_locked(PB_MODE_FAN_ONLY, source);
     xSemaphoreGive(s_lock);
     wake_control_task();
     return PB_POLICY_OK;
@@ -1490,6 +1488,7 @@ void pb_policy_tick(void)
             }
             break;
 
+        case PB_MODE_FAN_ONLY:   // no heat target: the blower runs (below)
         case PB_MODE_OFF:
         default:
             break;
@@ -1530,6 +1529,7 @@ void pb_policy_tick(void)
             ? s.chamber_src_c
             : NAN;
 
+    s.control_chamber_c = control_chamber_c;   // the state tells the regulation source
     pb_heater_set_control_chamber_c(control_chamber_c);
     pb_heater_tick();
 
@@ -1580,14 +1580,11 @@ void pb_policy_tick(void)
             revision_advance_locked(s.source);
     }
 
-    // The manual filtration fan (requested_fan_percent) is independent and additive
-    // — whichever wants more air wins, since want_airflow only raises a low request
-    // up to the 30% floor.
-    bool auto_filter = s.auto_filtering;
-    bool want_airflow = heat || faulted || cooldown || auto_filter;
-    uint8_t fan = s.requested_fan_percent;
-    if (want_airflow && fan < 30) fan = 30;
-    pb_fan_set_level(fan);
+    // The blower is on/off (pb_fan). Each cause turns it on. OFF and FAN_ONLY do
+    // not change the heat, cool-down and fault causes.
+    bool want_airflow = heat || faulted || cooldown || s.auto_filtering
+                        || s.mode == PB_MODE_FAN_ONLY;
+    pb_fan_set_level(want_airflow ? 100 : 0);
 
     // Front-panel indication. Power is the "device alive / something's wrong"
     // light; On/Auto/Dry each carry their own mode, so the panel alone tells you
@@ -1682,6 +1679,7 @@ void pb_policy_get_snapshot(pb_policy_snapshot_t *out)
 {
     if (!out) return;
     memset(out, 0, sizeof *out);
+    out->control_chamber_c = NAN;   // the zero value would mean "the printer, 0 C"
     if (!s_lock) return;
 
     int64_t now = esp_timer_get_time();
@@ -1696,7 +1694,6 @@ void pb_policy_get_snapshot(pb_policy_snapshot_t *out)
         out->follow_requested_c = s.follow_requested_c;
         out->follow_applied_c = s.src_target_c;
     }
-    out->requested_fan_percent = s.requested_fan_percent;
     out->moonraker_connected = s.mk_connected;
     out->bed_c = s.bed_c;
     out->bed_target_c = s.bed_target_c;
@@ -1728,11 +1725,15 @@ void pb_policy_get_snapshot(pb_policy_snapshot_t *out)
         out->lease_expires_ms =
             (uint32_t)((s.lease_deadline_us - now + 999) / 1000);
     }
+    out->control_chamber_c = s.control_chamber_c;
     xSemaphoreGive(s_lock);
 
     out->effective_target_c = pb_heater_get_target_c();
     out->heater_demand = pb_heater_heat_mode();
     out->heater_output = pb_heater_is_on();
+    pb_heater_telemetry_t tel;
+    pb_heater_get_telemetry(&tel);
+    out->heater_holding = tel.holding;
     out->effective_fan_percent = pb_fan_get_level();
     out->fault_latched = pb_heater_is_faulted();
     out->inhibited = pb_heater_is_inhibited();
@@ -1768,6 +1769,7 @@ const char *pb_policy_mode_str(pb_mode_t mode)
         case PB_MODE_POWER_ON: return "power_on";
         case PB_MODE_AUTO:     return "auto";
         case PB_MODE_DRYING:   return "drying";
+        case PB_MODE_FAN_ONLY: return "fan_only";
         case PB_MODE_OFF:
         default:               return "off";
     }

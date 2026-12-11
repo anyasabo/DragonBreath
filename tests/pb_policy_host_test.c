@@ -15,6 +15,7 @@ static unsigned random_generation;
 static float heater_target;
 static bool heater_on;
 static float heater_control_chamber_c = NAN;
+static bool heater_holding;   // the controller keeps the element off at the target
 static bool heater_fault;
 static bool heater_inhibited;
 static const char *heater_reason;
@@ -76,6 +77,10 @@ uint32_t pb_heater_get_comms_timeout_ms(void)
     return heater_comms_timeout_ms;
 }
 float pb_heater_get_cool_release_c(void) { return heater_cool_release_c; }
+void pb_heater_get_telemetry(pb_heater_telemetry_t *out)
+{
+    *out = (pb_heater_telemetry_t){ .holding = heater_holding && heater_target > 0.0f };
+}
 void pb_heater_notify_link_alive(void) { heater_link_pets++; }
 void pb_heater_tick(void)
 {
@@ -252,6 +257,7 @@ static void reset_fixture(void)
 {
     reset_nvs();
     heater_control_chamber_c = NAN;
+    heater_holding = false;
     fake_now_us = 1000000;
     heater_target = 0.0f;
     heater_on = false;
@@ -545,12 +551,23 @@ static void test_external_chamber_control_forwarding(void)
     pb_policy_tick();
     CHECK(isfinite(heater_control_chamber_c));
     CHECK(fabsf(heater_control_chamber_c - 42.5f) < 0.001f);
+    // The snapshot tells the same regulation value (the state and the page show it).
+    pb_policy_snapshot_t snap;
+    pb_policy_get_snapshot(&snap);
+    CHECK(fabsf(snap.control_chamber_c - 42.5f) < 0.001f);
+    // The snapshot tells what the controller does (pb_heater), for the action.
+    CHECK(!snap.heater_holding);
+    heater_holding = true;
+    pb_policy_get_snapshot(&snap);
+    CHECK(snap.heater_holding);
 
     // Losing the source must invalidate the external control reading even if the
     // last reported chamber value remains present in policy state.
     pb_policy_set_env(20.0f, 0.0f, false, 55.0f, 42.5f);
     pb_policy_tick();
     CHECK(isnan(heater_control_chamber_c));
+    pb_policy_get_snapshot(&snap);
+    CHECK(isnan(snap.control_chamber_c));
 
     // A non-finite source reading also selects the local-NTC fallback.
     pb_policy_set_env(20.0f, 0.0f, true, 55.0f, NAN);
@@ -2588,8 +2605,167 @@ static void test_reset_reason_rule(void)
         CHECK(!pb_policy_reset_is_clean(unclean[i]));
 }
 
+// Fan only is a mode (the fan_only mode of a Home Assistant climate entity): the
+// blower runs, the heater never heats, and "off" stops it. It replaces a heat mode.
+// The automatic stop of a controller (the Klipper MQTT link drops, the printer
+// powers off) ends heat, and leaves fan only and its blower alone.
+static void test_end_heat_keeps_fan_only(void)
+{
+    reset_fixture();
+    CHECK(pb_policy_set_power_on(50.0f, DB_SOURCE_WEB, "web", 1, NULL) == PB_POLICY_OK);
+    pb_policy_end_heat(DB_SOURCE_WEB);
+    CHECK(snapshot().mode == PB_MODE_OFF);
+    CHECK(pb_policy_set_fan_only(DB_SOURCE_WEB) == PB_POLICY_OK);
+    uint32_t rev = snapshot().state_revision;
+    pb_policy_end_heat(DB_SOURCE_WEB);
+    pb_policy_tick();
+    pb_policy_snapshot_t snap = snapshot();
+    CHECK(snap.mode == PB_MODE_FAN_ONLY && snap.state_revision == rev);
+    CHECK(snap.effective_fan_percent == 100);
+    // Off has nothing to end: no new revision.
+    pb_policy_set_mode_off(DB_SOURCE_WEB);
+    rev = snapshot().state_revision;
+    pb_policy_end_heat(DB_SOURCE_WEB);
+    CHECK(snapshot().state_revision == rev);
+}
+
+static void test_fan_only_mode(void)
+{
+    reset_fixture();
+    CHECK(pb_policy_set_fan_only(DB_SOURCE_WEB) == PB_POLICY_OK);
+    pb_policy_tick();
+    pb_policy_snapshot_t snap = snapshot();
+    CHECK(snap.mode == PB_MODE_FAN_ONLY);
+    CHECK(snap.source == DB_SOURCE_WEB);
+    CHECK(snap.effective_target_c == 0.0f);
+    CHECK(!snap.heater_demand);
+    CHECK(snap.effective_fan_percent == 100);
+    CHECK(snap.target_source == PB_TARGET_SOURCE_NONE);
+    CHECK(strstr(all_evlog, "mode: off -> fan_only (web)\n") != NULL);
+    CHECK(strcmp(pb_policy_mode_str(PB_MODE_FAN_ONLY), "fan_only") == 0);
+
+    // The same command again changes nothing: no new revision.
+    uint32_t rev = snap.state_revision;
+    CHECK(pb_policy_set_fan_only(DB_SOURCE_WEB) == PB_POLICY_OK);
+    CHECK(snapshot().state_revision == rev);
+
+    // Off stops the blower (no heat ran, so no cool-down).
+    pb_policy_set_mode_off(DB_SOURCE_WEB);
+    pb_policy_tick();
+    snap = snapshot();
+    CHECK(snap.mode == PB_MODE_OFF);
+    CHECK(snap.effective_fan_percent == 0);
+    CHECK(strstr(all_evlog, "mode: fan_only -> off (web)\n") != NULL);
+
+    // Fan only replaces AUTO that heats, and the printer target never heats it.
+    CHECK(pb_policy_set_auto(60.0f, 100.0f, false, DB_SOURCE_WEB, PB_POLICY_REVISION_ANY)
+          == PB_POLICY_OK);
+    pb_policy_set_env(100.0f, 100.0f, true, 55.0f, NAN);
+    pb_policy_tick();
+    CHECK(snapshot().heater_demand);
+    CHECK(pb_policy_set_fan_only(DB_SOURCE_KLIPPER) == PB_POLICY_OK);
+    CHECK(heater_target == 0.0f);   // the command drops the target at once
+    for (int i = 0; i < 4; i++) pb_policy_tick();
+    snap = snapshot();
+    CHECK(snap.mode == PB_MODE_FAN_ONLY);
+    CHECK(!snap.auto_engaged);
+    CHECK(heater_target == 0.0f && !heater_on);
+    CHECK(snap.effective_fan_percent == 100);
+    CHECK(!snap.params.auto_armed);   // the boot mode "last" does not arm AUTO again
+
+    // A heat mode replaces fan only.
+    CHECK(pb_policy_set_power_on_timed(50.0f, 2, DB_SOURCE_WEB, PB_POLICY_REVISION_ANY)
+          == PB_POLICY_OK);
+    pb_policy_tick();
+    snap = snapshot();
+    CHECK(snap.mode == PB_MODE_POWER_ON && snap.heater_demand);
+    CHECK(snap.power_on_remaining_s > 0);
+}
+
+// The cool-down after heat continues in fan only and after off: no command stops
+// the blower before the element is below the cool release temperature.
+static void test_fan_only_and_off_keep_the_cool_down(void)
+{
+    reset_fixture();
+    CHECK(pb_policy_set_power_on_timed(60.0f, 2, DB_SOURCE_WEB, PB_POLICY_REVISION_ANY)
+          == PB_POLICY_OK);
+    pb_policy_tick();
+    ptc_c = 90.0f;
+    chamber_c = 55.0f;
+
+    // Fan only during the heat: the heat stops, the cool-down starts, the blower runs.
+    CHECK(pb_policy_set_fan_only(DB_SOURCE_WEB) == PB_POLICY_OK);
+    pb_policy_tick();
+    pb_policy_snapshot_t snap = snapshot();
+    CHECK(snap.mode == PB_MODE_FAN_ONLY);
+    CHECK(!snap.heater_demand);
+    CHECK(snap.thermal_purge);
+    CHECK(snap.effective_fan_percent == 100);
+
+    // Off during the cool-down: the mode is off, the blower still runs.
+    pb_policy_set_mode_off(DB_SOURCE_WEB);
+    pb_policy_tick();
+    snap = snapshot();
+    CHECK(snap.mode == PB_MODE_OFF);
+    CHECK(snap.thermal_purge);
+    CHECK(snap.effective_fan_percent == 100);
+
+    // Fan only again, then off again: the cool-down stays on each time.
+    CHECK(pb_policy_set_fan_only(DB_SOURCE_WEB) == PB_POLICY_OK);
+    pb_policy_tick();
+    pb_policy_set_mode_off(DB_SOURCE_WEB);
+    pb_policy_tick();
+    CHECK(snapshot().thermal_purge && snapshot().effective_fan_percent == 100);
+
+    // Below the cool release temperature (40 C): the cool-down ends, the blower stops.
+    ptc_c = 35.0f;
+    chamber_c = 30.0f;
+    pb_policy_tick();
+    snap = snapshot();
+    CHECK(!snap.thermal_purge);
+    CHECK(snap.effective_fan_percent == 0);
+}
+
+// Fan only has no heat path, so it is accepted with a latched fault, and the fault
+// edge still forces the mode off.
+static void test_fan_only_with_a_fault(void)
+{
+    reset_fixture();
+    CHECK(pb_policy_set_fan_only(DB_SOURCE_WEB) == PB_POLICY_OK);
+    pb_policy_tick();
+    heater_fault = true;
+    heater_reason = "ptc_overtemp";
+    pb_policy_tick();
+    pb_policy_snapshot_t snap = snapshot();
+    CHECK(snap.mode == PB_MODE_OFF);
+    CHECK(snap.effective_fan_percent == 100);   // the fault runs the blower
+    CHECK(pb_policy_set_fan_only(DB_SOURCE_WEB) == PB_POLICY_OK);
+    pb_policy_tick();
+    CHECK(snapshot().mode == PB_MODE_FAN_ONLY);
+    CHECK(heater_target == 0.0f);
+}
+
+// The Power button stops fan only, as it stops each other mode.
+static void test_power_button_stops_fan_only(void)
+{
+    reset_fixture();
+    CHECK(pb_policy_set_fan_only(DB_SOURCE_WEB) == PB_POLICY_OK);
+    pb_policy_tick();
+    pb_policy_on_button(PB_BUTTON_POWER, PB_BUTTON_SHORT);
+    pb_policy_tick();
+    pb_policy_snapshot_t snap = snapshot();
+    CHECK(snap.mode == PB_MODE_OFF);
+    CHECK(snap.source == DB_SOURCE_BUTTON);
+    CHECK(snap.effective_fan_percent == 0);
+}
+
 int main(void)
 {
+    test_fan_only_mode();
+    test_end_heat_keeps_fan_only();
+    test_fan_only_and_off_keep_the_cool_down();
+    test_fan_only_with_a_fault();
+    test_power_button_stops_fan_only();
     test_event_log_mode_and_fault();
     test_boot_is_off();
     test_remote_lease_and_stale_revision();

@@ -18,6 +18,7 @@ function doc(revision: number, boot = 'boot-a', chamber = 24.3): State {
 	d.revision = revision;
 	d.boot_id = boot;
 	d.sensors.chamber.temperature_c = chamber;
+	d.heater.regulation.temperature_c = chamber; // the device regulates on the chamber sensor
 	return d;
 }
 

@@ -88,6 +88,8 @@ pb_heater_tick xQueueGenericSend 1  # lock
 pb_heater_tick xQueueSemaphoreTake 1  # lock
 pb_policy_get_params.part.0 xQueueGenericSend 1  # lock
 pb_policy_get_params.part.0 xQueueSemaphoreTake 1  # lock
+pb_policy_end_heat xQueueGenericSend 1  # lock
+pb_policy_end_heat xQueueSemaphoreTake 1  # lock
 pb_policy_get_snapshot xQueueGenericSend 1  # lock
 pb_policy_get_snapshot xQueueSemaphoreTake 1  # lock
 pb_policy_heartbeat xQueueGenericSend 2  # lock
@@ -97,8 +99,6 @@ pb_policy_set_env_target xQueueSemaphoreTake 1  # lock
 pb_policy_set_env_target esp_log 1  # one log line when the follow range status changes (pb_follow_log_change)
 pb_policy_set_klipper_helper xQueueGenericSend 1  # lock
 pb_policy_set_klipper_helper xQueueSemaphoreTake 1  # lock
-pb_policy_set_mode_off xQueueGenericSend 1  # lock
-pb_policy_set_mode_off xQueueSemaphoreTake 1  # lock
 pb_policy_tick xQueueGenericSend 1  # lock
 pb_policy_tick xQueueSemaphoreTake 1  # lock
 publish_telemetry xQueueGenericSend 1  # lock

@@ -95,16 +95,16 @@ static pb_v3_sensor_status_t sensor_status(pb_ntc_status_t s)
     }
 }
 
-// Why the blower runs, in the order of the policy tick: a fault or an inhibit,
-// the cooldown purge after heat, the heat, the AUTO filtration band, the manual
-// filter. "off": the blower is off.
+// Why the blower runs: a fault or an inhibit, the cooldown purge after heat, the
+// heat, the mode fan only, the AUTO filtration band. "off": no cause. The causes of
+// the policy tick (pb_policy.c want_airflow).
 static pb_v3_fan_reason_t fan_reason(const pb_policy_snapshot_t *s)
 {
     if (s->fault_latched || s->inhibited) return PB_V3_FAN_REASON_FAULT;
     if (s->thermal_purge) return PB_V3_FAN_REASON_COOLING_DOWN;
     if (s->heater_demand) return PB_V3_FAN_REASON_HEATER;
+    if (s->mode == PB_MODE_FAN_ONLY) return PB_V3_FAN_REASON_FAN_ONLY;
     if (s->auto_filtering) return PB_V3_FAN_REASON_AUTO_FILTER;
-    if (s->requested_fan_percent) return PB_V3_FAN_REASON_FILTER;
     return PB_V3_FAN_REASON_OFF;
 }
 
@@ -169,6 +169,11 @@ cJSON *pb_v3_state_json(const pb_v3_state_in_t *in)
     boolean(&ok, heater, "output", s->heater_output);
     fraction(&ok, heater, "duty", in->heater.duty);
     str(&ok, heater, "constraint", pb_v3_heater_constraint_str(in->heater.constraint));
+    pb_v3_regulation_source_t reg_source;
+    float reg_c = pb_policy_regulation_c(s, &reg_source);
+    cJSON *regulation = obj(&ok, heater, "regulation");
+    str(&ok, regulation, "source", pb_v3_regulation_source_str(reg_source));
+    temp(&ok, regulation, "temperature_c", reg_c);
 
     cJSON *sensors = obj(&ok, o, "sensors");
     sensor(&ok, sensors, "chamber", s->chamber_c, s->chamber_status);
@@ -177,7 +182,6 @@ cJSON *pb_v3_state_json(const pb_v3_state_in_t *in)
     cJSON *fan = obj(&ok, o, "fan");
     boolean(&ok, fan, "on", s->effective_fan_percent > 0);
     num(&ok, fan, "percent", s->effective_fan_percent > 100 ? 100 : s->effective_fan_percent);
-    boolean(&ok, fan, "filter", s->requested_fan_percent > 0);
     str(&ok, fan, "reason", pb_v3_fan_reason_str(fan_reason(s)));
 
     // The remembered values of each mode: the UI fills in its fields from them.

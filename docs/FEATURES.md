@@ -19,10 +19,10 @@ heat after a reboot.
 | **Manual / Power-On** | Holds the chamber at a set target. Remote sessions take a device-issued lease and must heartbeat to stay alive. A remote session can give `hours` (1–24) instead: then the run has no lease and stops at the deadline, as a run from the On button does. | `power_on` command (web "Manual heat", or Klipper `M141`/`M191`/`SET_HEATER_TEMPERATURE`). |
 | **Automatic** | For the filament-aware Klipper, Bambu, and PrusaLink sources, follows the active print's configured filament-zone target. Waits with heat off if the source, material, or required profile data is unavailable. A PrusaLink printer can send its own chamber target (`target_chamber`). Then AUTO follows that target during a print and regulates from the chamber temperature of the printer. | `auto` command / dashboard Auto control / front-panel Auto button. |
 | **Filament drying** | Holds the chamber at a target for a bounded duration (1–12 h), then auto-off. Material presets pre-fill target + duration. | `drying_start` / web "Filament drying". |
-| **Fan-only filtration** | Runs the chamber blower with **no heat** to filter/circulate air. Two paths: (a) the automatic **standing band** — the blower runs alone whenever `filter_auto` is enabled (**off by default**) + the source is connected + the bed **setpoint** reaches `filter_temp` (default 30 °C), independent of mode (even while idle); (b) a mode-independent manual toggle. Enabling manual filtration is idle-only (rejected while heating/cooling); turning it off always works. | `filter` command / web "Filtration" button; standing band via `filter_temp`/`filter_auto`. |
+| **Fan only** | A mode, as `fan_only` of a Home Assistant climate entity. The blower runs with **no heat** to filter the chamber air. It replaces the current mode, and `off` ends it. The cool-down after heat continues: no command stops it early. Separately, the automatic **standing band** runs the blower alone whenever `filter_auto` is enabled (**off by default**) + the source is connected + the bed **setpoint** reaches `filter_temp` (default 30 °C), independent of mode. | `fan_only` command / the "Fan only" tab of the web page / the `fan_only` mode of Home Assistant; standing band via `filter_temp`/`filter_auto`. |
 
 Commands are **revision-aware** (a stale writer can't clobber newer state) and
-**idempotent** (request-ID replay cache); `off`/`drying_stop`/`filter` are always
+**idempotent** (request-ID replay cache); `off`/`fan_only` are always
 accepted and never cached.
 
 **Control source (choose one).** The device binds to exactly one printer/controller
@@ -163,8 +163,7 @@ cooldown** keeps the blower running after a heating session until the chamber
 falls below the configurable release temp (`cool_release`, default 40 °C), gated
 on a heat-this-session flag so it never auto-starts on temperature alone. The
 blower also serves **fan-only filtration** (heater untouched) — automatic in AUTO
-once the bed reaches `filter_temp`, and via the manual `filter` command / dashboard
-toggle. Fault airflow is always forced on regardless.
+once the bed reaches `filter_temp`, and in the mode fan only (`fan_only` command). Fault airflow is always forced on regardless.
 
 ## Control API (port 80)
 

@@ -16,7 +16,7 @@ test('the active mode is the strong state, with "Turn off" next to it', async ({
 	// The tabs select a panel. They are not a mode selector: no radio, no tab "Off".
 	await expect(card.getByRole('radio')).toHaveCount(0);
 	const tabs = card.getByRole('tablist', { name: 'Start a mode' });
-	await expect(tabs.getByRole('tab')).toHaveText(['AUTO', 'Manual (active)', 'Dry']);
+	await expect(tabs.getByRole('tab')).toHaveText(['AUTO', 'Manual (active)', 'Dry', 'Fan only']);
 	await expect(tabs.getByRole('tab', { name: 'Manual (active)' })).toHaveAttribute(
 		'aria-selected',
 		'true'
@@ -54,7 +54,7 @@ test('selecting a tab sends no request', async ({ page, network }) => {
 		'true'
 	);
 	await page.keyboard.press('End');
-	await expect(card.getByRole('tab', { name: 'Dry', exact: true })).toBeFocused();
+	await expect(card.getByRole('tab', { name: 'Fan only', exact: true })).toBeFocused();
 	await page.keyboard.press('Home');
 	await expect(card.getByRole('tab', { name: 'AUTO', exact: true })).toBeFocused();
 	await expect(page.getByRole('button', { name: 'Arm AUTO' })).toBeVisible();

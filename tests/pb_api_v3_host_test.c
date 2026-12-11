@@ -39,6 +39,7 @@ static pb_v3_state_in_t base_state(void)
     s->mode = PB_MODE_OFF;
     s->source = DB_SOURCE_WEB;
     s->chamber_c = 24.3f;
+    s->control_chamber_c = NAN;   // the heater regulates on its chamber sensor
     s->ptc_c = 25.0f;
     s->chamber_status = PB_NTC_OK;
     s->ptc_status = PB_NTC_OK;
@@ -152,6 +153,36 @@ static void make_states(state_case_t *c, size_t *n)
     }
     i++;
 
+    // AUTO at the target of the printer: the heater regulates on the printer chamber
+    // value (56.1 C) and keeps the element off, and its own chamber sensor reads
+    // 51.0 C. The action is "holding" (the controller), not "heating".
+    c[i] = (state_case_t){ "auto_holding", base_state() };
+    c[i].in.snap.mode = PB_MODE_AUTO;
+    c[i].in.snap.requested_target_c = 55.0f;
+    c[i].in.snap.effective_target_c = 55.0f;
+    c[i].in.snap.moonraker_connected = true;
+    c[i].in.snap.auto_engaged = true;
+    c[i].in.snap.heater_demand = true;
+    c[i].in.snap.heater_holding = true;
+    c[i].in.snap.control_chamber_c = 56.1f;
+    c[i].in.snap.effective_fan_percent = 100;
+    c[i].in.snap.chamber_c = 51.0f;
+    c[i].in.snap.ptc_c = 64.2f;
+    c[i].in.snap.target_source = PB_TARGET_SOURCE_PRINTER_CHAMBER;
+    c[i].in.snap.follow_status = PB_FOLLOW_IN_RANGE;
+    c[i].in.snap.follow_requested_c = 55.0f;
+    c[i].in.snap.follow_applied_c = 55.0f;
+    c[i].in.heater.constraint = PB_V3_HEATER_CONSTRAINT_TARGET_REACHED;
+    {
+        dc_prusa_status_t ps = {
+            .state = DC_PRUSA_ONLINE, .online = true, .bed_temp = 100.0f, .bed_target = 100.0f,
+            .chamber_temp = 56.1f, .chamber_target = 55.0f, .printer_state = "PRINTING",
+            .material = "ASA",
+        };
+        pb_v3_printer_from_prusa(&ps, &c[i].in.printer);
+    }
+    i++;
+
     c[i] = (state_case_t){ "manual", base_state() };
     c[i].in.snap.mode = PB_MODE_POWER_ON;
     c[i].in.snap.requested_target_c = 50.0f;
@@ -183,6 +214,14 @@ static void make_states(state_case_t *c, size_t *n)
     c[i].in.heater.duty = 0.625f;
     c[i].in.heater.constraint = PB_V3_HEATER_CONSTRAINT_APPROACH_LIMIT;
     c[i].in.snap.params.dry_target_c = 55.0f;   // the policy sets the values at the start
+    i++;
+
+    // Fan only while the blower still cools the element after a Manual run (S9).
+    c[i] = (state_case_t){ "fan_only", base_state() };
+    c[i].in.snap.mode = PB_MODE_FAN_ONLY;
+    c[i].in.snap.effective_fan_percent = 100;
+    c[i].in.snap.thermal_purge = true;
+    c[i].in.snap.ptc_c = 62.0f;
     i++;
 
     c[i] = (state_case_t){ "fault", base_state() };
@@ -298,6 +337,7 @@ static void check_states(const state_case_t *c, size_t n)
     CHECK(strcmp(pb_v3_mode_str(pb_v3_mode_of(PB_MODE_AUTO)), "auto") == 0);
     CHECK(strcmp(pb_v3_mode_str(pb_v3_mode_of(PB_MODE_POWER_ON)), "heat") == 0);
     CHECK(strcmp(pb_v3_mode_str(pb_v3_mode_of(PB_MODE_DRYING)), "dry") == 0);
+    CHECK(strcmp(pb_v3_mode_str(pb_v3_mode_of(PB_MODE_FAN_ONLY)), "fan_only") == 0);
     // Each target source of the policy has its own v3 code.
     for (int t = PB_TARGET_SOURCE_NONE; t <= PB_TARGET_SOURCE_BED_PREHEAT; t++)
         for (int u = t + 1; u <= PB_TARGET_SOURCE_BED_PREHEAT; u++)
@@ -346,13 +386,17 @@ static void check_states(const state_case_t *c, size_t n)
     CHECK(num_is(o, "params.dry.hours", 4));
     cJSON_Delete(o);
 
-    // The fan: on, the manual filter request, and why.
+    // The fan: on, and why. The mode fan_only has no fan.filter field.
     in = base_state();
-    in.snap.requested_fan_percent = 100;
+    in.snap.mode = PB_MODE_FAN_ONLY;
     in.snap.effective_fan_percent = 100;
     o = state_doc(&in);
-    CHECK(cJSON_IsTrue(get(o, "fan.on")) && cJSON_IsTrue(get(o, "fan.filter")));
-    CHECK(str_is(o, "fan.reason", "filter"));
+    CHECK(str_is(o, "mode", "fan_only"));
+    CHECK(cJSON_IsTrue(get(o, "fan.on")) && get(o, "fan.filter") == NULL);
+    CHECK(str_is(o, "fan.reason", "fan_only"));
+    CHECK(str_is(o, "status.action", "filtering"));
+    CHECK(str_is(o, "status.reason", "mode_fan_only"));
+    CHECK(cJSON_IsNull(get(o, "run.remaining_s")));
     cJSON_Delete(o);
     in.snap.thermal_purge = true;
     o = state_doc(&in);
@@ -388,6 +432,35 @@ static void check_states(const state_case_t *c, size_t n)
     o = state_doc(&in);
     CHECK(num_is(o, "heater.duty", 0.0));
     cJSON_Delete(o);
+    // The regulation temperature: the chamber sensor of the heater, or the printer value.
+    in = base_state();
+    o = state_doc(&in);
+    CHECK(str_is(o, "heater.regulation.source", "chamber_sensor"));
+    CHECK(num_is(o, "heater.regulation.temperature_c", 24.3));
+    cJSON_Delete(o);
+    in.snap.chamber_status = PB_NTC_OPEN;
+    in.snap.chamber_c = NAN;
+    o = state_doc(&in);
+    CHECK(cJSON_IsNull(get(o, "heater.regulation.temperature_c")));
+    cJSON_Delete(o);
+    in.snap.control_chamber_c = 56.1f;
+    o = state_doc(&in);
+    CHECK(str_is(o, "heater.regulation.source", "printer"));
+    CHECK(num_is(o, "heater.regulation.temperature_c", 56.1));
+    cJSON_Delete(o);
+    // The action comes from the controller: holding with the element off at the target.
+    in.snap.mode = PB_MODE_AUTO;
+    in.snap.heater_demand = true;
+    in.snap.effective_target_c = 55.0f;
+    in.snap.heater_holding = true;
+    o = state_doc(&in);
+    CHECK(str_is(o, "status.action", "holding"));
+    cJSON_Delete(o);
+    in.snap.heater_holding = false;
+    o = state_doc(&in);
+    CHECK(str_is(o, "status.action", "heating"));
+    cJSON_Delete(o);
+    in = base_state();
     // A source that is not connected sends no chamber temperature.
     pb_v3_printer_from_link(DC_SRC_PRUSA, true, false, &in.printer);
     o = state_doc(&in);
@@ -685,8 +758,8 @@ static const body_case_t k_valid[] = {
               "\"command\":{\"name\":\"heat\",\"target_c\":45.5,\"hours\":2}}" },
     { "dry", "{\"request_id\":\"r5\",\"expected_revision\":7,\"actor\":{\"kind\":\"web\",\"id\":\"tab-1\"},"
              "\"command\":{\"name\":\"dry\",\"target_c\":50,\"hours\":12}}" },
-    { "filter", "{\"request_id\":\"r6\",\"actor\":{\"kind\":\"web\",\"id\":\"tab-1\"},"
-                "\"command\":{\"name\":\"filter\",\"on\":true}}" },
+    { "fan_only", "{\"request_id\":\"r6\",\"actor\":{\"kind\":\"web\",\"id\":\"tab-1\"},"
+                  "\"command\":{\"name\":\"fan_only\"}}" },
     { "clear_fault", "{\"request_id\":\"r7\",\"expected_revision\":7,"
                      "\"actor\":{\"kind\":\"web\",\"id\":\"tab-1\"},\"command\":{\"name\":\"clear_fault\"}}" },
 };
@@ -716,8 +789,8 @@ static const body_case_t k_invalid[] = {
     { "auto_preheat_partial", "{\"request_id\":\"r\",\"expected_revision\":1," ACTOR ","
                               "\"command\":{\"name\":\"auto\",\"bed_preheat\":{\"enabled\":true}}}" },
     { "clear_fault_no_revision", "{\"request_id\":\"r\"," ACTOR ",\"command\":{\"name\":\"clear_fault\"}}" },
-    { "filter_no_on", "{\"request_id\":\"r\"," ACTOR ",\"command\":{\"name\":\"filter\"}}" },
-    { "filter_on_number", "{\"request_id\":\"r\"," ACTOR ",\"command\":{\"name\":\"filter\",\"on\":1}}" },
+    // The command "filter" of the first v3 has no compat path: fan only is a mode.
+    { "filter_removed", "{\"request_id\":\"r\"," ACTOR ",\"command\":{\"name\":\"filter\",\"on\":true}}" },
     { "unknown_command", "{\"request_id\":\"r\"," ACTOR ",\"command\":{\"name\":\"power_on\"}}" },
     { "no_command", "{\"request_id\":\"r\"," ACTOR "}" },
     { "no_request_id", "{" ACTOR ",\"command\":{\"name\":\"off\"}}" },
@@ -774,14 +847,14 @@ static void check_commands(void)
     CHECK(pb_v3_command_parse(o, &c));
     CHECK(c.name == PB_V3_COMMAND_NAME_AUTO && !c.has_bed_preheat);
     cJSON_Delete(o);
-    o = cJSON_Parse(k_valid[5].body);          // filter
+    o = cJSON_Parse(k_valid[5].body);          // fan_only
     CHECK(pb_v3_command_parse(o, &c));
-    CHECK(c.name == PB_V3_COMMAND_NAME_FILTER && c.filter_on && !c.has_revision);
+    CHECK(c.name == PB_V3_COMMAND_NAME_FAN_ONLY && !c.has_revision);
     cJSON_Delete(o);
 
-    // The replay cache rule of v2: off and filter run again.
+    // The replay cache rule: off and fan_only run again.
     CHECK(!pb_v3_command_cacheable(PB_V3_COMMAND_NAME_OFF));
-    CHECK(!pb_v3_command_cacheable(PB_V3_COMMAND_NAME_FILTER));
+    CHECK(!pb_v3_command_cacheable(PB_V3_COMMAND_NAME_FAN_ONLY));
     CHECK(pb_v3_command_cacheable(PB_V3_COMMAND_NAME_HEAT));
     CHECK(pb_v3_command_cacheable(PB_V3_COMMAND_NAME_CLEAR_FAULT));
 
@@ -1249,7 +1322,7 @@ static void write_doc(const char *dir, const char *kind, const char *name, cJSON
 
 int main(int argc, char **argv)
 {
-    state_case_t states[16];
+    state_case_t states[21];
     info_case_t infos[4];
     size_t ns, ni;
     make_states(states, &ns);

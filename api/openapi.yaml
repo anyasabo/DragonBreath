@@ -78,7 +78,7 @@ paths:
       description: |
         v3 has no lease and no heartbeat: each heat run ends at a device deadline.
 
-        A retry with the same `actor.id` and `request_id` gets the first response again, if the state revision did not change. Else it gets 409 `revision_conflict`. `off` and `filter` run again: they are safe and idempotent.
+        A retry with the same `actor.id` and `request_id` gets the first response again, if the state revision did not change. Else it gets 409 `revision_conflict`. `off` and `fan_only` run again: they are safe and idempotent.
       security:
         - controlHeader: []
         - {session: [], controlHeader: []}
@@ -686,9 +686,9 @@ components:
       description: A temperature in °C with one decimal, or null if there is no valid value.
       type: [number, 'null']
     Mode:
-      description: The control mode, in the Home Assistant climate vocabulary. `heat` is Manual.
+      description: The control mode, in the Home Assistant climate vocabulary. `heat` is Manual. `fan_only` runs the blower with no heat.
       type: string
-      enum: ['off', auto, heat, dry]
+      enum: ['off', auto, heat, dry, fan_only]
     SensorStatus:
       type: string
       enum: [ok, open, short, uninit]
@@ -703,11 +703,11 @@ components:
         - `off`: mode Off, the blower is off.
         - `idle`: a heat mode with no target.
         - `waiting`: AUTO is armed and waits for a print with a target.
-        - `heating`: the heater heats to the target.
-        - `holding`: the chamber is in the control band of the target (2 °C below it, or above it).
+        - `heating`: a heat mode is on and the controller drives the element now. The bang-bang method: the heat intent is on (below the target, or in the hysteresis band on the way up). The PID method: the duty of the window is above 0. A foldback cut or a PID error does not change the action: `heater.constraint` tells it.
+        - `holding`: a heat mode is on and the controller keeps the element off, because the regulation temperature (`heater.regulation`) is at the target. The bang-bang method holds from the target down to 1 °C below it.
         - `drying`: a Dry run heats.
-        - `cooling_down`: the blower cools the heater after heat.
-        - `filtering`: the blower runs with no heat (the filter, or the AUTO filtration band).
+        - `cooling_down`: the blower cools the heater after heat. No command stops it: the blower runs until the element is below `cool_release_c`. It wins over `off` and `filtering`.
+        - `filtering`: the blower runs with no heat (the mode `fan_only`, or the filtration band of the bed).
         - `fault`: a fault or an inhibit is latched.
       type: string
       enum: ['off', idle, waiting, heating, holding, drying, cooling_down, filtering, fault]
@@ -715,6 +715,7 @@ components:
       description: |
         Why the heater does not heat. null while it heats, holds or dries.
         - `mode_off`: the mode is Off.
+        - `mode_fan_only`: the mode is fan only.
         - `run_ended`: the time of a Manual or Dry run ended.
         - `no_print`: AUTO waits: the printer does not print.
         - `no_target`: AUTO waits: the source gives no chamber target and does not tell if the printer prints.
@@ -725,7 +726,7 @@ components:
         - `klipper_helper_owns_heat`: the Klipper helper controls the heat, so AUTO does not heat.
         - `fault_latched`, `inhibited`: safety (see `safety`).
       type: string
-      enum: [mode_off, run_ended, no_print, no_printer_target, printer_offline, source_not_configured, target_below_follow_min, target_above_follow_max, klipper_helper_owns_heat, fault_latched, inhibited, no_target]
+      enum: [mode_off, mode_fan_only, run_ended, no_print, no_printer_target, printer_offline, source_not_configured, target_below_follow_min, target_above_follow_max, klipper_helper_owns_heat, fault_latched, inhibited, no_target]
     FollowStatus:
       description: The follow range result of a printer chamber target. `none` if the target does not come from the printer chamber.
       type: string
@@ -861,10 +862,14 @@ components:
         What limits the duty of the heater now. `off`: no target. `none`: nothing limits it. `approach_limit`: the duty limit near the target. `target_reached`: the chamber is at the target. `local_foldback` and `element_foldback`: the PTC is too hot, and the heater waits until it cools. `pid_error`: the PID method has no valid output.
       type: string
       enum: ['off', none, approach_limit, target_reached, local_foldback, element_foldback, pid_error]
-    FanReason:
-      description: Why the blower runs, in this order. `off`, the blower is off.
+    RegulationSource:
+      description: The temperature that the controller regulates on. `chamber_sensor`, the chamber sensor of the heater (`sensors.chamber`). `printer`, the chamber temperature of the printer (`printer.chamber_c`). Only AUTO with a connected source that sends a chamber temperature uses `printer`.
       type: string
-      enum: ['off', fault, cooling_down, heater, auto_filter, filter]
+      enum: [chamber_sensor, printer]
+    FanReason:
+      description: Why the blower runs, in this order. `off`, the blower is off. `fan_only`, the mode fan only. `auto_filter`, the filtration band of the bed (`filter_auto`). The band runs in each mode, also in Off.
+      type: string
+      enum: ['off', fault, cooling_down, heater, fan_only, auto_filter]
     BuildKind:
       description: '`release`: a build of a `vX.Y.Z` tag. Only a release build checks for updates.'
       type: string
@@ -890,7 +895,7 @@ components:
         - `invalid_command`: the body is not a valid command, or a value is out of range.
         - `revision_conflict`: the state changed since `expected_revision`, or the `request_id` was used for an older state.
         - `fault_latched`, `inhibited`: the heater cannot heat. See `safety`.
-        - `busy`: `filter` while the heater heats or cools down, or the event stream has no free slot.
+        - `busy`: the event stream has no free slot.
         - `persist_failed`: `clear_fault` cleared the latch in RAM, but the flash write failed. The latch stays. For a setting: the flash write failed.
         - `invalid_setting`: a field of a settings or zones body is not valid. See `field`, `constraint` and `limit`.
         - `no_wrong_roles_result`: `apply_swap` needs a stored `wrong_roles` result of the first-heat check.
@@ -1027,7 +1032,7 @@ components:
         foldback_cut_c: {$ref: '#/components/schemas/FoldbackSetting'}
         filter_temp_c:
           $ref: '#/components/schemas/NumberSetting'
-          description: AUTO runs the blower alone from this bed temperature, if `filter_auto` is on.
+          description: If `filter_auto` is on and the printer source is connected, the blower runs from this bed target, in each mode, also in Off.
         filter_auto: {$ref: '#/components/schemas/BoolSetting'}
         follow_min_c:
           $ref: '#/components/schemas/NumberSetting'
@@ -1253,19 +1258,19 @@ components:
       enum: [web, klipper]
     CommandName:
       description: |
-        - `off`: mode Off. It also ends a Dry run.
+        - `off`: mode Off. It also ends a Dry run and fan only. The cool-down after heat continues.
         - `auto`: arm AUTO. Without `bed_preheat`, AUTO keeps its remembered bed preheat.
         - `heat`: heat to `target_c` for `hours`.
         - `dry`: dry at `target_c` for `hours`.
-        - `filter`: the blower alone, on or off. Only when the heater does not heat.
+        - `fan_only`: mode fan only: the blower runs, the heater does not heat. It ends the current mode. During the cool-down after heat, the mode changes and the blower keeps running.
         - `clear_fault`: clear a latched fault.
       type: string
-      enum: ['off', auto, heat, dry, filter, clear_fault]
+      enum: ['off', auto, heat, dry, fan_only, clear_fault]
     ExpectedRevision:
       type: integer
       minimum: 0
       maximum: 4294967294
-      description: The `revision` of the state that the client saw. `auto`, `heat`, `dry` and `clear_fault` need it. `off` and `filter` ignore it.
+      description: The `revision` of the state that the client saw. `auto`, `heat`, `dry` and `clear_fault` need it. `off` and `fan_only` ignore it.
     BedPreheat:
       type: object
       additionalProperties: false
@@ -1278,13 +1283,13 @@ components:
       type: object
       additionalProperties: false
       required: [request_id, actor, command]
-      # auto, heat, dry and clear_fault need expected_revision. off and filter do not.
+      # auto, heat, dry and clear_fault need expected_revision. off and fan_only do not.
       if:
         properties:
           command:
             properties:
               name:
-                anyOf: [{const: 'off'}, {const: filter}]
+                anyOf: [{const: 'off'}, {const: fan_only}]
       else:
         required: [expected_revision]
         properties:
@@ -1333,10 +1338,9 @@ components:
                 hours: {type: integer, minimum: 1, maximum: 12}
             - type: object
               additionalProperties: false
-              required: [name, 'on']
+              required: [name]
               properties:
-                name: {const: filter}
-                'on': {type: boolean}
+                name: {const: fan_only}
             - type: object
               additionalProperties: false
               required: [name]
@@ -1427,7 +1431,7 @@ components:
         heater:
           type: object
           additionalProperties: false
-          required: [demand, output, duty, constraint]
+          required: [demand, output, duty, constraint, regulation]
           properties:
             demand: {type: boolean, description: A target is set and no fault is latched.}
             output: {type: boolean, description: The relay is on now. It cycles while the heater holds a target.}
@@ -1437,6 +1441,16 @@ components:
               maximum: 1
               description: The duty that the control gives the relay now, with three decimals. The bang-bang method gives 0 or 1. For diagnostics and captures (`tools/capture.py`).
             constraint: {$ref: '#/components/schemas/HeaterConstraint'}
+            regulation:
+              type: object
+              additionalProperties: false
+              description: The temperature that the controller regulates on, and its source. The safety checks always use the sensors of the heater.
+              required: [source, temperature_c]
+              properties:
+                source: {$ref: '#/components/schemas/RegulationSource'}
+                temperature_c:
+                  $ref: '#/components/schemas/NullableCelsius'
+                  description: The regulation temperature. null if the chamber sensor of the heater has no reading.
         sensors:
           type: object
           additionalProperties: false
@@ -1447,11 +1461,10 @@ components:
         fan:
           type: object
           additionalProperties: false
-          required: ['on', percent, filter, reason]
+          required: ['on', percent, reason]
           properties:
             'on': {type: boolean}
             percent: {type: integer, minimum: 0, maximum: 100, description: The speed of the blower now.}
-            filter: {type: boolean, description: 'The manual filter is on (command `filter`).'}
             reason: {$ref: '#/components/schemas/FanReason'}
         params:
           type: object

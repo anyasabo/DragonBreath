@@ -26,10 +26,12 @@ const (
 	ModeAuto Mode = "auto"
 	ModeHeat Mode = "heat"
 	ModeDry  Mode = "dry"
+	// ModeFanOnly runs the blower with no heat.
+	ModeFanOnly Mode = "fan_only"
 )
 
 // Modes is each value of Mode, in the order of the contract.
-func Modes() []Mode { return []Mode{ModeOff, ModeAuto, ModeHeat, ModeDry} }
+func Modes() []Mode { return []Mode{ModeOff, ModeAuto, ModeHeat, ModeDry, ModeFanOnly} }
 
 // Action is the schema Action of the contract: what the heater does now.
 type Action string

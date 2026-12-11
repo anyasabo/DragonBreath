@@ -26,7 +26,7 @@ static uint8_t mode_code(const char *m)
     if (strcmp(m, "power_on") == 0) return 1;
     if (strcmp(m, "auto") == 0)     return 2;
     if (strcmp(m, "drying") == 0)   return 3;
-    return 0;   // off / anything else
+    return 0;   // off, fan_only (no heat) / anything else
 }
 
 static void fill_ip(uint8_t ip[4])

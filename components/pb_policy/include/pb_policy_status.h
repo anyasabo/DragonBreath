@@ -10,12 +10,11 @@
 #include "pb_api_v3_codes.h"   // generated (components/pb_api)
 #include "pb_policy.h"
 
-// The control band of "holding": the chamber is at most this far below the
-// target, or above it. The bang-bang drive turns the relay on 1 °C
-// (PB_HEATER_HYSTERESIS_C) below the target, and the PID drive approaches the
-// target slowly. Thus a chamber that holds its target stays in a 2 °C band, and
-// the action does not flip between "heating" and "holding" at each relay cycle.
-#define PB_POLICY_STATUS_HOLD_BAND_C 2.0f
+// "heating" and "holding" come from the controller (pb_heater_telemetry_t.holding):
+// "heating" while it drives the element, "holding" while it keeps the element off
+// at the target. Thus the action follows the heat cycles of the bang-bang drive:
+// holding from the target down to 1 C below it (PB_HEATER_HYSTERESIS_C), then
+// heating up to the target.
 
 typedef struct {
     pb_v3_action_t action;
@@ -25,6 +24,15 @@ typedef struct {
 
 pb_policy_status_t pb_policy_status(const pb_policy_snapshot_t *s,
                                     pb_v3_printer_state_t printer);
+
+// The temperature that the controller regulates on, and its source: the printer
+// value (control_chamber_c) if it is finite, else the chamber sensor of the
+// heater. The same source as pb_heater_pid_process_variable(). For the chamber
+// sensor, the value is the smoothed reading of the snapshot: the controller uses
+// the instantaneous reading, so the two can differ by a few tenths of a degree.
+// NAN if the chamber sensor has no reading. The v3 state, the metrics and Home Assistant
+// use it.
+float pb_policy_regulation_c(const pb_policy_snapshot_t *s, pb_v3_regulation_source_t *source);
 
 // The v3 code of a policy value.
 pb_v3_mode_t pb_v3_mode_of(pb_mode_t mode);

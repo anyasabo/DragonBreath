@@ -76,6 +76,8 @@ static void known_snapshot(pb_metrics_snapshot_t *s)
     s->heat_reason = PB_METRICS_NO_REASON;   // null: the heater holds
     s->target_dc = 450;
     s->zone_target_dc = 500;
+    s->regulation_dc = 561;
+    s->regulation_source = PB_V3_REGULATION_SOURCE_PRINTER;
     s->fault_code = 0;
     s->source_connected = true;
     s->trips[1] = 1;                   // ptc_overtemp
@@ -192,6 +194,7 @@ static const char k_expected[] =
     "dragonbreath_mode{mode=\"auto\"} 1\n"
     "dragonbreath_mode{mode=\"heat\"} 0\n"
     "dragonbreath_mode{mode=\"dry\"} 0\n"
+    "dragonbreath_mode{mode=\"fan_only\"} 0\n"
     "# HELP dragonbreath_action What the heater does now. 1 for the current action, 0 for the others.\n"
     "# TYPE dragonbreath_action gauge\n"
     "dragonbreath_action{action=\"off\"} 0\n"
@@ -206,6 +209,7 @@ static const char k_expected[] =
     "# HELP dragonbreath_heat_reason Why the heater does not heat. 1 for the current reason, 0 for the others. All 0 while it heats.\n"
     "# TYPE dragonbreath_heat_reason gauge\n"
     "dragonbreath_heat_reason{reason=\"mode_off\"} 0\n"
+    "dragonbreath_heat_reason{reason=\"mode_fan_only\"} 0\n"
     "dragonbreath_heat_reason{reason=\"run_ended\"} 0\n"
     "dragonbreath_heat_reason{reason=\"no_print\"} 0\n"
     "dragonbreath_heat_reason{reason=\"no_printer_target\"} 0\n"
@@ -223,6 +227,9 @@ static const char k_expected[] =
     "# HELP dragonbreath_zone_target_celsius Filament-zone target from the control source. No sample if no zone is known.\n"
     "# TYPE dragonbreath_zone_target_celsius gauge\n"
     "dragonbreath_zone_target_celsius 50.0\n"
+    "# HELP dragonbreath_regulation_temperature_celsius The temperature that the controller regulates on, by source: chamber_sensor (the heater) or printer. No sample if it is unknown.\n"
+    "# TYPE dragonbreath_regulation_temperature_celsius gauge\n"
+    "dragonbreath_regulation_temperature_celsius{source=\"printer\"} 56.1\n"
     "# HELP dragonbreath_fault_latched 1 if a safety fault or an inhibit is latched.\n"
     "# TYPE dragonbreath_fault_latched gauge\n"
     "dragonbreath_fault_latched 0\n"
@@ -537,6 +544,7 @@ static void test_unknown_values(void)
     s.chamber_dc = PB_METRICS_TEMP_UNKNOWN;
     s.chamber_status = 2;              // open
     s.zone_target_dc = PB_METRICS_TEMP_UNKNOWN;
+    s.regulation_dc = PB_METRICS_TEMP_UNKNOWN;
     s.rssi_valid = false;
     s.http_sockets = -1;
     s.boot_count = 0;
@@ -547,6 +555,7 @@ static void test_unknown_values(void)
     CHECK(strstr(o, "\ndragonbreath_sensor_status{sensor=\"chamber\",status=\"open\"} 1\n") != NULL);
     CHECK(strstr(o, "\ndragonbreath_sensor_status{sensor=\"chamber\",status=\"ok\"} 0\n") != NULL);
     CHECK(strstr(o, "# TYPE dragonbreath_zone_target_celsius gauge\n# HELP") != NULL);
+    CHECK(strstr(o, "# TYPE dragonbreath_regulation_temperature_celsius gauge\n# HELP") != NULL);
     CHECK(strstr(o, "\ndragonbreath_wifi_rssi_dbm ") == NULL);
     CHECK(strstr(o, "\ndragonbreath_wifi_ap_info{") == NULL);
     CHECK(strstr(o, "\ndragonbreath_http_open_sockets ") == NULL);

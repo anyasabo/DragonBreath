@@ -1,5 +1,5 @@
 #pragma once
-// The parts of dragon-core dc_portal.h (fork 72261e2) that db_portal.c uses.
+// The parts of dragon-core dc_portal.h (fork 179b9fe) that db_portal.c uses.
 #include <stdbool.h>
 #include <stddef.h>
 #include "cJSON.h"
@@ -14,6 +14,8 @@ typedef bool (*dc_portal_authorize_fn)(httpd_req_t *req, void *ctx);
 typedef esp_err_t (*dc_portal_reset_fn)(void *ctx);
 typedef esp_err_t (*dc_portal_register_fn)(httpd_handle_t server, void *ctx);
 typedef esp_err_t (*dc_portal_page_fn)(httpd_req_t *req, void *ctx);
+typedef esp_err_t (*dc_portal_run_route_fn)(httpd_req_t *req, const char *route,
+                                            esp_err_t (*handler)(httpd_req_t *req), void *ctx);
 
 typedef enum {
     DC_PORTAL_OPERATION_OTA = 0,
@@ -41,6 +43,7 @@ typedef struct {
     dc_portal_reset_fn factory_reset;
     const httpd_config_t *httpd_config;
     dc_portal_page_fn serve_page;
+    dc_portal_run_route_fn run_route;
     void *ctx;
 } dc_portal_config_t;
 

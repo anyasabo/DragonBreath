@@ -329,15 +329,16 @@ bool pb_httpd_read_body(httpd_req_t *req, char *buf, size_t len)
                                       PB_HTTPD_BODY_LIMITS);
 }
 
-// The handlers of the routes from pb_httpd_register_route(). ROUTES_MAX must
-// be at least the number of product routes: /metrics, the /api/v3 routes and
-// the pages of db_portal. The margin is for new routes.
+// The handlers of the routes from pb_httpd_register_route() and pb_httpd_register_page().
+// ROUTES_MAX must be at least the number of product routes: /metrics, the /api/v3 routes
+// and the pages of db_portal. The margin is for new routes.
 // tests/check_openapi_routes.py fails if fewer than 4 are free.
 #define ROUTES_MAX 64
 typedef struct {
     esp_err_t (*handler)(httpd_req_t *req);
     void *user_ctx;
     const char *uri;   // the registered pattern: the http_route label
+    bool page;         // no read gate (pb_httpd_register_page())
 } route_t;
 static route_t s_routes[ROUTES_MAX];
 static size_t s_route_count;
@@ -420,46 +421,67 @@ static int status_capture_send(httpd_handle_t hd, int sockfd, const char *buf, s
     }
 }
 
-static esp_err_t route_handler(httpd_req_t *req)
+esp_err_t pb_httpd_measure(httpd_req_t *req, const char *route,
+                           esp_err_t (*handler)(httpd_req_t *req))
 {
     const int64_t start_us = esp_timer_get_time();
-    s_body_read = 0;
     const int fd = httpd_req_to_sockfd(req);
     __atomic_store_n(&s_resp_status, 0, __ATOMIC_RELAXED);
     __atomic_store_n(&s_status_fd, fd, __ATOMIC_RELAXED);
     s_stream_started = false;
     httpd_sess_set_send_override(req->handle, fd, status_capture_send);
-    const route_t *route = req->user_ctx;
-    esp_err_t err;
-    if (read_reject(req)) {
-        err = route_finish(req, ESP_FAIL, start_us);
-    } else {
-        req->user_ctx = route->user_ctx;
-        err = route_finish(req, route->handler(req), start_us);
-    }
+    esp_err_t err = handler(req);
     __atomic_store_n(&s_status_fd, -1, __ATOMIC_RELAXED);
     uint16_t status = __atomic_load_n(&s_resp_status, __ATOMIC_RELAXED);
     // A stream: the duration is the time to the handoff, and the 200 comes from the task.
     if (status == 0 && s_stream_started && err == ESP_OK) status = 200;
-    pb_metrics_http_record(&s_http, route->uri, http_method_str(req->method), status,
+    pb_metrics_http_record(&s_http, route, http_method_str(req->method), status,
                            (uint64_t)(esp_timer_get_time() - start_us));
     return err;
 }
 
-esp_err_t pb_httpd_register_route(httpd_handle_t server, const httpd_uri_t *uri)
+// The read gate, the handler and the body rest of one product route.
+static esp_err_t route_run(httpd_req_t *req)
+{
+    const int64_t start_us = esp_timer_get_time();
+    s_body_read = 0;
+    const route_t *route = req->user_ctx;
+    if (!route->page && read_reject(req)) return route_finish(req, ESP_FAIL, start_us);
+    req->user_ctx = route->user_ctx;
+    return route_finish(req, route->handler(req), start_us);
+}
+
+static esp_err_t route_handler(httpd_req_t *req)
+{
+    const route_t *route = req->user_ctx;
+    return pb_httpd_measure(req, route->uri, route_run);
+}
+
+static esp_err_t register_route(httpd_handle_t server, const httpd_uri_t *uri, bool page)
 {
     if (s_route_count >= ROUTES_MAX) {
         ESP_LOGE(TAG, "register %s: no free route slot", uri->uri);
         return ESP_ERR_NO_MEM;
     }
     route_t *route = &s_routes[s_route_count];
-    *route = (route_t){ .handler = uri->handler, .user_ctx = uri->user_ctx, .uri = uri->uri };
+    *route = (route_t){ .handler = uri->handler, .user_ctx = uri->user_ctx, .uri = uri->uri,
+                        .page = page };
     httpd_uri_t wrapped = *uri;
     wrapped.handler = route_handler;
     wrapped.user_ctx = route;
     esp_err_t err = httpd_register_uri_handler(server, &wrapped);
     if (err == ESP_OK) s_route_count++;
     return err;
+}
+
+esp_err_t pb_httpd_register_route(httpd_handle_t server, const httpd_uri_t *uri)
+{
+    return register_route(server, uri, false);
+}
+
+esp_err_t pb_httpd_register_page(httpd_handle_t server, const httpd_uri_t *uri)
+{
+    return register_route(server, uri, true);
 }
 
 static cJSON *recv_json(httpd_req_t *req)

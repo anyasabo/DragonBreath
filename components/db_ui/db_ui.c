@@ -69,14 +69,3 @@ esp_err_t db_ui_page_get(httpd_req_t *req, void *ctx)
     const size_t length = (size_t)(index_html_gz_end - index_html_gz_start);
     return httpd_resp_send(req, (const char *)index_html_gz_start, (ssize_t)length);
 }
-
-static esp_err_t next_get(httpd_req_t *req)
-{
-    return db_ui_page_get(req, NULL);
-}
-
-esp_err_t db_ui_register(httpd_handle_t server)
-{
-    const httpd_uri_t next = { .uri = "/next", .method = HTTP_GET, .handler = next_get };
-    return httpd_register_uri_handler(server, &next);
-}

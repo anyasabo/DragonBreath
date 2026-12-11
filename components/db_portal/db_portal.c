@@ -862,6 +862,19 @@ static void set_mdns_txt(void)
         ESP_LOGI(TAG, "mdns txt records set: %u (product, api, device_id, fw)", (unsigned)n);
 }
 
+// The built-in routes of dc_portal go through this, so the request metric counts them too.
+static esp_err_t run_route(httpd_req_t *req, const char *route,
+                           esp_err_t (*handler)(httpd_req_t *req), void *ctx)
+{
+    (void)ctx;
+    return pb_httpd_measure(req, route, handler);
+}
+
+static esp_err_t ui_page_get(httpd_req_t *req)
+{
+    return db_ui_page_get(req, NULL);
+}
+
 static esp_err_t register_product_routes(httpd_handle_t server, void *ctx)
 {
     (void)ctx;
@@ -874,8 +887,9 @@ static esp_err_t register_product_routes(httpd_handle_t server, void *ctx)
     err = pb_httpd_register_route(server, &diag);
     if (err != ESP_OK) return err;
     // The web UI (docs/ui-roadmap.md R1): "/next" for old links. dc_portal serves "/"
-    // through serve_page.
-    err = db_ui_register(server);
+    // through serve_page. A page has no read gate: it must load to show the sign-in.
+    const httpd_uri_t next = { .uri = "/next", .method = HTTP_GET, .handler = ui_page_get };
+    err = pb_httpd_register_page(server, &next);
     if (err != ESP_OK) return err;
     const httpd_uri_t favicon = { .uri = "/favicon.ico", .method = HTTP_GET, .handler = favicon_get };
     return pb_httpd_register_route(server, &favicon);
@@ -910,6 +924,7 @@ esp_err_t db_portal_start(void)
         .httpd_config = &httpd,
         // The web UI at "/", "/setup" and the catch-all, also the captive portal (R1).
         .serve_page = db_ui_page_get,
+        .run_route = run_route,
     };
     esp_err_t err = dc_portal_start(&cfg);
     if (err == ESP_OK) {

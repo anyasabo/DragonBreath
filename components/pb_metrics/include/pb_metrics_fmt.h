@@ -55,7 +55,8 @@
 // HTTP request durations (http_server_request_duration_seconds, the OpenTelemetry name).
 // One row for each route pattern, method and status code. The bounds are a subset of the
 // OpenTelemetry default buckets: 6 bounds keep /metrics small on a weak Wi-Fi link.
-// The device has about 30 route and method pairs, so 64 rows hold the usual status codes. The table has a fixed size: a new series after it is full
+// The device has about 45 route and method pairs (with the routes of dc_portal), and most
+// of them see one or two status codes, so 64 rows hold the usual series. The table has a fixed size: a new series after it is full
 // is dropped and counted (dragonbreath_metrics_series_dropped_total).
 #define PB_METRICS_HTTP_ROWS    64
 #define PB_METRICS_HTTP_BUCKETS 6

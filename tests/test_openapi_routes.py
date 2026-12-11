@@ -26,11 +26,11 @@ static const httpd_uri_t catchall = { .uri = "/*", .method = HTTP_GET, .handler 
 """
 
 # The /api/v3 routes come from the document (tools/gen_api_v3.py). The source has
-# only the 404 route.
-HTTPD = """\
-#define ROUTES_MAX 48
-httpd_uri_t any = { .uri = "/api/v3/*", .method = HTTP_GET, .handler = not_found };
-"""
+# only the 404 routes.
+NOT_FOUND = "".join(
+    f'    {{ .uri = "/api/?*", .method = HTTP_{m}, .handler = not_found }},\n'
+    for m in ("GET", "POST", "PUT", "PATCH", "DELETE"))
+HTTPD = "#define ROUTES_MAX 48\n" + NOT_FOUND
 
 DB_PORTAL = "    httpd.max_uri_handlers = 48;\n"
 
@@ -111,6 +111,18 @@ class RouteCheckTest(unittest.TestCase):
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("GET /api/v2/state", r.stdout + r.stderr)
 
+    def test_missing_api_404_route_fails(self):
+        # Without "/api/?*" for each method, an unknown /api path gets the page of the
+        # catch-all "/*" (a removed /api/v2 path got 200 text/html).
+        for method in ("GET", "POST", "PUT", "PATCH", "DELETE"):
+            httpd = HTTPD.replace(f'.method = HTTP_{method},', '.method = HTTP_OPTIONS,')
+            r = run(self.tree(httpd=httpd))
+            self.assertNotEqual(r.returncode, 0, method)
+            self.assertIn(f"{method} /api/?*", r.stdout + r.stderr)
+        httpd = HTTPD.replace('"/api/?*"', '"/api/v3/*"')
+        r = run(self.tree(httpd=httpd))
+        self.assertNotEqual(r.returncode, 0)
+
     def test_registration_that_the_check_cannot_read_fails(self):
         httpd = HTTPD + 'httpd_uri_t odd = {\n    .uri = "/api/v1/odd",\n    .method = HTTP_GET };\n'
         r = run(self.tree(httpd=httpd))
@@ -118,11 +130,11 @@ class RouteCheckTest(unittest.TestCase):
         self.assertIn("/api/v1/odd", r.stdout + r.stderr)
 
     def test_fewer_than_four_free_handlers_fails(self):
-        # 5 handlers: 3 in the portal file, 1 in pb_httpd.c, 1 v3 operation of the document.
-        r = run(self.tree(db_portal="    httpd.max_uri_handlers = 8;\n"))
+        # 9 handlers: 3 in the portal file, 5 in pb_httpd.c, 1 v3 operation of the document.
+        r = run(self.tree(db_portal="    httpd.max_uri_handlers = 12;\n"))
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("max_uri_handlers", r.stdout + r.stderr)
-        r = run(self.tree(db_portal="    httpd.max_uri_handlers = 9;\n"))
+        r = run(self.tree(db_portal="    httpd.max_uri_handlers = 13;\n"))
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
     def test_fewer_than_four_free_product_slots_fails(self):

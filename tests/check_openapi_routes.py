@@ -6,8 +6,10 @@
 """Check the routes of the C source against api/openapi.yaml.
 
 - /api/v3: the build generates the route table from the document (tools/gen_api_v3.py),
-  so the source must not register a /api/v3 path by hand. Only a wildcard route (the
-  404 route "/api/v3/*") is in the source.
+  so the source must not register a /api/v3 path by hand.
+- The 404 routes: the product source must register "/api/?*" for GET, POST, PUT, PATCH and
+  DELETE. Then an unknown /api path gets 404 {"error":"not_found"}, not the page of the
+  catch-all GET route "/*" of dc_portal (a client of a removed API version reads an error).
 - /api/v1 (the portal routes of dragon-core, not generated): each registration in the
   source must be a path and a method of the document, and the reverse.
 - /api/v2: R3 of docs/ui-roadmap.md removed API v2. A registration of a /api/v2 path fails.
@@ -36,6 +38,8 @@ ROUTE = re.compile(r'\.uri\s*=\s*"([^"]*)"\s*,\s*\.method\s*=\s*HTTP_([A-Z]+)')
 V1 = "/api/v1/"
 V2 = "/api/v2/"
 V3 = "/api/v3/"
+NOT_FOUND = "/api/?*"
+NOT_FOUND_METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE")
 
 
 def registrations(path):
@@ -98,6 +102,10 @@ def main(argv=None):
                       "generates the /api/v3 route table (tools/gen_api_v3.py)")
     for m, u in sorted(r for r in everything if r[1].startswith(V2)):
         errors.append(f"{m} {u}: R3 removed API v2. Add the route to /api/v3 in {openapi.name}")
+    for m in NOT_FOUND_METHODS:
+        if (m, NOT_FOUND) not in product:
+            errors.append(f"{m} {NOT_FOUND}: not registered in the product source. An unknown /api "
+                          "path then gets the page of the catch-all, not 404 not_found")
     source = {(m, u) for m, u in everything if u.startswith(V1) and "*" not in u}
     doc = {(m, u) for m, u in doc_all if u.startswith(V1)}
     for m, u in sorted(source - doc, key=lambda r: (r[1], r[0])):

@@ -48,6 +48,7 @@
 "\"dry\""
 "\"clear_fault\""
 "/api/v3/"
+"/api/v2/status"
 "/api/v1/provisioning"
 "/api/v1/provisioning/product"
 "/api/v1/system/reset"

@@ -77,8 +77,8 @@ typedef struct {
 const fuzz_route_t *fuzz_find_route(httpd_method_t method, const char *uri);
 
 // Find the route that serves a request, as httpd_uri_match_wildcard() does:
-// the first route in the order of registration. A pattern "/a/*" matches "/a",
-// "/a/" and each path below "/a/". Return NULL if no route matches.
+// the first route in the order of registration. A pattern "/a/*" matches "/a/" and each
+// path below it. "/a/?*" also matches "/a". Return NULL if no route matches.
 const fuzz_route_t *fuzz_match_route(httpd_method_t method, const char *uri);
 
 // Check that the code under test registered exactly these routes, for example

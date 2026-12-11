@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: MIT
-// Host test of db_ui.c (roadmap R1 and R3): the routes of the page.
+// Host test of db_ui.c (roadmap R1 and R3): the page.
 // - dc_portal serves "/", "/setup" and the catch-all (the captive portal) with
-//   db_ui_page_get() (dc_portal_config_t.serve_page, set in db_portal.c).
-// - db_ui_register() adds "/next" (the old address of the page). Nothing else: R3 removed
-//   "/classic", the old page of dc_ui.
+//   db_ui_page_get() (dc_portal_config_t.serve_page, set in db_portal.c). db_portal.c also
+//   registers it at "/next" (the old address of the page).
 // - The page has the security headers of web/dist/headers.json.
 // - The page has an ETag and "no-cache", and a matching If-None-Match gives 304 with no body.
 #include "db_ui.h"
@@ -35,11 +34,7 @@ const esp_app_desc_t *esp_app_get_description(void)
 
 // ---- a recording httpd -------------------------------------------------------------------
 
-#define MAX_ROUTES 8
 #define MAX_HDRS 12
-
-static httpd_uri_t s_routes[MAX_ROUTES];
-static int s_route_count;
 
 static struct {
     char if_none_match[64];
@@ -55,14 +50,6 @@ static struct {
     ssize_t body_len;
     int sends;
 } s_resp;
-
-esp_err_t httpd_register_uri_handler(httpd_handle_t hd, const httpd_uri_t *uri)
-{
-    (void)hd;
-    if (s_route_count == MAX_ROUTES) return ESP_FAIL;
-    s_routes[s_route_count++] = *uri;
-    return ESP_OK;
-}
 
 esp_err_t httpd_req_get_hdr_value_str(httpd_req_t *r, const char *field, char *val, size_t val_size)
 {
@@ -119,13 +106,6 @@ static const char *hdr(const char *field)
     return NULL;
 }
 
-static httpd_uri_t *route(const char *uri)
-{
-    for (int i = 0; i < s_route_count; i++)
-        if (s_routes[i].method == HTTP_GET && strcmp(s_routes[i].uri, uri) == 0) return &s_routes[i];
-    return NULL;
-}
-
 typedef esp_err_t (*handler_fn)(httpd_req_t *req);
 
 static void get(handler_fn handler, const char *if_none_match)
@@ -179,20 +159,8 @@ int main(void)
 {
     for (int i = 0; i < 32; i++) s_desc.app_elf_sha256[i] = (uint8_t)(0xa0 + i);
 
-    CHECK(db_ui_register((httpd_handle_t)1) == ESP_OK);
-    CHECK(s_route_count == 1);
-    httpd_uri_t *next = route("/next");
-    CHECK(next != NULL);
-    if (!next) return 1;
-    // db_ui registers no route that dc_portal owns: httpd refuses a second "/" handler.
-    CHECK(route("/") == NULL && route("/setup") == NULL && route("/*") == NULL);
-    CHECK(route("/classic") == NULL);
-
-    // "/" and the captive portal (serve_page), and the old address "/next".
     check_new_page(serve_page);
-    check_new_page(next->handler);
     check_not_modified(serve_page);
-    check_not_modified(next->handler);
 
     if (s_fail) {
         fprintf(stderr, "db_ui host test: %d failure(s)\n", s_fail);

@@ -220,6 +220,23 @@ esp_err_t pb_httpd_register_route(httpd_handle_t server, const httpd_uri_t *uri)
     return httpd_register_uri_handler(server, &wrapped);
 }
 
+// pb_httpd_register_page() differs only in the read gate, which this harness does not have.
+esp_err_t pb_httpd_register_page(httpd_handle_t server, const httpd_uri_t *uri)
+{
+    return pb_httpd_register_route(server, uri);
+}
+
+// The requests that went through pb_httpd_measure(), for the check in the harness.
+static unsigned s_measured;
+
+esp_err_t pb_httpd_measure(httpd_req_t *req, const char *route,
+                           esp_err_t (*handler)(httpd_req_t *req))
+{
+    FUZZ_CHECK(fuzz_in_request() && route && route[0] == '/' && handler, "bad pb_httpd_measure call");
+    s_measured++;
+    return handler(req);
+}
+
 // The bounded body read of pb_httpd_read_body() and dc_portal_read_body(): stop
 // after 3 timeouts in a row with no data, or after 10 s in total.
 static bool bounded_read(httpd_req_t *req, char *buf, size_t len)
@@ -353,17 +370,18 @@ static esp_err_t reset_post(httpd_req_t *req)
 
 // The page of components/db_ui is a static file: the harness does not serve it.
 // tests/db_ui_host_test.c tests db_ui.c.
-esp_err_t db_ui_register(httpd_handle_t server)
-{
-    (void)server;
-    return ESP_OK;
-}
-
 esp_err_t db_ui_page_get(httpd_req_t *req, void *ctx)
 {
-    (void)req;
     (void)ctx;
-    return ESP_OK;
+    return httpd_resp_send(req, "page", 4);
+}
+
+// builtin_handler() of dc_portal: each built-in route goes through run_route of db_portal.c.
+static esp_err_t builtin_handler(httpd_req_t *req)
+{
+    const httpd_uri_t *route = req->user_ctx;
+    req->user_ctx = route->user_ctx;
+    return s_portal.run_route(req, route->uri, route->handler, s_portal.ctx);
 }
 
 esp_err_t dc_portal_start(const dc_portal_config_t *config)
@@ -373,14 +391,20 @@ esp_err_t dc_portal_start(const dc_portal_config_t *config)
                && config->register_product_routes, "db_portal left out a callback");
     // R1: dc_portal serves the new page at "/", "/setup" and the captive portal.
     FUZZ_CHECK(config->serve_page == db_ui_page_get, "dc_portal does not serve the web UI at /");
+    // The request metric counts the built-in routes of dc_portal through run_route.
+    FUZZ_CHECK(config->run_route != NULL, "db_portal gives no run_route to dc_portal");
     s_portal = *config;
     static const httpd_uri_t own[] = {
         { .uri = "/api/v1/provisioning", .method = HTTP_GET, .handler = provisioning_get },
         { .uri = "/api/v1/provisioning/product", .method = HTTP_POST, .handler = product_post },
         { .uri = "/api/v1/system/reset", .method = HTTP_POST, .handler = reset_post },
     };
-    for (size_t i = 0; i < sizeof own / sizeof own[0]; i++)
-        pb_httpd_register_route((httpd_handle_t)1, &own[i]);
+    for (size_t i = 0; i < sizeof own / sizeof own[0]; i++) {
+        httpd_uri_t builtin = own[i];
+        builtin.handler = builtin_handler;
+        builtin.user_ctx = (void *)&own[i];
+        pb_httpd_register_route((httpd_handle_t)1, &builtin);
+    }
     return config->register_product_routes((httpd_handle_t)1, config->ctx);
 }
 
@@ -421,7 +445,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
         "GET /api/v1/provisioning", "POST /api/v1/provisioning/product",
         "POST /api/v1/system/reset",
         // db_portal.c
-        "GET /km-config", "GET /diag", "GET /favicon.ico",
+        "GET /km-config", "GET /diag", "GET /next", "GET /favicon.ico",
     };
     fuzz_check_routes(routes, sizeof routes / sizeof routes[0]);
 
@@ -430,8 +454,11 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
         if (req.wait_s) continue;
         const fuzz_route_t *route = fuzz_match_route(req.method, req.uri);
         if (!route) continue;
+        unsigned measured = s_measured;
         fuzz_response_t resp;
         fuzz_run(route, &req, &resp);
+        if (!strncmp(route->uri, "/api/v1/", 8))
+            FUZZ_CHECK(s_measured == measured + 1, "a route of dc_portal is not in the request metric");
         fuzz_response_free(&resp);
     }
     return 0;

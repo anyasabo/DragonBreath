@@ -35,6 +35,19 @@ const char *pb_httpd_device_id(void);
 // The function keeps a copy of the route, so uri can be a local variable.
 esp_err_t pb_httpd_register_route(httpd_handle_t server, const httpd_uri_t *uri);
 
+// Register a page: as pb_httpd_register_route(), but with no read gate of read_auth. The page
+// has no data, and it must load to show the sign-in.
+esp_err_t pb_httpd_register_page(httpd_handle_t server, const httpd_uri_t *uri);
+
+// Run handler(req) and add the request to http_server_request_duration_seconds, with route
+// as the http_route label (static storage) and the status code that the socket sent. The
+// routes of pb_httpd_register_route() use it. db_portal.c gives it to dc_portal as run_route,
+// so the built-in routes of dc_portal ("/", "/setup", the catch-all, /api/v1) are counted
+// too. It adds no read gate and no body handling: the caller does them. Call it only on the
+// httpd task.
+esp_err_t pb_httpd_measure(httpd_req_t *req, const char *route,
+                           esp_err_t (*handler)(httpd_req_t *req));
+
 // Read exactly len bytes of the request body into buf. Return false if the
 // client closed the socket, stalled, or was too slow (see pb_httpd_body.h).
 // Use this function for each body read, because pb_httpd_register_route()

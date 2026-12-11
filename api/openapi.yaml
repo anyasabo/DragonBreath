@@ -654,7 +654,7 @@ components:
         The control token, or any value if no token is set. A cross-origin HTML form cannot set this header, so the header is also the CSRF gate.
   responses:
     Error:
-      description: An error of `/api/v3`. A route that does not exist gives 404 `not_found`.
+      description: An error of `/api/v3`. A route that does not exist gives 404 `not_found`. Each other path under `/api` that the device does not have (for example `/api/v2/status`) also gives 404 `not_found`. If `read_auth` is on, a GET with no credential gets 403 or 429 first.
       content:
         application/json:
           schema: {$ref: '#/components/schemas/Error'}

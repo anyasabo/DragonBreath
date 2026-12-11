@@ -27,14 +27,12 @@ describe('the message catalog', () => {
 		expect(unused).toEqual([]);
 	});
 
-	test('only a fallback sends a person to the classic page', () => {
-		// Parity is complete (F9): each setting is on this page. Only the fallback for a product
-		// schema that this page cannot read links to the classic page at /classic (R1), until R3
-		// removes it.
+	test('no text sends a person to the classic page', () => {
+		// R3 removed the old page at /classic.
 		const classic = Object.entries(en)
 			.filter(([, text]) => JSON.stringify(text).includes('classic page'))
 			.map(([key]) => key);
-		expect(classic).toEqual(['services.classic']);
+		expect(classic).toEqual([]);
 	});
 
 	test('t() gives the text of a key', () => {

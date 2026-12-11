@@ -2,7 +2,7 @@
 // "/setup", "/next" and at each other GET path: the captive portal of the setup access point
 // sends a phone to a path of its own, for example "/generate_204" (Android) or
 // "/hotspot-detect.html" (Apple). The page must work at each path: it uses hash routes and
-// API paths from the root. The old page is at "/classic" until R3.
+// API paths from the root. R3 removed the old page at "/classic".
 import { http, HttpResponse } from 'msw';
 import { provisioning } from '../src/mocks/provisioning';
 import { expect, expectAccessible, openFixture, openSettings, test } from './fixtures';
@@ -22,10 +22,7 @@ for (const path of ['/generate_204', '/hotspot-detect.html', '/setup', '/next'])
 	});
 }
 
-test('a product schema that the page cannot read links to the classic page', async ({
-	page,
-	network
-}) => {
+test('a product schema that the page cannot read shows an alert', async ({ page, network }) => {
 	await openFixture(page, network, 'off');
 	const doc = { ...provisioning(false), product_setup: { sections: 'not a list' } };
 	network.use(
@@ -36,9 +33,6 @@ test('a product schema that the page cannot read links to the classic page', asy
 	await openSettings(page, 'Network');
 	const group = page.getByRole('region', { name: 'Printer and services' });
 	await expect(group.getByRole('alert')).toContainText('cannot read');
-	await expect(group.getByRole('link', { name: 'Open the classic page' })).toHaveAttribute(
-		'href',
-		'/classic'
-	);
+	await expect(group.getByRole('link', { name: 'Open the classic page' })).toHaveCount(0);
 	await expectAccessible(page);
 });

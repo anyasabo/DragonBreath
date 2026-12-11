@@ -15,7 +15,7 @@ into DragonBreath's `components/` directory.
 | `dc_moonraker` | OpenVent `pv_moonraker` via DragonBreath `pb_moonraker` | Moonraker WebSocket client |
 | `dc_source` | DragonBreath `pb_source` | persisted control-source selection |
 | `dc_bambu` | DragonBreath `pb_bambu` | Bambu LAN MQTT client and printer status |
-| `dc_ui` | DragonBreath dashboard SPA | embedded family UI asset and capability gating |
+| `dc_ui` | DragonBreath dashboard SPA | the old page. Since R3, DragonBreath does not use it: `web/` has the page. |
 | `dc_mqtt` | DragonBreath HA/Klipper MQTT clients | shared ESP-MQTT session lifecycle and transport callbacks |
 | `dc_portal` | DragonBreath provisioning + recovery portal | HTTP server, family SPA, captive DNS, Wi-Fi/AP setup, logs, OTA and reset transport |
 

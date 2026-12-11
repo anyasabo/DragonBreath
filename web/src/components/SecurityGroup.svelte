@@ -51,7 +51,7 @@
 			? null
 			: t('security.sign_out_failed', { error: errorText(r.status, r.error?.error ?? null) });
 		live.retryNow();
-		await loadSession();
+		await loadSession(true);
 	}
 
 	// The token.
@@ -72,7 +72,7 @@
 		onResult: (r) => {
 			if (r.ok) {
 				newToken = '';
-				void loadSession();
+				void loadSession(true);
 			}
 		},
 		errorText: (status, code) =>

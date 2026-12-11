@@ -174,3 +174,54 @@ test('a restart of the heater ends the session, and the header tells it', async 
 	// A new boot_id comes with the next state: the page reads the session again.
 	await expect(page.getByRole('banner')).toContainText('Not signed in', { timeout: 10_000 });
 });
+
+test('the dialog names the waiting command, and the focus goes back to its control', async ({
+	page,
+	network
+}) => {
+	await openFixture(page, network, 'off', { token: 'secret' });
+	// "Arm AUTO" is disabled while it sends: the browser moves the focus to <body> (review M3).
+	const arm = page.getByRole('button', { name: 'Arm AUTO' });
+	await arm.click();
+	const dialog = page.getByRole('dialog', { name: 'Sign in' });
+	await expect(dialog).toContainText('After the sign-in, the page sends this request: Arm AUTO.');
+	await page.keyboard.press('Escape');
+	await expect(dialog).toBeHidden();
+	await expect(arm).toBeFocused();
+	await arm.click();
+	await dialog.getByLabel('Control token').fill('secret');
+	await dialog.getByRole('button', { name: 'Sign in' }).click();
+	await expect(page.getByText('AUTO armed.')).toBeVisible();
+	// The armed panel replaces the control: the focus goes to the result, where the control was.
+	await expect(page.getByRole('status').filter({ hasText: 'AUTO armed.' })).toBeFocused();
+});
+
+test('Escape while the sign-in is sent does not stop the waiting command', async ({
+	page,
+	network
+}) => {
+	await openFixture(page, network, 'off', { token: 'secret' });
+	const bodies = commandBodies(page);
+	const base = test.info().project.use.baseURL ?? '';
+	let release = (): void => undefined;
+	const held = new Promise<undefined>((r) => {
+		release = () => {
+			r(undefined);
+		};
+	});
+	network.use(
+		// No response: the stateful mock answers (and signs in) after the hold.
+		http.post(`${base}/api/v3/session`, async () => {
+			await held;
+		})
+	);
+	await page.getByRole('button', { name: 'Start fan only' }).click();
+	const dialog = page.getByRole('dialog', { name: 'Sign in' });
+	await dialog.getByLabel('Control token').fill('secret');
+	await dialog.getByRole('button', { name: 'Sign in' }).click();
+	await page.keyboard.press('Escape');
+	await expect(dialog).toBeVisible();
+	release();
+	await expect(dialog).toBeHidden();
+	await expect.poll(() => bodies.length).toBe(2);
+});

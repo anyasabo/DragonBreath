@@ -50,8 +50,10 @@
 	{#if stale}
 		<p class="last-known">{t('status.last_known')}</p>
 	{/if}
-	<!-- The action is a live region that is always in the page, also when its row is hidden. -->
-	<p class="visually-hidden" role="status">{action}</p>
+	<!-- The action is a live region that is always in the page, also when its row is hidden.
+		It has the label, and the visible row is hidden from a screen reader: it reads the action
+		once. -->
+	<p class="visually-hidden" role="status">{t('status.action_live', { action })}</p>
 	<dl class="temperatures">
 		<div>
 			<dt>{t('status.chamber')}</dt>
@@ -81,7 +83,7 @@
 			<dd>{t(MODE_KEYS[doc.mode])}</dd>
 		</div>
 		{#if doc.status.action !== 'off'}
-			<div>
+			<div aria-hidden="true">
 				<dt>{t('status.action')}</dt>
 				<dd>{action}</dd>
 			</div>

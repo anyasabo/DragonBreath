@@ -117,11 +117,15 @@ export async function expectAccessible(page: Page): Promise<void> {
 
 /** The value of a row of the status card, by its label: "Mode", "Action", "Target", "Reason". */
 export function statusRow(page: Page, label: string): Locator {
-	return page
-		.getByRole('region', { name: 'Status' })
-		.locator('dl > div')
-		.filter({ has: page.getByRole('term').getByText(label, { exact: true }) })
-		.getByRole('definition');
+	return (
+		page
+			.getByRole('region', { name: 'Status' })
+			.locator('dl > div')
+			// By element, not by role: the Action row is hidden from the accessibility tree (its
+			// live region has the label and the value), and the test reads the visible row.
+			.filter({ has: page.locator('dt').getByText(label, { exact: true }) })
+			.locator('dd')
+	);
 }
 
 /** The POST bodies of /api/v3/command that the page sends. */

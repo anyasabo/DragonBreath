@@ -6,7 +6,8 @@
 import { newRequestId, send, type Schemas } from '../api/client';
 import { t, type MessageKey, type PlainKey } from './i18n';
 import type { LiveState } from './live';
-import { askSignIn } from './session.svelte';
+import { tick } from 'svelte';
+import { askSignIn, loadSession } from './session.svelte';
 
 export type Command = Schemas['CommandRequest']['command'];
 type CommandRequest = Schemas['CommandRequest'];
@@ -59,6 +60,8 @@ export type RequestResult<T> =
 
 interface Pending<T> {
 	request: () => Promise<RequestResult<T>>;
+	/** The control that sent the request: the focus goes back to it after the sign-in. */
+	opener: Opener | null;
 	/** The text of the result, or a function of the response, for a text that tells the new state. */
 	done: string | ((data: T) => string);
 }
@@ -114,7 +117,7 @@ export class RequestRunner<T> implements RunnerView {
 		request: () => Promise<RequestResult<T>>,
 		done: string | ((data: T) => string)
 	): Promise<void> {
-		await this.#send({ request, done });
+		await this.#send({ request, done, opener: focusedOpener() });
 	}
 
 	async #send(p: Pending<T>): Promise<void> {
@@ -141,9 +144,15 @@ export class RequestRunner<T> implements RunnerView {
 		}
 		const code = r.error?.error ?? null;
 		if (r.status === 403 && code === 'auth_failed') {
+			// The session ended. client.ts tells the store for its requests, the upload (XHR)
+			// does not go through it, so read it here too. Calls at the same time share one read.
+			void loadSession();
 			this.outcome = { kind: 'sign_in' };
 			askSignIn({
-				retry: () => void this.#send(p),
+				action: p.opener?.control.textContent.trim() || null,
+				retry: () => {
+					void this.#send(p).then(() => refocus(p.opener));
+				},
 				cancel: () => {
 					// Only if this send is still the newest and still waits.
 					if (seq !== this.#seq || this.outcome.kind !== 'sign_in') return;
@@ -153,6 +162,7 @@ export class RequestRunner<T> implements RunnerView {
 						boot_id: null,
 						revision: null
 					};
+					void refocus(p.opener);
 				}
 			});
 			return;
@@ -182,6 +192,38 @@ export function commandBody(command: Command, revision?: number): CommandRequest
 		command,
 		...(revision === undefined ? {} : { expected_revision: revision })
 	};
+}
+
+/** The control that sent a request, and the status line of its outcome (CommandStatus). */
+interface Opener {
+	control: HTMLElement;
+	status: HTMLElement | null;
+}
+
+/** The focused control at a send, before the runner disables it. */
+function focusedOpener(): Opener | null {
+	if (typeof document === 'undefined') return null;
+	const control = document.activeElement;
+	if (!(control instanceof HTMLElement) || control === document.body) return null;
+	// The nearest status line of an outcome around the control: it has tabindex="-1".
+	let status: HTMLElement | null = null;
+	for (let el = control.parentElement; el !== null && status === null; el = el.parentElement) {
+		status = el.querySelector<HTMLElement>('.outcome > p[tabindex="-1"]');
+	}
+	return { control, status };
+}
+
+/**
+ * Put the focus back on the control after the sign-in dialog. The control was disabled while it
+ * sent, so the browser gave the focus to <body>, and the dialog gave it back to <body> (review
+ * M3). If the result replaced the control (AUTO armed), the focus goes to the status line of
+ * the outcome, next to where the control was.
+ */
+async function refocus(opener: Opener | null): Promise<void> {
+	await tick();
+	if (opener === null || document.activeElement !== document.body) return;
+	if (opener.control.isConnected) opener.control.focus();
+	else if (opener.status?.isConnected === true) opener.status.focus();
 }
 
 /** The runner of a command of POST /api/v3/command. */

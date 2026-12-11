@@ -162,16 +162,17 @@ function applyCommand(state: State, command: CommandRequest['command']): State {
 	switch (command.name) {
 		case 'off':
 			next.mode = 'off';
-			next.status = {
-				action: next.fan.filter ? 'filtering' : 'off',
-				reason: 'mode_off',
-				follow: 'none'
-			};
+			// A latched fault stays the action and the reason (pb_policy_status.c).
+			next.status = next.safety.fault_latched
+				? { action: 'fault', reason: 'fault_latched', follow: 'none' }
+				: { action: next.fan.filter ? 'filtering' : 'off', reason: 'mode_off', follow: 'none' };
 			next.target = { ...next.target, source: 'none', requested_c: 0, effective_c: 0 };
 			next.heater = { demand: false, output: false, duty: 0, constraint: 'off' };
 			next.run = { remaining_s: null, next_mode: null };
 			next.fan = fanOf(next, next.fan.filter);
-			if (next.fan.on) next.status = { ...next.status, action: 'filtering' };
+			if (next.fan.on && !next.safety.fault_latched) {
+				next.status = { ...next.status, action: 'filtering' };
+			}
 			break;
 		case 'auto':
 			next.mode = 'auto';

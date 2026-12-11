@@ -37,7 +37,9 @@
 	const canTurnOff = $derived(stale || doc.mode !== 'off' || doc.fan.filter);
 
 	function offText(state: Schemas['State']): string {
-		return state.fan.on
+		// The reason, not `fan.on`: `fan.on` is the fan level of the last control tick, and it
+		// can be one tick behind the response (pb_api_v3_json.c fan_reason()).
+		return state.fan.reason !== 'off'
 			? t('result.off_fan', { state: t(FAN_REASON_KEYS[state.fan.reason]) })
 			: t('result.off');
 	}
@@ -184,7 +186,7 @@
 	}
 
 	/* No outcome: the live region stays in the page, out of the grid, so that it adds no gap. */
-	.outcome:not(:has(form, p:not(:empty))) {
+	.outcome:not(:has(p:not(:empty))) {
 		position: absolute;
 		width: 1px;
 		height: 1px;

@@ -26,7 +26,7 @@
 	class="sign-in"
 	onsubmit={(e) => {
 		e.preventDefault();
-		onsubmit(token);
+		if (!busy) onsubmit(token);
 	}}
 >
 	<p>{explain}</p>
@@ -42,9 +42,19 @@
 		<p role="alert" class="error">{error}</p>
 	{/if}
 	<div class="buttons">
-		<button class="primary" type="submit" disabled={busy}>{t('signin.submit')}</button>
+		<!-- Not disabled while it sends: a disabled button loses the focus. The form ignores a
+			second submit while it sends. -->
+		<button class="primary" type="submit" aria-disabled={busy}>{t('signin.submit')}</button>
 		{#if oncancel !== undefined}
-			<button type="button" onclick={oncancel}>{t('signin.cancel')}</button>
+			<button
+				type="button"
+				aria-disabled={busy}
+				onclick={() => {
+					if (!busy) oncancel();
+				}}
+			>
+				{t('signin.cancel')}
+			</button>
 		{/if}
 	</div>
 </form>

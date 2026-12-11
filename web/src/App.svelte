@@ -1,11 +1,11 @@
 <script lang="ts">
-	import { tick } from 'svelte';
+	import { tick, untrack } from 'svelte';
 	import { get } from './api/client';
 	import ConfirmDialog from './components/ConfirmDialog.svelte';
 	import ConnectionStatus from './components/ConnectionStatus.svelte';
 	import SessionStatus from './components/SessionStatus.svelte';
 	import SignInDialog from './components/SignInDialog.svelte';
-	import { loadSession } from './lib/session.svelte';
+	import { loadSession, session } from './lib/session.svelte';
 	import { t } from './lib/i18n';
 	import { LiveState, type LiveSnapshot } from './lib/live';
 	import { browserDeps } from './lib/live-browser';
@@ -29,15 +29,22 @@
 	loadDisplayUnit();
 
 	// The sign-in state (review 4.2): at the start, and after each restart of the heater. The
-	// sessions are in RAM, so a restart ends the session of this browser.
+	// sessions are in RAM, so a restart ends the session of this browser. If the read at the
+	// start failed (the heater still starts), the first state document reads it again.
 	void loadSession();
 	let bootId: string | null = null;
 	$effect(() => {
 		const id = snap.doc?.boot_id ?? null;
 		if (id === null || id === bootId) return;
-		if (bootId !== null) void loadSession();
+		if (bootId !== null || untrack(() => session.doc) === null) void loadSession();
 		bootId = id;
 	});
+
+	// A phone keeps the tab in the background for hours. When it shows again, read the session
+	// again: another client can have ended it.
+	function onVisibility(): void {
+		if (document.visibilityState === 'visible') void loadSession();
+	}
 
 	// The setup access point serves the page: the Dashboard shows the setup steps first (F7).
 	let setup = $state(false);
@@ -121,7 +128,7 @@
 </script>
 
 <svelte:window onhashchange={() => void onHashChange()} onbeforeunload={onBeforeUnload} />
-<svelte:document onclickcapture={onLinkClick} />
+<svelte:document onclickcapture={onLinkClick} onvisibilitychange={onVisibility} />
 
 <header>
 	<div class="bar">

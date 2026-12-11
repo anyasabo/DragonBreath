@@ -136,6 +136,10 @@ test('the action is a live region, also while its row is hidden', async ({ page,
 	await page.getByRole('button', { name: 'Start fan only' }).click();
 	await expect(statusRow(page, 'Action')).toHaveText('Fan only');
 	await expect(card.getByRole('status').filter({ hasText: 'Fan only' })).toHaveCount(1);
+	// A screen reader reads the action once, not in the live region and again in the row.
+	const tree = await card.ariaSnapshot();
+	expect(tree.match(/Fan only/g)).toHaveLength(1);
+	expect(tree).toContain('Action: Fan only');
 });
 
 test('a timed run shows its end as a clock time and the time left', async ({ page, network }) => {

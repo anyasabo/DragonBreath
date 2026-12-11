@@ -350,6 +350,7 @@ export const en = {
 	'status.ptc': 'Heater element',
 	'status.mode': 'Mode',
 	'status.action': 'Action',
+	'status.action_live': 'Action: {action}',
 	'status.target': 'Target',
 	'status.reason': 'Reason',
 	'status.run_ends': 'Run ends',
@@ -388,6 +389,7 @@ export const en = {
 	'signin.explain':
 		'Sign in with the control token of the heater. Then this browser can send commands and change the settings.',
 	'signin.waiting': 'The heater needs the control token. Sign in to send this.',
+	'signin.then_send': 'After the sign-in, the page sends this request: {action}.',
 	'signin.not_sent':
 		'Not sent: the heater needs the control token. Select Sign in at the top of the page, then try again.',
 	'session.signed_in': 'Signed in',

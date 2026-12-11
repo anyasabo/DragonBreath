@@ -169,13 +169,13 @@
 		});
 	});
 
-	/** The sign-in form or the "Try again" of a load went away with the focus in it. */
 	// After a sign-in (the dialog, from any place of the page), load the settings that the
 	// reads refused.
 	$effect(() => {
 		if (signIn && session.doc?.signed_in === true) void loadKeepingFocus();
 	});
 
+	/** Load again. If the "Try again" of a load went away with the focus in it, move the focus. */
 	async function loadKeepingFocus(): Promise<void> {
 		await load();
 		await tick();

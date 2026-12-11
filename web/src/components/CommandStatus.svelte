@@ -7,7 +7,7 @@
 	// A result or an error goes away after a later state: then it is no longer true (D32).
 	// `doc`: the state that can make a result old. A runner of settings has no state.
 	// A request that needs the control token waits for the one sign-in dialog of the page
-	// (SignInDialog.svelte). The dialog puts the focus back on the control when it closes.
+	// (SignInDialog.svelte). After the dialog, the runner puts the focus back on the control.
 	let { runner, doc = null }: { runner: RunnerView; doc?: Schemas['State'] | null } = $props();
 	const o = $derived(runner.outcome);
 	const old = $derived(

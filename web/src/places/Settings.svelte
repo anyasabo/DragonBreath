@@ -15,7 +15,7 @@
 	import ReadSignIn from '../components/ReadSignIn.svelte';
 	import SafetyGroup from '../components/SafetyGroup.svelte';
 	import { errorText } from '../lib/command.svelte';
-	import { getLive } from '../lib/context';
+	import { session } from '../lib/session.svelte';
 	import { t } from '../lib/i18n';
 	import type { Settings } from '../lib/settings';
 	import { PLACE_HREF, SECTIONS, sectionHref, type Section } from '../lib/route';
@@ -66,7 +66,6 @@
 		prov.product?.sections.flatMap((s) => s.fields).find((f) => f.key === 'hostname')?.value ?? null
 	);
 
-	const live = getLive();
 	let settings: Settings | null = $state(null);
 	let zones: Schemas['Zones'] | null = $state(null);
 	let info: Schemas['Info'] | null = $state(null);
@@ -171,6 +170,12 @@
 	});
 
 	/** The sign-in form or the "Try again" of a load went away with the focus in it. */
+	// After a sign-in (the dialog, from any place of the page), load the settings that the
+	// reads refused.
+	$effect(() => {
+		if (signIn && session.doc?.signed_in === true) void loadKeepingFocus();
+	});
+
 	async function loadKeepingFocus(): Promise<void> {
 		await load();
 		await tick();
@@ -210,12 +215,7 @@
 			<p class="back"><a href={PLACE_HREF.settings}>{t('settings.all')}</a></p>
 			<h2 id="section-title" tabindex="-1">{SECTION_TEXT[section].name}</h2>
 			{#if signIn}
-				<ReadSignIn
-					ondone={() => {
-						live.retryNow();
-						void loadKeepingFocus();
-					}}
-				/>
+				<ReadSignIn />
 			{:else if loadError !== null}
 				<div class="card load-error">
 					<p role="alert">{t('settings.load_failed', { error: loadError })}</p>

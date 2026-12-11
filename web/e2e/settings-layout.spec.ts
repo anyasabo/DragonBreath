@@ -90,6 +90,7 @@ test('a link to a group: after the read sign-in, the focus goes to the group', a
 }) => {
 	await openFixture(page, network, 'off', { token: 'secret', readAuth: true });
 	await page.goto('/?fixture=off#/settings/device/firmware');
+	await page.getByRole('main').getByRole('button', { name: 'Sign in' }).click();
 	const field = page.getByLabel('Control token', { exact: true });
 	await field.fill('secret');
 	await field.press('Enter');

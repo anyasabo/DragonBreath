@@ -213,7 +213,7 @@ for (const width of WIDTHS) {
 	test(`matrix ${px}: the sign-in and a load error in a section`, async ({ page, network }) => {
 		await open(page, network, width, 'off', { token: 'secret', readAuth: true });
 		await page.goto('/?fixture=off#/settings/heating');
-		await expect(page.getByLabel('Control token', { exact: true })).toBeVisible();
+		await expect(page.getByRole('main').getByRole('button', { name: 'Sign in' })).toBeVisible();
 		await test.step('read sign-in', () => checkState(page, width));
 		network.use(
 			http.get(`${test.info().project.use.baseURL ?? ''}/api/v3/settings`, () =>

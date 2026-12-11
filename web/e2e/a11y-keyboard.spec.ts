@@ -147,8 +147,9 @@ test('keyboard: the sign-in of a command, then the command goes once', async ({
 
 test('keyboard: the read sign-in', async ({ page, network }) => {
 	await openFixture(page, network, 'off', { token: 'secret', readAuth: true });
-	const field = page.getByLabel('Control token', { exact: true });
-	await tabTo(page, field);
+	await tabTo(page, page.getByRole('main').getByRole('button', { name: 'Sign in' }));
+	await page.keyboard.press('Enter');
+	await expect(page.getByLabel('Control token', { exact: true })).toBeFocused();
 	await page.keyboard.type('secret');
 	await page.keyboard.press('Enter');
 	await expect(statusRow(page, 'Mode')).toHaveText('Off');

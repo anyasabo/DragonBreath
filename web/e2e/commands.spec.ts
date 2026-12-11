@@ -91,14 +91,14 @@ test('a 403 shows the sign-in, and the command goes once after it', async ({ pag
 	await expectAccessible(page);
 
 	await token.fill('wrong');
-	await page.getByRole('button', { name: 'Sign in' }).click();
+	await page.getByRole('dialog').getByRole('button', { name: 'Sign in' }).click();
 	await expect(page.getByRole('alert').last()).toHaveText(
 		'The token is wrong. Check it, then try again.'
 	);
 	expect(bodies).toHaveLength(1);
 
 	await token.fill('secret');
-	await page.getByRole('button', { name: 'Sign in' }).click();
+	await page.getByRole('dialog').getByRole('button', { name: 'Sign in' }).click();
 	await expect(page.getByText('Fault cleared.')).toBeVisible();
 	await expect(token).toHaveCount(0);
 	expect(bodies).toHaveLength(2);
@@ -121,7 +121,7 @@ test('after the sign-in, a 409 shows the new state and its error', async ({ page
 	changed.revision = 12;
 	failCommands(network, 409, { error: 'revision_conflict', state: changed });
 	await page.getByLabel('Control token').fill('secret');
-	await page.getByRole('button', { name: 'Sign in' }).click();
+	await page.getByRole('dialog').getByRole('button', { name: 'Sign in' }).click();
 	await expect(statusRow(page, 'Mode')).toHaveText('AUTO');
 	await expect(page.getByRole('alert').last()).toHaveText(
 		'The state changed before the command arrived. Check the new state, then try again.'
@@ -165,8 +165,9 @@ test('a read with 403 shows the sign-in, and the state comes after it', async ({
 	await expect(page.getByText('Connection: Sign-in needed')).toBeVisible();
 	await expect(page.getByText('did not send its state')).toHaveCount(0);
 	await expectAccessible(page);
+	await page.getByRole('main').getByRole('button', { name: 'Sign in' }).click();
 	await page.getByLabel('Control token').fill('secret');
-	await page.getByRole('button', { name: 'Sign in' }).click();
+	await page.getByRole('dialog').getByRole('button', { name: 'Sign in' }).click();
 	await expect(statusRow(page, 'Mode')).toHaveText('Manual');
 	await expect(page.getByLabel('Control token')).toHaveCount(0);
 });

@@ -3,6 +3,9 @@
 	import { get } from './api/client';
 	import ConfirmDialog from './components/ConfirmDialog.svelte';
 	import ConnectionStatus from './components/ConnectionStatus.svelte';
+	import SessionStatus from './components/SessionStatus.svelte';
+	import SignInDialog from './components/SignInDialog.svelte';
+	import { loadSession } from './lib/session.svelte';
 	import { t } from './lib/i18n';
 	import { LiveState, type LiveSnapshot } from './lib/live';
 	import { browserDeps } from './lib/live-browser';
@@ -24,6 +27,17 @@
 	setLive(live);
 	live.start();
 	loadDisplayUnit();
+
+	// The sign-in state (review 4.2): at the start, and after each restart of the heater. The
+	// sessions are in RAM, so a restart ends the session of this browser.
+	void loadSession();
+	let bootId: string | null = null;
+	$effect(() => {
+		const id = snap.doc?.boot_id ?? null;
+		if (id === null || id === bootId) return;
+		if (bootId !== null) void loadSession();
+		bootId = id;
+	});
 
 	// The setup access point serves the page: the Dashboard shows the setup steps first (F7).
 	let setup = $state(false);
@@ -125,6 +139,7 @@
 			</a>
 		</nav>
 		<ConnectionStatus connection={snap.connection} />
+		<SessionStatus />
 	</div>
 </header>
 
@@ -135,6 +150,8 @@
 		<Dashboard {snap} {setup} />
 	{/if}
 </main>
+
+<SignInDialog />
 
 <ConfirmDialog
 	title={t('leave.title', { groups: leaveGroups })}
@@ -212,6 +229,10 @@
 		.bar > :global(.connection) {
 			order: 2;
 			margin-left: auto;
+		}
+
+		.bar > :global(.session) {
+			order: 3;
 		}
 	}
 

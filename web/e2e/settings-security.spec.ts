@@ -35,8 +35,9 @@ test('no token: "Set the token" asks first, then the page asks for the sign-in',
 	await expect(group.getByText('The token is set. Sign in with the new token.')).toBeVisible();
 	expect(bodies).toEqual([{ token: 'secret-1' }]);
 	await expect(group).toContainText('A control token is set. This browser is not signed in.');
-	await group.getByLabel('Control token', { exact: true }).fill('secret-1');
 	await group.getByRole('button', { name: 'Sign in' }).click();
+	await page.getByRole('dialog').getByLabel('Control token', { exact: true }).fill('secret-1');
+	await page.getByRole('dialog').getByRole('button', { name: 'Sign in' }).click();
 	await expect(group).toContainText('A control token is set. This browser is signed in.');
 });
 
@@ -61,8 +62,9 @@ test('"Sign out" ends the session of this browser', async ({ page, network }) =>
 	});
 	await openSettings(page, 'Security');
 	const group = page.getByRole('region', { name: 'Security' });
-	await group.getByLabel('Control token', { exact: true }).fill('abc');
 	await group.getByRole('button', { name: 'Sign in' }).click();
+	await page.getByRole('dialog').getByLabel('Control token', { exact: true }).fill('abc');
+	await page.getByRole('dialog').getByRole('button', { name: 'Sign in' }).click();
 	await group.getByRole('button', { name: 'Sign out' }).click();
 	await expect(group).toContainText('A control token is set. This browser is not signed in.');
 	expect(ends).toHaveLength(1);
@@ -73,8 +75,9 @@ test('"Remove the token" asks first', async ({ page, network }) => {
 	const bodies = requestBodies(page, 'POST', '/api/v3/token');
 	await openSettings(page, 'Security');
 	const group = page.getByRole('region', { name: 'Security' });
-	await group.getByLabel('Control token', { exact: true }).fill('abc');
 	await group.getByRole('button', { name: 'Sign in' }).click();
+	await page.getByRole('dialog').getByLabel('Control token', { exact: true }).fill('abc');
+	await page.getByRole('dialog').getByRole('button', { name: 'Sign in' }).click();
 	await group.getByRole('button', { name: 'Remove the token' }).click();
 	const dialog = page.getByRole('dialog', { name: 'Remove the control token?' });
 	await expect(dialog).toContainText('Each device on the network can then control the heater');

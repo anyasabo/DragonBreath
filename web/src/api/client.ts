@@ -56,6 +56,16 @@ export const AUTH_HEADER_VALUE = 'web';
  */
 export const SEND_TIMEOUT_MS = 10_000;
 
+let authFailed: () => void = () => undefined;
+
+/**
+ * Call `fn` after each 403 `auth_failed` of a request, except of /api/v3/session (a wrong
+ * token): the session of this browser ended (src/lib/session.svelte.ts).
+ */
+export function onAuthFailed(fn: () => void): void {
+	authFailed = fn;
+}
+
 async function request<P extends keyof paths, M extends Method>(
 	method: M,
 	path: P,
@@ -91,6 +101,13 @@ async function request<P extends keyof paths, M extends Method>(
 	// answer 200 with a page. Only a 204 has no body. The page never guesses a state.
 	if (response.ok && json === null && response.status !== 204) {
 		return { ok: false, status: response.status, error: null };
+	}
+	if (
+		response.status === 403 &&
+		path !== '/api/v3/session' &&
+		(json as { error?: unknown } | null)?.error === 'auth_failed'
+	) {
+		authFailed();
 	}
 	if (response.ok) {
 		// The device answers with the document of the schema. The host tests check it (C2).

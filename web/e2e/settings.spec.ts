@@ -85,8 +85,8 @@ test('a 403 shows the sign-in, and the save goes once after it', async ({ page, 
 	const group = page.getByRole('region', { name: 'Safety' });
 	await group.getByLabel('Maximum target', { exact: true }).fill('60');
 	await group.getByRole('button', { name: 'Save' }).click();
-	await group.getByLabel('Control token').fill('secret');
-	await group.getByRole('button', { name: 'Sign in' }).click();
+	await page.getByRole('dialog').getByLabel('Control token').fill('secret');
+	await page.getByRole('dialog').getByRole('button', { name: 'Sign in' }).click();
 	await expect(group.getByText('Saved.')).toBeVisible();
 	expect(bodies).toEqual([{ max_target_c: 60 }, { max_target_c: 60 }]);
 });

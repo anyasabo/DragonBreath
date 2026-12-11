@@ -1,36 +1,25 @@
 <script lang="ts">
 	import { t } from '../lib/i18n';
 
-	// The sign-in with the control token (C9). A password field with a label: a password
-	// manager can fill it, and paste works.
+	// The sign-in with the control token (C9), in the sign-in dialog of the page. A password
+	// field with a label: a password manager can fill it, and paste works. The dialog puts the
+	// focus on the field when it opens (showModal()).
 	let {
 		explain,
 		error,
 		busy,
 		onsubmit,
-		oncancel,
-		autofocus = false
+		oncancel
 	}: {
 		explain: string;
 		error: string | null;
 		busy: boolean;
 		onsubmit: (token: string) => void;
 		oncancel?: () => void;
-		/**
-		 * true: the form opened after a tap on a control, so it takes the focus. A form that
-		 * opens by itself (the read sign-in after a restart) does not take the focus from a
-		 * field that the person edits.
-		 */
-		autofocus?: boolean;
 	} = $props();
 
 	const id = $props.id();
 	let token = $state('');
-	let input: HTMLInputElement | undefined = $state();
-
-	$effect(() => {
-		if (autofocus) input?.focus();
-	});
 </script>
 
 <form
@@ -48,7 +37,6 @@
 		autocomplete="current-password"
 		required
 		bind:value={token}
-		bind:this={input}
 	/>
 	{#if error !== null}
 		<p role="alert" class="error">{error}</p>

@@ -1,11 +1,12 @@
 // runCommand() of roadmap S4: one runner for each control. It disables the control and shows
-// "Sending…", then the result or the error next to the control. A 403 `auth_failed` shows the
-// sign-in form. After the sign-in, the runner sends the same request once more: the same
-// request_id and the same expected_revision. If the state changed, the device answers 409 and
-// the page shows the new state.
+// "Sending…", then the result or the error next to the control. A 403 `auth_failed` opens the
+// one sign-in dialog of the page (src/lib/session.svelte.ts). After the sign-in, the runner
+// sends the same request once more: the same request_id and the same expected_revision. If the
+// state changed, the device answers 409 and the page shows the new state.
 import { newRequestId, send, type Schemas } from '../api/client';
 import { t, type MessageKey, type PlainKey } from './i18n';
 import type { LiveState } from './live';
+import { askSignIn } from './session.svelte';
 
 export type Command = Schemas['CommandRequest']['command'];
 type CommandRequest = Schemas['CommandRequest'];
@@ -21,8 +22,8 @@ export type Outcome =
 	| { kind: 'done'; text: string; boot_id: string | null; revision: number | null }
 	/** `boot_id` and `revision`: the state when the error came. A later state hides the error. */
 	| { kind: 'error'; text: string; boot_id: string | null; revision: number | null }
-	/** The device needs the control token. `error` is the text of a failed sign-in. */
-	| { kind: 'sign_in'; error: string | null; busy: boolean };
+	/** The device needs the control token: the request waits for the sign-in dialog. */
+	| { kind: 'sign_in' };
 
 /** The text of each error code that a command or a sign-in can get. */
 export const ERROR_KEYS = {
@@ -65,14 +66,12 @@ interface Pending<T> {
 /** What CommandStatus shows of a runner. */
 export interface RunnerView {
 	readonly outcome: Outcome;
-	signIn(token: string): Promise<void>;
-	cancelSignIn(): void;
 }
 
 /**
  * The runner of one control that sends a request: a command, a save of settings or a device
- * action. It shows "Sending…", then the result or the error. A 403 `auth_failed` shows the
- * sign-in form, and after the sign-in the runner sends the same request once more.
+ * action. It shows "Sending…", then the result or the error. A 403 `auth_failed` opens the
+ * sign-in dialog, and after the sign-in the runner sends the same request once more.
  */
 export class RequestRunner<T> implements RunnerView {
 	outcome: Outcome = $state({ kind: 'idle' });
@@ -82,7 +81,6 @@ export class RequestRunner<T> implements RunnerView {
 	#errorText: (status: number, code: ErrorCode | null) => string;
 	/** A command: its result and its error go away after a later state. */
 	#tracksState: boolean;
-	#pending: Pending<T> | null = null;
 	/** The number of the last send. The outcome of an older send is ignored (D32). */
 	#seq = 0;
 
@@ -108,9 +106,7 @@ export class RequestRunner<T> implements RunnerView {
 	}
 
 	get busy(): boolean {
-		return (
-			this.outcome.kind === 'sending' || (this.outcome.kind === 'sign_in' && this.outcome.busy)
-		);
+		return this.outcome.kind === 'sending';
 	}
 
 	/** Send a request. `done` is the text of the result, for example "Saved." */
@@ -119,28 +115,6 @@ export class RequestRunner<T> implements RunnerView {
 		done: string | ((data: T) => string)
 	): Promise<void> {
 		await this.#send({ request, done });
-	}
-
-	/** Start a session with the control token. Then send the request once more. */
-	async signIn(token: string): Promise<void> {
-		const pending = this.#pending;
-		if (pending === null) return;
-		this.outcome = { kind: 'sign_in', error: null, busy: true };
-		const r = await send('post', '/api/v3/session', { token });
-		if (!r.ok) {
-			const code = r.error?.error ?? null;
-			const text = code === 'auth_failed' ? t('signin.wrong') : errorText(r.status, code);
-			this.outcome = { kind: 'sign_in', error: text, busy: false };
-			return;
-		}
-		// The reads can need the session too (read_auth): poll at once.
-		this.#live.retryNow();
-		await this.#send(pending);
-	}
-
-	cancelSignIn(): void {
-		this.#pending = null;
-		this.outcome = { kind: 'idle' };
 	}
 
 	async #send(p: Pending<T>): Promise<void> {
@@ -154,7 +128,6 @@ export class RequestRunner<T> implements RunnerView {
 			return;
 		}
 		if (r.ok) {
-			this.#pending = null;
 			const state = this.#stateOf(r.data);
 			if (state !== undefined) this.#live.apply(state);
 			this.outcome = {
@@ -168,11 +141,22 @@ export class RequestRunner<T> implements RunnerView {
 		}
 		const code = r.error?.error ?? null;
 		if (r.status === 403 && code === 'auth_failed') {
-			this.#pending = p;
-			this.outcome = { kind: 'sign_in', error: null, busy: false };
+			this.outcome = { kind: 'sign_in' };
+			askSignIn({
+				retry: () => void this.#send(p),
+				cancel: () => {
+					// Only if this send is still the newest and still waits.
+					if (seq !== this.#seq || this.outcome.kind !== 'sign_in') return;
+					this.outcome = {
+						kind: 'error',
+						text: t('signin.not_sent'),
+						boot_id: null,
+						revision: null
+					};
+				}
+			});
 			return;
 		}
-		this.#pending = null;
 		const state = r.error?.state;
 		if (state !== undefined) this.#live.apply(state);
 		// The error of a command goes away after a later state. Other errors stay.

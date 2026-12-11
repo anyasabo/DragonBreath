@@ -157,7 +157,6 @@ export const en = {
 		'The reads also need the token: after this, each browser must sign in to see the heater.',
 	'security.signed_in': 'A control token is set. This browser is signed in.',
 	'security.signed_out': 'A control token is set. This browser is not signed in.',
-	'security.sign_in_explain': 'Sign in with the control token to change the settings.',
 	'security.sign_out': 'Sign out',
 	'security.session_failed': 'The heater did not send the state of the token. {error}',
 	'security.read_auth': 'The reads also need the token (the state, the settings and the logs)',
@@ -386,7 +385,13 @@ export const en = {
 		'Fan only can start only while the heater is idle. Turn off the heater and wait until the cooldown ends, then try again.',
 	'error.persist_failed':
 		'The heater could not save the change. Try again. If the error stays, restart the heater.',
-	'signin.command': 'The heater needs the control token for this command. Sign in to send it.',
+	'signin.explain':
+		'Sign in with the control token of the heater. Then this browser can send commands and change the settings.',
+	'signin.waiting': 'The heater needs the control token. Sign in to send this.',
+	'signin.not_sent':
+		'Not sent: the heater needs the control token. Select Sign in at the top of the page, then try again.',
+	'session.signed_in': 'Signed in',
+	'session.signed_out': 'Not signed in',
 	'signin.read': 'The heater needs the control token to show its state. Sign in to continue.',
 	'signin.token': 'Control token',
 	'signin.submit': 'Sign in',

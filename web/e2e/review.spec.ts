@@ -86,7 +86,7 @@ test('after a command sign-in, the focus goes back to the control', async ({ pag
 	await expect(start).toBeFocused();
 	await start.click();
 	await page.getByLabel('Control token').fill('secret');
-	await page.getByRole('button', { name: 'Sign in' }).click();
+	await page.getByRole('dialog').getByRole('button', { name: 'Sign in' }).click();
 	await expect(page.getByText('Fan only started.')).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Stop fan only' })).toBeFocused();
 });
@@ -96,11 +96,12 @@ test('the read sign-in does not take the focus, and after it the focus goes to t
 	network
 }) => {
 	await openFixture(page, network, 'manual', { token: 'secret', readAuth: true });
-	const token = page.getByLabel('Control token');
-	await expect(token).toBeVisible();
-	await expect(token).not.toBeFocused();
-	await token.fill('secret');
-	await page.getByRole('button', { name: 'Sign in' }).click();
+	const open = page.getByRole('main').getByRole('button', { name: 'Sign in' });
+	await expect(open).toBeVisible();
+	await expect(open).not.toBeFocused();
+	await open.click();
+	await page.getByLabel('Control token').fill('secret');
+	await page.getByRole('dialog').getByRole('button', { name: 'Sign in' }).click();
 	await expect(statusRow(page, 'Mode')).toHaveText('Manual');
 	await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeFocused();
 });

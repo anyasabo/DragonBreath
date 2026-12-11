@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { del, get, send, type Schemas } from '../api/client';
+	import { del, send, type Schemas } from '../api/client';
 	import { RequestRunner, errorText } from '../lib/command.svelte';
 	import { getLive } from '../lib/context';
 	import { DeviceValues } from '../lib/draft';
@@ -8,11 +8,12 @@
 	import CommandStatus from './CommandStatus.svelte';
 	import ConfirmDialog from './ConfirmDialog.svelte';
 	import SettingsGroup from './SettingsGroup.svelte';
-	import SignInForm from './SignInForm.svelte';
 	import { trackUnsaved } from '../lib/unsaved.svelte';
+	import { askSignIn, loadSession, session } from '../lib/session.svelte';
 
 	// The group "Security" (F7): the state of the control token and of the session of this
-	// browser (GET /api/v3/session), the sign-in and the sign-out, the token, and the setting
+	// browser (the store of src/lib/session.svelte.ts, which the header also shows), the
+	// sign-in (the dialog of the page) and the sign-out, the token, and the setting
 	// that the reads also need the token. A change of the token asks first: each controller
 	// must then send the new token, and all sessions end.
 	// `setup`: the setup access point serves the page. Only there can a build that needs a
@@ -24,19 +25,12 @@
 	}: { settings: Settings; setup?: boolean; onsaved: (s: Settings) => void } = $props();
 
 	const live = getLive();
-	let session: Schemas['SessionState'] | null = $state(null);
-	let sessionError: string | null = $state(null);
-
-	async function loadSession(): Promise<void> {
-		const r = await get('/api/v3/session');
-		if (r.ok) {
-			session = r.data;
-			sessionError = null;
-		} else {
-			sessionError = errorText(r.status, r.error?.error ?? null);
-		}
-	}
+	// Read it again when the section opens: another browser can have changed the token.
 	void loadSession();
+	const sessionDoc = $derived(session.doc);
+	const sessionError = $derived(
+		session.error === null ? null : errorText(session.error.status, session.error.code)
+	);
 
 	// The setting read_auth.
 	const device = new DeviceValues();
@@ -49,23 +43,8 @@
 		return changed({ read_auth: readAuth }, settings);
 	}
 
-	// The sign-in and the sign-out of this browser.
-	let signInError: string | null = $state(null);
-	let signInBusy = $state(false);
+	// The sign-out of this browser.
 	let signOutError: string | null = $state(null);
-	async function signIn(token: string): Promise<void> {
-		signInBusy = true;
-		const r = await send('post', '/api/v3/session', { token });
-		signInBusy = false;
-		if (!r.ok) {
-			const code = r.error?.error ?? null;
-			signInError = code === 'auth_failed' ? t('signin.wrong') : errorText(r.status, code);
-			return;
-		}
-		signInError = null;
-		live.retryNow();
-		await loadSession();
-	}
 	async function signOut(): Promise<void> {
 		const r = await del('/api/v3/session');
 		signOutError = r.ok
@@ -139,15 +118,15 @@
 	{#snippet description()}
 		{#if sessionError !== null}
 			<p role="alert">{t('security.session_failed', { error: sessionError })}</p>
-		{:else if session !== null}
-			{#if !session.token_set}
+		{:else if sessionDoc !== null}
+			{#if !sessionDoc.token_set}
 				<p>{t('security.no_token')}</p>
-				{#if session.token_required}
+				{#if sessionDoc.token_required}
 					<p class="danger-text">
 						{setup ? t('security.token_required_ap') : t('security.token_required')}
 					</p>
 				{/if}
-			{:else if session.signed_in}
+			{:else if sessionDoc.signed_in}
 				<p>{t('security.signed_in')}</p>
 				<div>
 					<button type="button" onclick={() => void signOut()}>{t('security.sign_out')}</button>
@@ -157,12 +136,16 @@
 				{/if}
 			{:else}
 				<p>{t('security.signed_out')}</p>
-				<SignInForm
-					explain={t('security.sign_in_explain')}
-					error={signInError}
-					busy={signInBusy}
-					onsubmit={(token: string) => void signIn(token)}
-				/>
+				<div>
+					<button
+						type="button"
+						onclick={() => {
+							askSignIn(null);
+						}}
+					>
+						{t('signin.submit')}
+					</button>
+				</div>
 			{/if}
 		{/if}
 	{/snippet}
@@ -170,7 +153,7 @@
 		<input
 			type="checkbox"
 			bind:checked={readAuth}
-			disabled={session?.token_set !== true && !settings.read_auth.value}
+			disabled={sessionDoc?.token_set !== true && !settings.read_auth.value}
 		/>
 		{t('security.read_auth')}
 	</label>
@@ -201,7 +184,7 @@
 				<button type="button" disabled={runner.busy} onclick={() => void setToken()}>
 					{t('security.set_token')}
 				</button>
-				{#if session?.token_set === true && !session.token_required}
+				{#if sessionDoc?.token_set === true && !sessionDoc.token_required}
 					<button type="button" disabled={runner.busy} onclick={() => void removeToken()}>
 						{t('security.remove_token')}
 					</button>

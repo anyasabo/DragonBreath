@@ -326,8 +326,10 @@ export function createHandlers(
 					const body = (await request.json().catch(() => null)) as { confirm?: unknown } | null;
 					if (body?.confirm !== 'factory-reset') return error(400, 'confirmation_required');
 				}
-				// The mock restarts at once: a new boot_id, and the saved swap is active.
+				// The mock restarts at once: a new boot_id, and the saved swap is active. The
+				// sessions are in RAM (pb_auth.c), so a restart ends them.
 				state = { ...state, boot_id: 'fedcba9876543210fedcba9876543210', revision: 1 };
+				signedIn = false;
 				settings = structuredClone(settings);
 				settings.swap_thermistors.active = settings.swap_thermistors.value;
 				return HttpResponse.json({ action: action.replace('-', '_') }, { status: 202 });
@@ -348,6 +350,7 @@ export function createHandlers(
 			const bytes = (await request.arrayBuffer()).byteLength;
 			info = { ...info, firmware: 'v1.3.0' };
 			state = { ...state, boot_id: 'fedcba9876543210fedcba9876543210', revision: 1 };
+			signedIn = false;
 			return HttpResponse.json({ ok: true, rebooting: true, bytes, version: 'v1.3.0' });
 		}),
 		// POST /api/v3/first-heat: pb_v3_post_first_heat() of the firmware.

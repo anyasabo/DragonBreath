@@ -16,7 +16,7 @@ min_version = "2026.12.2"
 lockfile = true
 
 [tools]
-node = "26.14.0"
+node = "26.15.0"
 # The Python of the Python tests and of the pipx tools (gcovr). mise installs pipx tools only with its own Python.
 python = "3.15.2"
 uv = "0.13.13"

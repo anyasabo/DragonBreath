@@ -8,16 +8,31 @@
 
 	// The four values of the brief (CLAUDE.md): the mode, the action, the target with its source
 	// and the reason for no heat. Only the fields of the device (C4), never a guess.
+	// Review 4.1: the temperatures are together at the top (the chamber, the target and the
+	// heater element). A value shows only when it tells something: with the mode Off, the
+	// action "Off", "No target" and the reason "The mode is Off." repeat the mode, and with no
+	// reason, nothing stops the heat.
 	let { doc, receivedAt, stale }: { doc: Schemas['State']; receivedAt: number; stale: boolean } =
 		$props();
 
-	const chamber = $derived(doc.sensors.chamber);
+	/** The text of a sensor: its temperature, or why it has no reading. */
+	function reading(s: Schemas['Sensor']): string {
+		if (s.status === 'ok' && s.temperature_c !== null) return formatTemperature(s.temperature_c);
+		return t('sensor.no_reading', { why: t(SENSOR_KEYS[s.status === 'ok' ? 'uninit' : s.status]) });
+	}
 
 	const target = $derived.by(() => {
 		const c = doc.target.effective_c;
-		if (doc.target.source === 'none' || c === null || c <= 0) return t('status.no_target');
-		return t(TARGET_KEYS[doc.target.source], { target: formatTemperature(c) });
+		if (doc.target.source === 'none' || c === null || c <= 0) return null;
+		return { value: formatTemperature(c), source: t(TARGET_KEYS[doc.target.source]) };
 	});
+	const off = $derived(doc.mode === 'off');
+	const action = $derived(t(ACTION_KEYS[doc.status.action]));
+	const reason = $derived(
+		doc.status.reason === null || doc.status.reason === 'mode_off'
+			? null
+			: t(REASON_KEYS[doc.status.reason])
+	);
 
 	/** The end of a timed run: the device sends the seconds left when the page received it. */
 	const runText = $derived.by(() => {
@@ -35,37 +50,48 @@
 	{#if stale}
 		<p class="last-known">{t('status.last_known')}</p>
 	{/if}
-	<p class="chamber">
-		<span class="muted">{t('status.chamber')}</span>
-		{#if chamber.status === 'ok' && chamber.temperature_c !== null}
-			<span class="big">{formatTemperature(chamber.temperature_c)}</span>
-		{:else}
-			<span class="no-reading">
-				{t('sensor.no_reading', {
-					why: t(SENSOR_KEYS[chamber.status === 'ok' ? 'uninit' : chamber.status])
-				})}
-			</span>
+	<!-- The action is a live region that is always in the page, also when its row is hidden. -->
+	<p class="visually-hidden" role="status">{action}</p>
+	<dl class="temperatures">
+		<div>
+			<dt>{t('status.chamber')}</dt>
+			<dd class:big={doc.sensors.chamber.status === 'ok'}>{reading(doc.sensors.chamber)}</dd>
+		</div>
+		{#if target !== null || !off}
+			<div>
+				<dt>{t('status.target')}</dt>
+				<dd>
+					{#if target === null}
+						<span class="value">{t('status.no_target')}</span>
+					{:else}
+						<span class="value">{target.value}</span>
+						<span class="source">{target.source}</span>
+					{/if}
+				</dd>
+			</div>
 		{/if}
-	</p>
-	<dl>
+		<div>
+			<dt>{t('status.ptc')}</dt>
+			<dd><span class="value">{reading(doc.sensors.ptc)}</span></dd>
+		</div>
+	</dl>
+	<dl class="rows">
 		<div>
 			<dt>{t('status.mode')}</dt>
 			<dd>{t(MODE_KEYS[doc.mode])}</dd>
 		</div>
-		<div>
-			<dt>{t('status.action')}</dt>
-			<dd><span role="status">{t(ACTION_KEYS[doc.status.action])}</span></dd>
-		</div>
-		<div>
-			<dt>{t('status.target')}</dt>
-			<dd>{target}</dd>
-		</div>
-		<div>
-			<dt>{t('status.reason')}</dt>
-			<dd>
-				{doc.status.reason === null ? t('status.reason_none') : t(REASON_KEYS[doc.status.reason])}
-			</dd>
-		</div>
+		{#if doc.status.action !== 'off'}
+			<div>
+				<dt>{t('status.action')}</dt>
+				<dd>{action}</dd>
+			</div>
+		{/if}
+		{#if reason !== null}
+			<div>
+				<dt>{t('status.reason')}</dt>
+				<dd>{reason}</dd>
+			</div>
+		{/if}
 		{#if runText !== null}
 			<div>
 				<dt>{t('status.run_ends')}</dt>
@@ -95,8 +121,36 @@
 		font-weight: 700;
 	}
 
-	.chamber {
+	dl {
 		display: grid;
+		margin: 0;
+	}
+
+	dd {
+		margin: 0;
+		font-weight: 600;
+	}
+
+	dt {
+		color: var(--muted);
+	}
+
+	/* The temperatures side by side, each with its label over it. With large text or a narrow
+	   phone, they wrap. */
+	.temperatures {
+		grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr));
+		gap: 0.5rem 1rem;
+		align-items: start;
+	}
+
+	.temperatures dd {
+		display: grid;
+	}
+
+	.value {
+		font-size: 1.5rem;
+		font-weight: 700;
+		line-height: 1.2;
 	}
 
 	.big {
@@ -105,29 +159,17 @@
 		line-height: 1.1;
 	}
 
-	.no-reading {
-		font-weight: 700;
+	.source {
+		font-size: 0.875rem;
+		font-weight: 400;
+		color: var(--muted);
 	}
 
-	dl {
-		display: grid;
-		margin: 0;
-	}
-
-	dl > div {
+	.rows > div {
 		display: grid;
 		grid-template-columns: minmax(0, 7rem) minmax(0, 1fr);
 		gap: 1rem;
 		padding: 0.5rem 0;
 		border-top: 1px solid var(--border);
-	}
-
-	dt {
-		color: var(--muted);
-	}
-
-	dd {
-		margin: 0;
-		font-weight: 600;
 	}
 </style>

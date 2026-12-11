@@ -25,7 +25,7 @@ test('the command has the target and the hours', async ({ page, network }) => {
 	await expect(page.getByText('Manual heat started.')).toBeVisible();
 	expect(bodies).toHaveLength(1);
 	expect(bodies[0]?.command).toEqual({ name: 'heat', target_c: 55, hours: 3 });
-	await expect(statusRow(page, 'Target')).toHaveText('55°C, set in Manual');
+	await expect(statusRow(page, 'Target')).toHaveText('55°C Set in Manual');
 });
 
 test('a preset fills the target and sends no request', async ({ page, network }) => {

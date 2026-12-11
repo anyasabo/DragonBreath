@@ -47,7 +47,7 @@ export const REASON_KEYS = {
 	inhibited: 'reason.inhibited'
 } as const satisfies Record<Schemas['HeatReason'], MessageKey>;
 
-/** The text of a target with its source. `none` has no target. */
+/** The source of a target, under its value. `none` has no target. */
 export const TARGET_KEYS = {
 	manual: 'target.manual',
 	drying: 'target.drying',

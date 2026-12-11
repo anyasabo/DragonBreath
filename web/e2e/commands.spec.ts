@@ -78,7 +78,8 @@ test('"Clear fault" sends the revision and shows the result', async ({ page, net
 	await page.getByRole('button', { name: 'Clear fault' }).click();
 	await expect(page.getByText('Fault cleared.')).toBeVisible();
 	expect(bodies[0]).toMatchObject({ command: { name: 'clear_fault' }, expected_revision: 9 });
-	await expect(statusRow(page, 'Action')).toHaveText('Off');
+	// The action is Off again: the card no longer shows an action row for it.
+	await expect(statusRow(page, 'Action')).toHaveCount(0);
 });
 
 test('a 403 shows the sign-in, and the command goes once after it', async ({ page, network }) => {

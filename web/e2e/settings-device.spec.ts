@@ -87,7 +87,7 @@ test('with °F, the target 60°C shows 140°F, and the command sends target_c 60
 	await page.getByRole('button', { name: 'Start Manual heat' }).click();
 	await expect(page.getByText('Manual heat started.')).toBeVisible();
 	expect(bodies[0]?.command).toEqual({ name: 'heat', target_c: 60, hours: 3 });
-	await expect(statusRow(page, 'Target')).toHaveText('140°F, set in Manual');
+	await expect(statusRow(page, 'Target')).toHaveText('140°F Set in Manual');
 });
 
 test('the unit and the LEDs go in one save, and the unit applies at once', async ({

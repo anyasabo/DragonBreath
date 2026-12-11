@@ -102,14 +102,20 @@ class AllowlistCiTest(unittest.TestCase):
             "tick __extendsfdf2 1\ntick esp_log_write 1\ntick esp_log 1\n"
             "helper snprintf 2\nhelper (indirect) 1\n")
 
-    def run_ci(self, allow_text):
+    SYMS = ("42000000 g     F .flash.text\t00000010 control_task\n"
+            "3c0a0000 g       .flash.rodata\t00000000 _binary_index_html_gz_start\n")
+
+    def run_ci(self, allow_text, syms=SYMS):
         with tempfile.TemporaryDirectory() as d:
             dis = os.path.join(d, "dis.txt")
             with open(dis, "w") as fh:
                 fh.write("\n".join(DIS))
+            symtab = os.path.join(d, "syms.txt")
+            with open(symtab, "w") as fh:
+                fh.write(syms)
             fake = os.path.join(d, "objdump")
             with open(fake, "w") as fh:
-                fh.write("#!/bin/sh\ncat %s\n" % dis)
+                fh.write('#!/bin/sh\nif [ "$1" = -t ]; then cat %s; else cat %s; fi\n' % (symtab, dis))
             os.chmod(fake, 0o755)
             allow = os.path.join(d, "allow.txt")
             with open(allow, "w") as fh:
@@ -131,6 +137,12 @@ class AllowlistCiTest(unittest.TestCase):
         rc, err = self.run_ci(self.FULL.replace("helper (indirect) 1\n", ""))
         self.assertEqual(rc, 1)
         self.assertIn("helper (indirect)", err)
+
+    def test_old_page_symbol_fails(self):
+        syms = self.SYMS + "3c0b0000 g       .flash.rodata\t00000000 _binary_dc_ui_app_html_gz_start\n"
+        rc, err = self.run_ci(self.FULL, syms)
+        self.assertEqual(rc, 1)
+        self.assertIn("_binary_dc_ui_app_html_gz_start", err)
 
     def test_old_format_is_refused(self):
         with self.assertRaises(SystemExit):

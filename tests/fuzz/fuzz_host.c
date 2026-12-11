@@ -530,6 +530,19 @@ static const char *header_value(const char *field)
     return NULL;
 }
 
+const char *http_method_str(int m)
+{
+    switch (m) {
+    case HTTP_DELETE: return "DELETE";
+    case HTTP_GET: return "GET";
+    case HTTP_HEAD: return "HEAD";
+    case HTTP_POST: return "POST";
+    case HTTP_PUT: return "PUT";
+    case HTTP_PATCH: return "PATCH";
+    default: return "<unknown>";
+    }
+}
+
 size_t httpd_req_get_hdr_value_len(httpd_req_t *r, const char *field)
 {
     check_req(r);

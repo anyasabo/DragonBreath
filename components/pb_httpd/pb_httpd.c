@@ -202,6 +202,15 @@ static pb_auth_result_t auth_check_kind(httpd_req_t *req, bool is_read)
                      CONFIG_DB_AUTH_LOCKOUT_DURATION_S);
     }
 #endif
+    if (r != PB_AUTH_OK) {
+        // One line for each refusal. A refused request leaves no other trace on the device.
+        // "cookie=1" with "missing": the browser sent a session that the device does not
+        // know, for example after a restart (the sessions are in RAM).
+        static const char *const names[] = { "ok", "missing", "mismatch", "token_required", "locked" };
+        ESP_LOGI(TAG, "auth: %s %s refused: %s cookie=%d", http_method_str(req->method), req->uri,
+                 (size_t)r < sizeof names / sizeof names[0] ? names[r] : "?",
+                 httpd_req_get_hdr_value_len(req, "Cookie") > 0);
+    }
     return r;
 }
 

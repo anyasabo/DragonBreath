@@ -29,6 +29,9 @@ typedef enum {
     HTTP_PATCH = 28,   // the value of http_parser.h
 } httpd_method_t;
 
+// http_parser.h, which the real esp_http_server.h includes.
+const char *http_method_str(int m);
+
 typedef enum {
     HTTPD_500_INTERNAL_SERVER_ERROR = 0,
     HTTPD_501_METHOD_NOT_IMPLEMENTED,

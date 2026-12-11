@@ -341,16 +341,15 @@ static void control_task(void *arg)
                 if (s_prusa_up) {
                     dc_prusa_status_t ps;
                     dc_prusa_get_status(&ps);
-                    // The event log: each change of the printer state. No state: the
-                    // PrusaLink state (offline, auth_failed, ...). Only this task reads it.
-                    static char s_logged_printer[16];
-                    const char *printer = ps.printer_state[0] ? ps.printer_state
-                                                              : dc_prusa_state_str(ps.state);
-                    if (strcmp(printer, s_logged_printer) != 0) {
-                        dc_evlog_add("printer: %s -> %s", s_logged_printer[0] ? s_logged_printer : "none",
-                                     printer);
-                        snprintf(s_logged_printer, sizeof s_logged_printer, "%s", printer);
-                    }
+                    // The event log: each printer state that holds for 30 s. No state:
+                    // the PrusaLink state (offline, auth_failed, ...). Control task only.
+                    static db_printer_log_t s_printer_log;
+                    char prev[DB_PRINTER_LOG_LEN];
+                    if (db_printer_log_step(&s_printer_log,
+                                            ps.printer_state[0] ? ps.printer_state
+                                                                : dc_prusa_state_str(ps.state),
+                                            (uint32_t)(esp_timer_get_time() / 1000), prev))
+                        dc_evlog_add("printer: %s -> %s", prev[0] ? prev : "none", s_printer_log.logged);
                     db_auto_input_t in;
                     db_prusa_auto_input(&ps, dc_bambu_zone_resolve, &in);
                     src_connected = in.connected;

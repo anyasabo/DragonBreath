@@ -193,6 +193,30 @@ static void test_target_only_during_a_print(void)
     CHECK(in.src_target_c == 60.0f);
 }
 
+// The event log has a printer state only after it holds for DB_PRINTER_LOG_HOLD_MS, so a
+// short outage or a short state does not fill the ring.
+static void test_printer_log_hold(void)
+{
+    db_printer_log_t l = { 0 };
+    char prev[DB_PRINTER_LOG_LEN];
+    CHECK(!db_printer_log_step(&l, "IDLE", 0, prev));
+    CHECK(!db_printer_log_step(&l, "IDLE", DB_PRINTER_LOG_HOLD_MS - 1, prev));
+    CHECK(db_printer_log_step(&l, "IDLE", DB_PRINTER_LOG_HOLD_MS, prev));
+    CHECK(prev[0] == '\0' && strcmp(l.logged, "IDLE") == 0);
+    CHECK(!db_printer_log_step(&l, "IDLE", 100000, prev));            // no change
+    CHECK(!db_printer_log_step(&l, "offline", 101000, prev));         // a short outage
+    CHECK(!db_printer_log_step(&l, "IDLE", 120000, prev));
+    CHECK(!db_printer_log_step(&l, "offline", 200000, prev));
+    CHECK(!db_printer_log_step(&l, "BUSY", 210000, prev));            // a new value restarts the hold
+    CHECK(!db_printer_log_step(&l, "BUSY", 210000 + DB_PRINTER_LOG_HOLD_MS - 1, prev));
+    CHECK(db_printer_log_step(&l, "BUSY", 210000 + DB_PRINTER_LOG_HOLD_MS, prev));
+    CHECK(strcmp(prev, "IDLE") == 0 && strcmp(l.logged, "BUSY") == 0);
+    // The uptime counter wraps (uint32_t ms): the hold still works.
+    db_printer_log_t w = { 0 };
+    CHECK(!db_printer_log_step(&w, "PRINTING", UINT32_MAX - 1000, prev));
+    CHECK(db_printer_log_step(&w, "PRINTING", DB_PRINTER_LOG_HOLD_MS - 1001, prev));
+}
+
 int main(void)
 {
     test_target_and_temp();
@@ -202,6 +226,7 @@ int main(void)
     test_offline();
     test_bed_nan();
     test_target_only_during_a_print();
+    test_printer_log_hold();
     puts("db_prusa_auto host tests: PASS");
     return 0;
 }

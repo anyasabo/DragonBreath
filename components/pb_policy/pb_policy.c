@@ -1197,8 +1197,11 @@ pb_policy_result_t pb_policy_clear_fault(
         return PB_POLICY_PERSIST_FAILED;
     }
     s.last_faulted = false;
+    // The event log: this line, and a new "fault: latched" if the next tick latches again.
+    s.logged_faulted = false;
     set_off_locked(source);
     xSemaphoreGive(s_lock);
+    dc_evlog_add("fault: cleared (%s)", pb_policy_source_str(source));
     wake_control_task();
     return PB_POLICY_OK;
 }
@@ -1629,7 +1632,7 @@ void pb_policy_tick(void)
     if (fault_changed) {
         const char *why = pb_heater_fault_reason();
         if (faulted) dc_evlog_add("fault: latched %s", why ? why : "unknown");
-        else dc_evlog_add("fault: cleared");
+        else dc_evlog_add("fault: cleared");   // not by pb_policy_clear_fault(), which logs itself
     }
     if (mode_now != mode_was)
         dc_evlog_add("mode: %s -> %s (%s)", pb_policy_mode_str(mode_was), pb_policy_mode_str(mode_now),

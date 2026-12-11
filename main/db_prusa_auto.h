@@ -30,3 +30,21 @@ typedef struct {
 //   with regulation from the local NTC, as before.
 void db_prusa_auto_input(const dc_prusa_status_t *ps, db_zone_resolve_fn resolve,
                          db_auto_input_t *out);
+
+// The printer state for the event log. A state goes in the log only after it holds for
+// DB_PRINTER_LOG_HOLD_MS: an unreliable link (the status is stale after 15 s) or a short
+// state then does not fill the 64 lines of the log. Only the control task uses it.
+#define DB_PRINTER_LOG_HOLD_MS 30000u
+#define DB_PRINTER_LOG_LEN     16
+
+typedef struct {
+    char logged[DB_PRINTER_LOG_LEN];    // the state of the last line ("": none yet)
+    char pending[DB_PRINTER_LOG_LEN];   // a new state that waits for the hold time
+    uint32_t pending_since_ms;
+} db_printer_log_t;
+
+// Feed the current state ("IDLE", "PRINTING", or the PrusaLink state "offline").
+// True if a line is due: prev gets the state before ("" for the first line), and
+// l->logged the new state.
+bool db_printer_log_step(db_printer_log_t *l, const char *state, uint32_t now_ms,
+                         char prev[DB_PRINTER_LOG_LEN]);

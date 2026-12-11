@@ -302,9 +302,21 @@ static void test_event_log_mode_and_fault(void)
     CHECK(strstr(all_evlog, "fault: latched ptc_overtemp\n") != NULL);
     CHECK(strstr(all_evlog, "mode: auto -> off (safety)\n") != NULL);
     all_evlog[0] = '\0';
-    CHECK(pb_heater_clear_fault() == ESP_OK);
+    CHECK(pb_policy_clear_fault(DB_SOURCE_WEB, snapshot().state_revision) == PB_POLICY_OK);
+    CHECK(strstr(all_evlog, "fault: cleared (web)\n") != NULL);
     pb_policy_tick();
-    CHECK(strstr(all_evlog, "fault: cleared\n") != NULL);
+    CHECK(strstr(all_evlog, "fault: latched") == NULL);
+
+    // A clear while the hazard stays: the tick latches again, and the log has both lines.
+    heater_fault = true;
+    heater_reason = "ptc_overtemp";
+    pb_policy_tick();
+    all_evlog[0] = '\0';
+    CHECK(pb_policy_clear_fault(DB_SOURCE_WEB, snapshot().state_revision) == PB_POLICY_OK);
+    heater_fault = true;   // the next pb_heater_tick() latches again
+    heater_reason = "ptc_overtemp";
+    pb_policy_tick();
+    CHECK(strstr(all_evlog, "fault: cleared (web)\nfault: latched ptc_overtemp\n") != NULL);
 }
 
 static void test_boot_is_off(void)

@@ -95,6 +95,9 @@ typedef struct {
 
 // PrusaLink states. The values are dc_prusa_state_t.
 #define PB_METRICS_PRUSA_STATES  5
+// Failed PrusaLink status polls by reason. The index is dc_prusa_fail_kind_t;
+// pb_httpd_metrics.c static-asserts the count.
+#define PB_METRICS_PRUSA_FAIL_KINDS  5
 
 // Number of esp_reset_reason_t values with a name (ESP_RST_UNKNOWN..CPU_LOCKUP).
 // pb_metrics.c static-asserts it against ESP_RST_CPU_LOCKUP.
@@ -160,6 +163,8 @@ typedef struct {
     bool prusa_valid;
     uint8_t prusa_state;            // dc_prusa_state_t
     uint32_t prusa_status_age_ms;   // UINT32_MAX: no status yet, sample omitted
+    uint32_t prusa_polls;           // status polls since boot
+    uint32_t prusa_failures[PB_METRICS_PRUSA_FAIL_KINDS];   // failed polls by reason
 
     // Panic breadcrumb.
     uint32_t panics;                // panics counted at boot, kept in NVS; 0 also if unknown
@@ -194,8 +199,10 @@ typedef struct {
     uint8_t reset_reason;           // esp_reset_reason_t
     const char *version;            // firmware version (label value, escaped)
     const char *idf_version;        // ESP-IDF version (label value, escaped)
-    bool rssi_valid;
+    bool rssi_valid;                // the station is associated: RSSI, BSSID, channel
     int8_t rssi_dbm;
+    uint8_t wifi_bssid[6];
+    uint8_t wifi_channel;           // primary channel of the AP
     int16_t http_sockets;           // < 0: unknown, sample omitted
     pb_metrics_http_t http;         // a copy of the table of the httpd task
     pb_metrics_commands_t commands;

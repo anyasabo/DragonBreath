@@ -141,10 +141,13 @@ Rules:
 | `dragonbreath_reset_reason_info` | gauge | `reason` | `esp_reset_reason()` of this boot (the codes of `boot.reset_reason` in `/api/v3/state`). Always 1. |
 | `dragonbreath_build_info` | gauge | `version`, `idf_version` | Firmware and ESP-IDF version. Always 1. |
 | `dragonbreath_wifi_rssi_dbm` | gauge | | RSSI of the station link. No sample if not connected. |
+| `dragonbreath_wifi_ap_info` | gauge | `bssid`, `channel` | The AP of the station link: its BSSID (lower-case hex with colons) and its primary channel. Always 1. No sample if not connected. A new `bssid` shows a join to another AP. |
 | `dragonbreath_wifi_disconnects_total` | counter | | Wi-Fi station disconnect events since boot. Each failed connect attempt also counts. |
 | `dragonbreath_wifi_last_disconnect_reason` | gauge | | `wifi_err_reason_t` of the last disconnect (for example 201 = no AP found). 0 if none. |
 | `dragonbreath_prusalink_state` | gauge | `state` = `disabled`, `connecting`, `online`, `auth_failed`, `offline` | PrusaLink client state (state set). Only if PrusaLink is the control source. |
 | `dragonbreath_prusalink_status_age_seconds` | gauge | | Age of the last complete PrusaLink status. Only with PrusaLink. No sample before the first status. |
+| `dragonbreath_prusalink_polls_total` | counter | | PrusaLink status polls since boot, also the failed ones. Only with PrusaLink. The poll is each 5 s. While the polls fail, the delay doubles up to 30 s. |
+| `dragonbreath_prusalink_poll_failures_total` | counter | `reason` = `connect`, `response`, `http_status`, `auth`, `body` | Failed PrusaLink status polls since boot. Only with PrusaLink. `connect`: no TCP connection (the printer is off, or the link failed). `response`: no HTTP response header in time. `http_status`: a status other than 200 and 401. `auth`: 401, a wrong password. `body`: a 200 with no valid status JSON. The log has one line when a failure starts or changes and one each 10 min while it continues, so this counter is the full count. |
 | `dragonbreath_panics_total` | counter | | Panics found at boot, kept in NVS (like `boots_total`). No sample if NVS failed. |
 | `dragonbreath_last_panic_info` | gauge | `task`, `kind`, `pc`, `ra`, `mcause`, `reason`, `backtrace` | The last panic breadcrumb. Always 1. No sample if there is none. |
 | `dragonbreath_airflow_rise_ratio` | gauge | | Report-only. Outlet (chamber NTC) rise divided by the PTC rise over the first 45 s of relay on-time after the last heat start. No sample before the first. |

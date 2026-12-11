@@ -36,6 +36,10 @@ _Static_assert(PB_V3_RESET_REASON__COUNT == PB_METRICS_RESET_REASONS, "reset rea
 static const char *const k_prusa_states[PB_METRICS_PRUSA_STATES] = {  // dc_prusa_state_t
     "disabled", "connecting", "online", "auth_failed", "offline",
 };
+// dc_prusa_fail_kind_t order, the codes of dc_prusa_fail_kind_str().
+static const char *const k_prusa_fail[PB_METRICS_PRUSA_FAIL_KINDS] = {
+    "connect", "response", "http_status", "auth", "body",
+};
 static const char *const k_tick_parts[PB_METRICS_TICK_PARTS] = {
     [PB_METRICS_PART_SOURCE]  = "source",
     [PB_METRICS_PART_SENSORS] = "sensors",
@@ -650,6 +654,26 @@ long pb_metrics_format(const pb_metrics_snapshot_t *s, char *buf, size_t cap,
         sample(&w, "dragonbreath_wifi_rssi_dbm");
         end_i64(&w, s->rssi_dbm);
     }
+    family(&w, "dragonbreath_wifi_ap_info", "gauge",
+           "The AP of the station link: BSSID and channel. No sample if not connected.");
+    if (s->rssi_valid) {
+        static const char hex[] = "0123456789abcdef";
+        char bssid[18], channel[4];
+        for (unsigned i = 0; i < 6; i++) {
+            bssid[i * 3] = hex[s->wifi_bssid[i] >> 4];
+            bssid[i * 3 + 1] = hex[s->wifi_bssid[i] & 0xf];
+            bssid[i * 3 + 2] = i < 5 ? ':' : '\0';
+        }
+        unsigned ch = s->wifi_channel, n = 0;
+        if (ch >= 100) channel[n++] = (char)('0' + ch / 100);
+        if (ch >= 10) channel[n++] = (char)('0' + ch / 10 % 10);
+        channel[n++] = (char)('0' + ch % 10);
+        channel[n] = '\0';
+        sample(&w, "dragonbreath_wifi_ap_info");
+        label(&w, "bssid", bssid);
+        label(&w, "channel", channel);
+        end_u64(&w, 1);
+    }
     counter_u64(&w, "dragonbreath_wifi_disconnects_total",
                 "Wi-Fi station disconnect events since boot (each failed connect attempt counts).",
                 s->wifi_disconnects);
@@ -669,6 +693,15 @@ long pb_metrics_format(const pb_metrics_snapshot_t *s, char *buf, size_t cap,
         if (s->prusa_status_age_ms != UINT32_MAX) {
             sample(&w, "dragonbreath_prusalink_status_age_seconds");
             end_fixed(&w, s->prusa_status_age_ms, 3);
+        }
+        counter_u64(&w, "dragonbreath_prusalink_polls_total",
+                    "PrusaLink status polls since boot, also the failed ones.", s->prusa_polls);
+        family(&w, "dragonbreath_prusalink_poll_failures_total", "counter",
+               "Failed PrusaLink status polls since boot, by reason.");
+        for (unsigned i = 0; i < PB_METRICS_PRUSA_FAIL_KINDS; i++) {
+            sample(&w, "dragonbreath_prusalink_poll_failures_total");
+            label(&w, "reason", k_prusa_fail[i]);
+            end_u64(&w, s->prusa_failures[i]);
         }
     }
 

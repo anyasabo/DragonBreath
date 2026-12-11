@@ -36,6 +36,11 @@ static const char *TAG = "pb_metrics_http";
 
 // The writer has its own name tables. They must follow the firmware enums.
 _Static_assert(PB_FAULT__COUNT == PB_METRICS_FAULT_CAUSES, "fault cause table size");
+_Static_assert(DC_PRUSA_FAIL_KINDS == PB_METRICS_PRUSA_FAIL_KINDS &&
+               DC_PRUSA_FAIL_CONNECT == 0 && DC_PRUSA_FAIL_RESPONSE == 1 &&
+               DC_PRUSA_FAIL_HTTP_STATUS == 2 && DC_PRUSA_FAIL_AUTH == 3 &&
+               DC_PRUSA_FAIL_BODY == 4,
+               "PrusaLink failure table order (k_prusa_fail of pb_metrics_fmt.c)");
 _Static_assert(PB_FAULT_NONE == PB_METRICS_CAUSE_NONE &&
                PB_FAULT_PTC_OVERTEMP == PB_METRICS_CAUSE_PTC_OVERTEMP &&
                PB_FAULT_CHAMBER_OVERTEMP == PB_METRICS_CAUSE_CHAMBER_OVERTEMP &&
@@ -174,6 +179,11 @@ static void collect(pb_metrics_snapshot_t *m, httpd_req_t *req,
             m->prusa_state = (uint8_t)ps.state;
             m->prusa_status_age_ms = ps.status_age_ms;
         }
+        dc_prusa_stats_t st;
+        if (dc_prusa_get_stats(&st) == ESP_OK) {
+            m->prusa_polls = st.polls;
+            memcpy(m->prusa_failures, st.failures, sizeof m->prusa_failures);
+        }
     }
 
     m->heap_free = heap_free;
@@ -195,6 +205,8 @@ static void collect(pb_metrics_snapshot_t *m, httpd_req_t *req,
     if (esp_wifi_sta_get_ap_info(&ap) == ESP_OK) {
         m->rssi_valid = true;
         m->rssi_dbm = ap.rssi;
+        memcpy(m->wifi_bssid, ap.bssid, sizeof m->wifi_bssid);
+        m->wifi_channel = ap.primary;
     }
     int fds[CONFIG_LWIP_MAX_SOCKETS];
     size_t nfds = sizeof fds / sizeof fds[0];

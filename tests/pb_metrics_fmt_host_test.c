@@ -105,6 +105,9 @@ static void known_snapshot(pb_metrics_snapshot_t *s)
     s->prusa_valid = true;
     s->prusa_state = 2;                // online
     s->prusa_status_age_ms = 1500;
+    s->prusa_polls = 700;
+    s->prusa_failures[0] = 40;         // connect
+    s->prusa_failures[3] = 2;          // auth
     s->panics_valid = true;
     s->panics = 1;
     s->last_panic_valid = true;
@@ -139,6 +142,8 @@ static void known_snapshot(pb_metrics_snapshot_t *s)
     s->idf_version = "v5.3.6";
     s->rssi_valid = true;
     s->rssi_dbm = -61;
+    s->wifi_channel = 11;
+    memcpy(s->wifi_bssid, "\x0a\x1b\x2c\xd3\xe4\xf5", 6);
     s->http_sockets = 2;
     pb_metrics_http_init(&s->http);
     CHECK(pb_metrics_http_record(&s->http, "/api/v3/state", "GET", 200, 4000));
@@ -338,6 +343,9 @@ static const char k_expected[] =
     "# HELP dragonbreath_wifi_rssi_dbm Wi-Fi RSSI of the station link. No sample if not connected.\n"
     "# TYPE dragonbreath_wifi_rssi_dbm gauge\n"
     "dragonbreath_wifi_rssi_dbm -61\n"
+    "# HELP dragonbreath_wifi_ap_info The AP of the station link: BSSID and channel. No sample if not connected.\n"
+    "# TYPE dragonbreath_wifi_ap_info gauge\n"
+    "dragonbreath_wifi_ap_info{bssid=\"0a:1b:2c:d3:e4:f5\",channel=\"11\"} 1\n"
     "# HELP dragonbreath_wifi_disconnects_total Wi-Fi station disconnect events since boot (each failed connect attempt counts).\n"
     "# TYPE dragonbreath_wifi_disconnects_total counter\n"
     "dragonbreath_wifi_disconnects_total 5\n"
@@ -354,6 +362,16 @@ static const char k_expected[] =
     "# HELP dragonbreath_prusalink_status_age_seconds Age of the last complete PrusaLink status. No sample before the first.\n"
     "# TYPE dragonbreath_prusalink_status_age_seconds gauge\n"
     "dragonbreath_prusalink_status_age_seconds 1.500\n"
+    "# HELP dragonbreath_prusalink_polls_total PrusaLink status polls since boot, also the failed ones.\n"
+    "# TYPE dragonbreath_prusalink_polls_total counter\n"
+    "dragonbreath_prusalink_polls_total 700\n"
+    "# HELP dragonbreath_prusalink_poll_failures_total Failed PrusaLink status polls since boot, by reason.\n"
+    "# TYPE dragonbreath_prusalink_poll_failures_total counter\n"
+    "dragonbreath_prusalink_poll_failures_total{reason=\"connect\"} 40\n"
+    "dragonbreath_prusalink_poll_failures_total{reason=\"response\"} 0\n"
+    "dragonbreath_prusalink_poll_failures_total{reason=\"http_status\"} 0\n"
+    "dragonbreath_prusalink_poll_failures_total{reason=\"auth\"} 2\n"
+    "dragonbreath_prusalink_poll_failures_total{reason=\"body\"} 0\n"
     "# HELP dragonbreath_panics_total Panics found at boot (breadcrumb in RTC RAM), kept in NVS. No sample if NVS failed.\n"
     "# TYPE dragonbreath_panics_total counter\n"
     "dragonbreath_panics_total 1\n"
@@ -530,6 +548,7 @@ static void test_unknown_values(void)
     CHECK(strstr(o, "\ndragonbreath_sensor_status{sensor=\"chamber\",status=\"ok\"} 0\n") != NULL);
     CHECK(strstr(o, "# TYPE dragonbreath_zone_target_celsius gauge\n# HELP") != NULL);
     CHECK(strstr(o, "\ndragonbreath_wifi_rssi_dbm ") == NULL);
+    CHECK(strstr(o, "\ndragonbreath_wifi_ap_info{") == NULL);
     CHECK(strstr(o, "\ndragonbreath_http_open_sockets ") == NULL);
     CHECK(strstr(o, "\ndragonbreath_boots_total ") == NULL);
     CHECK(strstr(o, "# TYPE dragonbreath_boots_total counter\n# HELP") != NULL);
@@ -831,6 +850,10 @@ static void worst_case_snapshot(pb_metrics_snapshot_t *s)
     s->alloc_failures = s->alloc_failure_last_bytes = s->wifi_disconnects = UINT32_MAX;
     s->wifi_last_reason = UINT16_MAX;
     s->prusa_status_age_ms = UINT32_MAX - 1;
+    s->prusa_polls = UINT32_MAX;
+    for (int i = 0; i < PB_METRICS_PRUSA_FAIL_KINDS; i++) s->prusa_failures[i] = UINT32_MAX;
+    s->wifi_channel = UINT8_MAX;
+    memset(s->wifi_bssid, 0xff, sizeof s->wifi_bssid);
     s->panics = UINT32_MAX;
     memset(s->last_panic.task, 'T', sizeof s->last_panic.task - 1);
     memset(s->last_panic.reason, '"', sizeof s->last_panic.reason - 1);   // each one escaped

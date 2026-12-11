@@ -138,9 +138,16 @@
 	/* The temperatures side by side, each with its label over it. With large text or a narrow
 	   phone, they wrap. */
 	.temperatures {
-		grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr));
+		display: flex;
+		flex-wrap: wrap;
 		gap: 0.5rem 1rem;
 		align-items: start;
+	}
+
+	/* A small basis: the three values fit in one row of a card, and a long source wraps under
+	   its value. A value never gets narrower than its longest word. */
+	.temperatures > div {
+		flex: 1 1 7rem;
 	}
 
 	.temperatures dd {

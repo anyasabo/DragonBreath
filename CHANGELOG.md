@@ -166,6 +166,7 @@ below into the GitHub Release notes.
   each script in `tools/` declares the packages that it imports.
 
 ### Fixed
+- **A refused command showed "the heater did not answer", not the sign-in.** After a refusal (403 or 429), the handler returned `ESP_FAIL` with the request body unread. httpd then closed the socket, and lwIP sent a TCP reset. The browser dropped the answer (0 bytes). This occurred after each restart, because the sign-in sessions are in RAM. Now the route wrapper reads the unread rest of a body of at most 1536 bytes before httpd closes. It uses the limits of a body read and one 10 s deadline for the whole request. A larger body, a slow client or a closed socket still closes at once. The setup and update routes of dragon-core (`dc_portal`) still close at once.
 - **A hazard trip on top of a RAM-only latch did not go to NVS.** If the PTC or
   chamber over-temp tripped while a panic-off, a permanent inhibit or an
   unreadable-store boot latch was held, the trip was not written to NVS. After a

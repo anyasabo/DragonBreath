@@ -36,9 +36,12 @@ esp_err_t pb_httpd_register(httpd_handle_t server);
 const char *pb_httpd_device_id(void);
 
 // Register a product route. Use this function, not httpd_register_uri_handler().
-// If the handler returns ESP_OK but did not read all of the body, the request
-// gets ESP_FAIL: httpd then closes the socket. Else httpd reads and discards the
-// rest of the body with no time limit, and a slow client stops the server.
+// If the handler did not read all of the body, and the body is at most
+// PB_HTTPD_BODY_MAX bytes, the wrapper reads the rest with the limits of a body read,
+// so that the answer reaches the client. A larger body, a slow client or a closed
+// socket gives ESP_FAIL: httpd then
+// closes the socket. httpd itself discards a rest with no time limit, and a slow
+// client stops the server. See pb_httpd_body_finish().
 // The function keeps a copy of the route, so uri can be a local variable.
 esp_err_t pb_httpd_register_route(httpd_handle_t server, const httpd_uri_t *uri);
 
@@ -61,9 +64,8 @@ bool pb_httpd_signed_in(httpd_req_t *req);
 
 // Run the same check. On failure, send the API v2 error (403 auth_failed or
 // token_required, 429 auth_locked) and return true. Then the handler must stop
-// and return ESP_FAIL, so that httpd closes the socket. With ESP_OK, httpd
-// reads and discards the unread body with no time limit, and Content-Length
-// has no limit. A client with no token can then block the server.
+// and return ESP_FAIL. The route wrapper reads a small unread body first, so that
+// the client gets the answer, and httpd then closes the socket.
 bool pb_httpd_auth_reject(httpd_req_t *req);
 
 // Store the control token in NVS (NULL or "" erases it). A token must pass

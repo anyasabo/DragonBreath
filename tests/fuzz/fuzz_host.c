@@ -343,6 +343,9 @@ static size_t s_consumed;      // body bytes given to the handler
 static unsigned s_timeouts;    // consecutive injected timeouts
 static unsigned s_stalls;      // timeouts for a stalled client
 static bool s_last_short;      // the last recv() gave less than the handler asked for
+// s_last_short at the first send of the response. The route wrapper of pb_httpd reads an unread
+// rest after the handler answered (pb_httpd_body_finish()). Those reads do not change the answer.
+static bool s_short_at_send;
 
 // The real httpd keeps the pointers of the status, the type and each header, and reads them only
 // when it sends the headers: in httpd_resp_send, or in the first httpd_resp_send_chunk
@@ -362,6 +365,7 @@ static void pending_add(const char *s)
 // Read each kept string, as httpd does when it sends the headers.
 static void pending_send(void)
 {
+    s_short_at_send = s_last_short;
     volatile size_t total = 0;
     for (unsigned i = 0; i < s_pending_count; i++) total += strlen(s_pending[i]);
     (void)total;
@@ -753,6 +757,7 @@ void fuzz_run(const fuzz_route_t *route, const fuzz_request_t *req, fuzz_respons
     s_timeouts = 0;
     s_stalls = 0;
     s_last_short = false;
+    s_short_at_send = false;
     s_pending_count = 0;
     s_held_us = 0;
     unsigned before = s_mutations;
@@ -783,7 +788,7 @@ void fuzz_run(const fuzz_route_t *route, const fuzz_request_t *req, fuzz_respons
     // TCP can deliver a body in parts. A handler that acts on the first part
     // only can apply a value that the client did not send ("max=6" of "max=60").
     if (resp->status < 300)
-        FUZZ_CHECK(!s_last_short, "handler used a short recv() as the whole body");
+        FUZZ_CHECK(!s_short_at_send, "handler used a short recv() as the whole body");
 }
 
 void fuzz_response_free(fuzz_response_t *resp)

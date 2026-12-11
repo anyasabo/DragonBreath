@@ -1,5 +1,6 @@
 // Host test for the bounded body read in pb_httpd_body.h. It is a copy of
-// dragon-core tests/dc_portal_body_host_test.c: keep the two the same.
+// dragon-core tests/dc_portal_body_host_test.c: keep the two the same. The tests of
+// pb_httpd_body_finish() are only in this copy.
 #include "pb_httpd_body.h"
 
 #include <stdio.h>
@@ -109,6 +110,67 @@ int main(void)
     CHECK(!pb_httpd_body_unread(len, len));
     CHECK(pb_httpd_body_unread(len, len - 1));
     CHECK(pb_httpd_body_unread((size_t)4000000000u, 0));
+
+    // The finish step after a handler (pb_httpd_body_finish). A refusal (403) returns FAIL before
+    // the handler reads the body. Closing a socket with unread bytes sends a TCP reset, and the
+    // browser then drops the 403. So a small rest is read first, and the result stays FAIL.
+    enum { DRAIN_MAX = 1536 };
+    char big[4096];
+    memset(big, 'x', sizeof big);
+    const pb_httpd_body_limits_t lim = PB_HTTPD_BODY_LIMITS;
+    // A refused command: 200 bytes unread. All of them are read, the result stays FAIL.
+    { int s[] = { 100, 100 }; c = (client_t){ .steps = s, .n = 2, .data = big }; s_now = 0;
+      CHECK(pb_httpd_body_finish(PB_HTTPD_RESULT_FAIL, 200, 0, DRAIN_MAX, 0, fake_recv, fake_now, &c, lim)
+            == PB_HTTPD_RESULT_FAIL);
+      CHECK(c.sent == 200); }
+    // A handler that answered early with OK and left 100 bytes: they are read, the result stays OK.
+    { int s[] = { 100 }; c = (client_t){ .steps = s, .n = 1, .data = big }; s_now = 0;
+      CHECK(pb_httpd_body_finish(PB_HTTPD_RESULT_OK, 300, 200, DRAIN_MAX, 0, fake_recv, fake_now, &c, lim)
+            == PB_HTTPD_RESULT_OK);
+      CHECK(c.sent == 100); }
+    // A body that the handler read: no receive, the result is the result of the handler.
+    { int s[] = { 1 }; c = (client_t){ .steps = s, .n = 1, .data = big }; s_now = 0;
+      CHECK(pb_httpd_body_finish(PB_HTTPD_RESULT_OK, 200, 200, DRAIN_MAX, 0, fake_recv, fake_now, &c, lim)
+            == PB_HTTPD_RESULT_OK);
+      CHECK(pb_httpd_body_finish(PB_HTTPD_RESULT_FAIL, 0, 0, DRAIN_MAX, 0, fake_recv, fake_now, &c, lim)
+            == PB_HTTPD_RESULT_FAIL);
+      CHECK(c.calls == 0); }
+    // A body larger than the limit: no receive, FAIL, so that httpd closes at once.
+    { int s[] = { 4096 }; c = (client_t){ .steps = s, .n = 1, .data = big }; s_now = 0;
+      CHECK(pb_httpd_body_finish(PB_HTTPD_RESULT_OK, DRAIN_MAX + 1, 0, DRAIN_MAX, 0, fake_recv, fake_now, &c, lim)
+            == PB_HTTPD_RESULT_FAIL);
+      CHECK(c.calls == 0); }
+    // A client that stalls or closes during the read: FAIL.
+    { int s[] = { 10 }; c = (client_t){ .steps = s, .n = 1, .data = big }; s_now = 0;
+      CHECK(pb_httpd_body_finish(PB_HTTPD_RESULT_OK, 200, 0, DRAIN_MAX, 0, fake_recv, fake_now, &c, lim)
+            == PB_HTTPD_RESULT_FAIL); }
+    { int s[] = { 10, STEP_CLOSE }; c = (client_t){ .steps = s, .n = 2, .data = big }; s_now = 0;
+      CHECK(pb_httpd_body_finish(PB_HTTPD_RESULT_FAIL, 200, 0, DRAIN_MAX, 0, fake_recv, fake_now, &c, lim)
+            == PB_HTTPD_RESULT_FAIL); }
+    // The handler already used the whole deadline (a slow body read): FAIL at once, no receive.
+    { int s[] = { 200 }; c = (client_t){ .steps = s, .n = 1, .data = big }; s_now = 0;
+      CHECK(pb_httpd_body_finish(PB_HTTPD_RESULT_FAIL, 200, 0, DRAIN_MAX, lim.deadline_us, fake_recv, fake_now,
+                                 &c, lim) == PB_HTTPD_RESULT_FAIL);
+      CHECK(c.calls == 0); }
+    // The handler used 9 s: the drain gets the last 1 s. A client that sends one byte each
+    // 1 ms passes, a stall of one timeout (5 s in the fake) ends the read.
+    { int s[] = { 100, 100 }; c = (client_t){ .steps = s, .n = 2, .data = big }; s_now = 0;
+      CHECK(pb_httpd_body_finish(PB_HTTPD_RESULT_FAIL, 200, 0, DRAIN_MAX, 9000000, fake_recv, fake_now, &c, lim)
+            == PB_HTTPD_RESULT_FAIL);
+      CHECK(c.sent == 200); }
+    { int s[] = { 100, STEP_TIMEOUT, 100 }; c = (client_t){ .steps = s, .n = 3, .data = big }; s_now = 0;
+      CHECK(pb_httpd_body_finish(PB_HTTPD_RESULT_OK, 200, 0, DRAIN_MAX, 9000000, fake_recv, fake_now, &c, lim)
+            == PB_HTTPD_RESULT_FAIL);
+      CHECK(c.sent == 100); }
+    // A slow client: one byte, then two timeouts, again and again. The deadline stops the read.
+    {
+        int s[3 * 256];
+        for (int i = 0; i < 256; i++) { s[3 * i] = 1; s[3 * i + 1] = STEP_TIMEOUT; s[3 * i + 2] = STEP_TIMEOUT; }
+        c = (client_t){ .steps = s, .n = 3 * 256, .data = big }; s_now = 0;
+        CHECK(pb_httpd_body_finish(PB_HTTPD_RESULT_FAIL, 1000, 0, DRAIN_MAX, 0, fake_recv, fake_now, &c, lim)
+              == PB_HTTPD_RESULT_FAIL);
+        CHECK(s_now <= PB_HTTPD_BODY_LIMITS.deadline_us + 5000000);
+    }
 
     printf("pb_httpd body host tests: PASS\n");
     return 0;

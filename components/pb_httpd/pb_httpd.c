@@ -51,7 +51,7 @@ const char *pb_httpd_device_id(void) { return s_device_id; }
 const char *pb_httpd_boot_id(void) { return s_boot_id; }
 
 #define API_VERSION 2
-#define API_BODY_MAX 1536
+#define API_BODY_MAX PB_HTTPD_BODY_MAX
 #define SSE_MAX_CLIENTS 2
 
 void pb_httpd_ctl_token(char *out, size_t outsz)
@@ -656,9 +656,6 @@ typedef struct {
 static route_t s_routes[ROUTES_MAX];
 static size_t s_route_count;
 
-// Run a route handler. If it sent a response but did not read all of the
-// body, return ESP_FAIL. Then httpd closes the socket and does not read the
-// rest of the body (see pb_httpd_body_unread()).
 // The read gate of read_auth, for each product route. 403 or 429, in the
 // error format of the API version of the path.
 static bool read_reject(httpd_req_t *req)
@@ -681,15 +678,25 @@ static bool read_reject(httpd_req_t *req)
     return true;
 }
 
+_Static_assert(PB_HTTPD_RESULT_OK == ESP_OK && PB_HTTPD_RESULT_FAIL == ESP_FAIL, "handler results");
+
+// The result for httpd: a small unread rest is read first, so that a refusal reaches the
+// client (pb_httpd_body_finish()). start_us: the start of the request.
+static esp_err_t route_finish(httpd_req_t *req, esp_err_t err, int64_t start_us)
+{
+    return pb_httpd_body_finish(err, req->content_len, s_body_read, API_BODY_MAX,
+                                esp_timer_get_time() - start_us, body_recv, esp_timer_get_time, req,
+                                PB_HTTPD_BODY_LIMITS);
+}
+
 static esp_err_t route_handler(httpd_req_t *req)
 {
-    if (read_reject(req)) return ESP_FAIL;
+    const int64_t start_us = esp_timer_get_time();
+    s_body_read = 0;
+    if (read_reject(req)) return route_finish(req, ESP_FAIL, start_us);
     const route_t *route = req->user_ctx;
     req->user_ctx = route->user_ctx;
-    s_body_read = 0;
-    esp_err_t err = route->handler(req);
-    if (err == ESP_OK && pb_httpd_body_unread(req->content_len, s_body_read)) return ESP_FAIL;
-    return err;
+    return route_finish(req, route->handler(req), start_us);
 }
 
 esp_err_t pb_httpd_register_route(httpd_handle_t server, const httpd_uri_t *uri)

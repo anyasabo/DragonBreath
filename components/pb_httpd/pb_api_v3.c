@@ -312,8 +312,8 @@ static pb_policy_result_t run_command(const pb_v3_command_t *c)
 }
 
 // The auth check of a write, the same check as v2. On a failure it sends the
-// error and returns true: the handler then returns ESP_FAIL, so that httpd
-// closes the socket and does not read the body (pb_httpd.h).
+// error and returns true: the handler then returns ESP_FAIL. The route wrapper
+// reads a small unread body, then httpd closes the socket (pb_httpd.h).
 static bool v3_auth_reject(httpd_req_t *req)
 {
     pb_auth_result_t auth = pb_httpd_auth_check(req);

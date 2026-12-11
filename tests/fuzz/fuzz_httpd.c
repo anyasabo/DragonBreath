@@ -583,6 +583,13 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 
         fuzz_response_t resp;
         fuzz_run(route, &req, &resp);
+        // A client that sends a small body at normal speed: the route wrapper reads all of it,
+        // also after a refusal. Else the close resets the connection, and the client loses
+        // the answer ("the heater did not answer" in place of the sign-in).
+        if (!knobs.client_drips && !knobs.client_stalls && !knobs.recv_timeouts
+            && req.body_len >= req.content_len && req.content_len <= PB_HTTPD_BODY_MAX)
+            FUZZ_CHECK(fuzz_body_consumed() == req.content_len,
+                       "a small body stayed unread: the close resets the connection");
 
         pb_policy_snapshot_t after;
         pb_policy_get_snapshot(&after);

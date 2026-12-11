@@ -26,6 +26,7 @@
 #include "fuzz_host.h"
 #include "nvs.h"
 #include "pb_httpd.h"
+#include "pb_httpd_body.h"
 #include "pb_netlog.h"
 #include "pb_policy.h"
 
@@ -212,19 +213,26 @@ esp_err_t pb_netlog_set_config(const pb_netlog_config_t *cfg)
 esp_err_t pb_httpd_register(httpd_handle_t server) { return server ? ESP_OK : ESP_ERR_INVALID_ARG; }
 const char *pb_httpd_device_id(void) { return "dragonbreath-fuzz00"; }
 
-// A route handler as pb_httpd_register_route() (fix/httpd-body-read) and the
-// dc_portal built-in routes (dragon-core fix/portal-body-read) run it: if body
-// bytes stay unread after the handler, return ESP_FAIL. Then httpd closes the
-// socket and does not read the rest of the body.
+// A route handler as pb_httpd_register_route() runs it: pb_httpd_body_finish() reads
+// a small unread rest, so that the answer reaches the client. A larger rest, a slow
+// client or a closed socket gives ESP_FAIL: httpd then closes the socket.
 static httpd_uri_t s_wrapped[16];
 static size_t s_wrapped_count;
 
+static int wrapped_recv(void *ctx, char *buf, size_t len)
+{
+    return httpd_req_recv((httpd_req_t *)ctx, buf, len);
+}
+
 static esp_err_t wrapped_route(httpd_req_t *req)
 {
+    const int64_t start_us = esp_timer_get_time();
     const httpd_uri_t *route = req->user_ctx;
     req->user_ctx = route->user_ctx;
     esp_err_t err = route->handler(req);
-    return err == ESP_OK && fuzz_body_consumed() < req->content_len ? ESP_FAIL : err;
+    return pb_httpd_body_finish(err, req->content_len, fuzz_body_consumed(), PB_HTTPD_BODY_MAX,
+                                esp_timer_get_time() - start_us, wrapped_recv, esp_timer_get_time, req,
+                                PB_HTTPD_BODY_LIMITS);
 }
 
 esp_err_t pb_httpd_register_route(httpd_handle_t server, const httpd_uri_t *uri)

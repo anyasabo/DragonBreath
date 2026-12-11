@@ -12,7 +12,7 @@ dependencies:
       git: https://github.com/anyasabo/dragon-core.git
       path: components/dc_bambu
       type: git
-    version: 0e6ad9a60e688d00e39cc47614f02d605ebc5591
+    version: 0b2368c779e871054c4b792771316446ef686156
   dc_evlog:
     component_hash: 838a603cd896755463c7b0765be79a4b235184107d44d26bcc3b1a95833c9cad
     dependencies:
@@ -22,7 +22,7 @@ dependencies:
       git: https://github.com/anyasabo/dragon-core.git
       path: components/dc_evlog
       type: git
-    version: 0e6ad9a60e688d00e39cc47614f02d605ebc5591
+    version: 0b2368c779e871054c4b792771316446ef686156
   dc_moonraker:
     component_hash: c48f0d23ea09ac5b86c7b2097cab1e8e583369bbf66a35031c012afc2bd460fc
     dependencies:
@@ -38,7 +38,7 @@ dependencies:
       git: https://github.com/anyasabo/dragon-core.git
       path: components/dc_moonraker
       type: git
-    version: 0e6ad9a60e688d00e39cc47614f02d605ebc5591
+    version: 0b2368c779e871054c4b792771316446ef686156
   dc_mqtt:
     component_hash: e69d2eee819b4bc4cac201b7d1d79c6ad0b1f7d20ae84b68134df785d228343b
     dependencies:
@@ -52,7 +52,7 @@ dependencies:
       git: https://github.com/anyasabo/dragon-core.git
       path: components/dc_mqtt
       type: git
-    version: 0e6ad9a60e688d00e39cc47614f02d605ebc5591
+    version: 0b2368c779e871054c4b792771316446ef686156
   dc_peer:
     component_hash: c8caf7bb12dc7d6c59ccc1555e789ea3a5e561136092902f979fde1688aacc12
     dependencies:
@@ -62,7 +62,7 @@ dependencies:
       git: https://github.com/anyasabo/dragon-core.git
       path: components/dc_peer
       type: git
-    version: 0e6ad9a60e688d00e39cc47614f02d605ebc5591
+    version: 0b2368c779e871054c4b792771316446ef686156
   dc_pid:
     component_hash: bd6660d68e12024c047fc8fe12b28c4bc24d18e412bd6f84b7c10ce84a24d107
     dependencies:
@@ -72,7 +72,7 @@ dependencies:
       git: https://github.com/anyasabo/dragon-core.git
       path: components/dc_pid
       type: git
-    version: 0e6ad9a60e688d00e39cc47614f02d605ebc5591
+    version: 0b2368c779e871054c4b792771316446ef686156
   dc_portal:
     component_hash: 35738e804bbc538c0f368241134d2bdabbc42b3a452b47ae999c50f15a57ee71
     dependencies:
@@ -87,9 +87,9 @@ dependencies:
       git: https://github.com/anyasabo/dragon-core.git
       path: components/dc_portal
       type: git
-    version: 0e6ad9a60e688d00e39cc47614f02d605ebc5591
+    version: 0b2368c779e871054c4b792771316446ef686156
   dc_prusa:
-    component_hash: 050df586600eacf7f88c22f086ae3f67f2df4a57a53cdb2d0efc89bde83e8bf5
+    component_hash: 4a918e55eb33c3c4c94657875f5e52dc87ac2d286eadc48a9daa6543400771f6
     dependencies:
     - name: idf
       version: '>=5.3'
@@ -102,7 +102,7 @@ dependencies:
       git: https://github.com/anyasabo/dragon-core.git
       path: components/dc_prusa
       type: git
-    version: 0e6ad9a60e688d00e39cc47614f02d605ebc5591
+    version: 0b2368c779e871054c4b792771316446ef686156
   dc_source:
     component_hash: c124358f61bb7a775679ef74016ced0e8aafb7bd06883b8da1e9e38942f20001
     dependencies:
@@ -112,7 +112,7 @@ dependencies:
       git: https://github.com/anyasabo/dragon-core.git
       path: components/dc_source
       type: git
-    version: 0e6ad9a60e688d00e39cc47614f02d605ebc5591
+    version: 0b2368c779e871054c4b792771316446ef686156
   dc_syslog:
     component_hash: 538c4c58ef7c97761bc570dfbc10a9fbf2dbb5f991bf82c511015fc8dbaaca40
     dependencies:
@@ -122,7 +122,7 @@ dependencies:
       git: https://github.com/anyasabo/dragon-core.git
       path: components/dc_syslog
       type: git
-    version: 0e6ad9a60e688d00e39cc47614f02d605ebc5591
+    version: 0b2368c779e871054c4b792771316446ef686156
   dc_time:
     component_hash: 76296fa92bb78fad3b266d83127ca937b076447a4dbd062047e06b727bccc9d1
     dependencies:
@@ -132,9 +132,9 @@ dependencies:
       git: https://github.com/anyasabo/dragon-core.git
       path: components/dc_time
       type: git
-    version: 0e6ad9a60e688d00e39cc47614f02d605ebc5591
+    version: 0b2368c779e871054c4b792771316446ef686156
   dc_wifi:
-    component_hash: 3de386c12513fdd91f956fa2783946bc8a2112c3aef002bde856e3407860a03c
+    component_hash: c7ea3ac57a808eaacaf2920ef29b5fdfd2b369aba3f3651ea4e7f23a9d661568
     dependencies:
     - name: idf
       version: '>=5.3'
@@ -144,7 +144,7 @@ dependencies:
       git: https://github.com/anyasabo/dragon-core.git
       path: components/dc_wifi
       type: git
-    version: 0e6ad9a60e688d00e39cc47614f02d605ebc5591
+    version: 0b2368c779e871054c4b792771316446ef686156
   espressif/cjson:
     component_hash: e788323270d90738662d66fffa910bfe1fba019bba087f01557e70c40485b469
     dependencies:
@@ -203,6 +203,6 @@ direct_dependencies:
 - dc_time
 - dc_wifi
 - espressif/cjson
-manifest_hash: 2829fca64dc4758ace213dfe5279c3e04d4595e844306d502c52650c2ff2af86
+manifest_hash: be054d7b6ddd9c1669f44474cf5dfde539490360d0cacf4c41832828df2ab289
 target: esp32c3
 version: 3.0.0

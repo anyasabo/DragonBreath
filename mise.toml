@@ -76,15 +76,15 @@ run = "sh tests/run_coverage.sh"
 
 [tasks.check]
 description = "Run the static checks"
-depends = ["check:openapi", "check:api-v2", "check:workflows", "check:cppcheck"]
+depends = ["check:openapi", "check:portal", "check:workflows", "check:cppcheck"]
 
 [tasks."check:openapi"]
 description = "Check api/openapi.yaml: the routes, the Redocly lint and oasdiff breaking"
 run = "sh tests/check_openapi.sh"
 
-[tasks."check:api-v2"]
-description = "Check the API v2 contract and the dashboard ownership"
-run = "sh tests/check_api_v2_contract.sh"
+[tasks."check:portal"]
+description = "Check the static contract of the product portal (needs managed_components/ of a build)"
+run = "sh tests/check_portal_contract.sh"
 
 [tasks."check:workflows"]
 description = "Check that CI calls only tasks and pins each action by SHA"

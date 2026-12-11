@@ -11,6 +11,6 @@
 // point).
 esp_err_t db_ui_page_get(httpd_req_t *req, void *ctx);
 
-// Register GET /next (the address of the page before R1, for old links and bookmarks) and
-// GET /classic (the old page of dc_ui, until R3 removes it).
+// Register GET /next (the address of the page before R1, for old links and bookmarks). R3
+// removed GET /classic, the old page of dc_ui.
 esp_err_t db_ui_register(httpd_handle_t server);

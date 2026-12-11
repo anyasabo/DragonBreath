@@ -10,6 +10,8 @@ does two checks:
    FreeRTOS/NVS/flash call or malloc, or that calls through a function pointer.
    In CI mode (--ci), it fails if an entry is not in the allowlist, or if it
    has more call sites than the allowlist count.
+   In CI mode, it also fails if the symbol table has a symbol of
+   FORBIDDEN_SYMBOLS, for example the old page of dc_ui.
 2. Worst-case stack. If the build used -fstack-usage (cmake -DDB_STACK_USAGE=ON),
    it adds the frame sizes along the deepest path from each task entry.
    Recursion, indirect calls and functions with no .su data make the result a
@@ -69,6 +71,12 @@ CATEGORIES = [
         r"^(malloc|calloc|realloc|free|_malloc_r|_calloc_r|_realloc_r|_free_r|"
         r"heap_caps_(malloc|calloc|realloc|aligned_alloc|free)\w*|pvPortMalloc|vPortFree|strdup|strndup)$")),
 ]
+
+# Symbols that must not be in the image. --ci fails if the symbol table has one.
+FORBIDDEN_SYMBOLS = {
+    # The old page of dragon-core dc_ui. R3 of docs/ui-roadmap.md removed it from the image.
+    "_binary_dc_ui_app_html_gz_start": "the old page of dc_ui (roadmap R3)",
+}
 
 FUNC_RE = re.compile(r"^([0-9a-f]+) <([^>]+)>:$")
 # "jal 42032eea <esp_task_wdt_add>", "j 42008c50 <x>", "jalr 976(ra) # 40387db0 <x>",
@@ -132,6 +140,16 @@ class Graph:
 
     def known(self, name):
         return name in self.calls or name in self.indirect
+
+
+def forbidden_symbols(symtab_lines):
+    """Returns the names of FORBIDDEN_SYMBOLS in the output of objdump -t."""
+    found = set()
+    for line in symtab_lines:
+        fields = line.split()
+        if len(fields) >= 4 and fields[-1] in FORBIDDEN_SYMBOLS:
+            found.add(fields[-1])
+    return sorted(found)
 
 
 def categorize(name):
@@ -372,6 +390,13 @@ def main(argv=None):
                 if args.paths:
                     print("          via " + " > ".join(path))
 
+    forbidden = []
+    if args.ci:
+        symtab = subprocess.run([objdump, "-t", args.elf], check=True, capture_output=True, text=True).stdout
+        forbidden = forbidden_symbols(symtab.splitlines())
+        for name in forbidden:
+            print("\nelf_check: the ELF has the symbol %s: %s" % (name, FORBIDDEN_SYMBOLS[name]), file=sys.stderr)
+
     if args.ci and new:
         print("\nelf_check: %d hot-path call(s) not in %s, or more call sites:" % (len(new), args.allowlist),
               file=sys.stderr)
@@ -379,7 +404,7 @@ def main(argv=None):
             print("  %s %s %d (allowed %d)" % (caller, callee, n, was), file=sys.stderr)
         print("Remove the call from the control path, or add it to the allowlist with a reason.", file=sys.stderr)
         return 1
-    return 0
+    return 1 if forbidden else 0
 
 
 if __name__ == "__main__":

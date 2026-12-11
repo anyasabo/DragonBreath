@@ -1,6 +1,6 @@
 #!/bin/sh
-# Host test of components/db_ui/db_ui.c (tests/db_ui_host_test.c): the routes of the new page
-# and of the classic page (roadmap R1).
+# Host test of components/db_ui/db_ui.c (tests/db_ui_host_test.c): the routes of the page
+# (roadmap R1 and R3).
 set -eu
 
 root="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"

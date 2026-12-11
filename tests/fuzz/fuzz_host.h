@@ -82,7 +82,7 @@ const fuzz_route_t *fuzz_find_route(httpd_method_t method, const char *uri);
 const fuzz_route_t *fuzz_match_route(httpd_method_t method, const char *uri);
 
 // Check that the code under test registered exactly these routes, for example
-// "GET /api/v2/info". A missing route makes a fuzzer that tests nothing.
+// "GET /api/v3/info". A missing route makes a fuzzer that tests nothing.
 void fuzz_check_routes(const char *const *routes, size_t count);
 
 // The most time that one body read can hold the httpd task: the time that the

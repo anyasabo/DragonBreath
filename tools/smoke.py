@@ -8,12 +8,13 @@ Run it after an OTA install, with a person at the heater:
 Steps (see docs/SMOKE_TEST.md):
   1  read-only: token, state, settings, /metrics (if the firmware has it)
   2  heat on/off at a low target, relay on, then OFF within about 1 s
-  3  comms watchdog: stop the lease heartbeat and check the latched trip
+  3  device deadline: a heat run has a device deadline that counts down
   4  persistence: reboot, check the fault is still latched, then clear it
   5  panic-off: hold a front-panel button 2 s while it heats
 
-API v3 has no lease (docs/ui-roadmap.md, D21). Thus step 3 sends the v2 power_on
-with a lease and the v2 heartbeat. All other requests use v3.
+API v3 has no lease and no heartbeat (docs/ui-roadmap.md, D21). Each heat run ends at
+a device deadline. Step 3 checks that deadline. The comms watchdog still stops a lease
+of Home Assistant or Klipper MQTT, but this tool uses only HTTP and cannot test it.
 
 The tool asks before each step that heats or changes a setting. While a heat run
 can be active, the tool is "armed": each exit path sends OFF and checks that the
@@ -34,23 +35,21 @@ import uuid
 MAX_TARGET_C = 50.0          # hard ceiling of this tool, below the firmware 70 C cap
 MIN_TARGET_C = 30.0          # firmware minimum mode target
 POLL_S = 0.25
-HEAT_HOURS = 1               # the device deadline of a heat run of steps 2 and 5
+HEAT_HOURS = 1               # the device deadline of a heat run of steps 2, 3 and 5
+DEADLINE_TOLERANCE_S = 2.0   # step 3: the allowed error of run.remaining_s (whole seconds, poll time)
 ACTOR = {"kind": "web", "id": "smoke-test"}
-# safety.code of a lease trip: pb_policy latches it with pb_heater_emergency_off().
-# link_lost is the comms check of the heater. A persisted latch keeps its code over a reboot.
-TRIP_CODES = ("emergency", "link_lost")
 REQUIRED_METRICS = (
     "dragonbreath_build_info", "dragonbreath_uptime_seconds",
     "dragonbreath_temperature_celsius", "dragonbreath_sensor_status",
     "dragonbreath_heater_relay_on", "dragonbreath_fault_latched", "dragonbreath_mode",
 )
-STEP_NAMES = {1: "read-only", 2: "heat on/off", 3: "comms watchdog",
+STEP_NAMES = {1: "read-only", 2: "heat on/off", 3: "device deadline",
               4: "persistence", 5: "panic-off"}
 ROLLBACK = ("Do not keep this firmware: roll back in Settings > Device of the page (install the "
             "previous release, or Boot the other slot). See docs/SMOKE_TEST.md.")
 STEP_ACTIONS = {
     1: "Fix the cause above before a heat test. If a sensor reads wrong, do not keep this firmware.",
-    2: ROLLBACK, 3: ROLLBACK + " Check comms_timeout_s in the Safety settings.",
+    2: ROLLBACK, 3: ROLLBACK + " Without a device deadline, a heat run does not stop if its controller stops.",
     4: ROLLBACK, 5: ROLLBACK,
 }
 ERRORS = {
@@ -58,7 +57,6 @@ ERRORS = {
     "revision_conflict": "the device state changed (another controller or a button); nothing was done",
     "fault_latched": "a fault is latched; clear it first",
     "inhibited": "heat is inhibited until a reboot",
-    "stale_lease": "the lease is not valid any more",
     "persist_failed": "the device could not save to NVS; the fault stays latched",
     "heater_active": "the heater is on, so the device refuses",
     "invalid_command": "the device rejected the request as invalid",
@@ -138,18 +136,6 @@ class Client:
             body["expected_revision"] = revision
         return self.request("POST", "/api/v3/command", body, auth=True)
 
-    def power_on_lease(self, revision, target_c):
-        """The v2 power_on with a lease: only for the comms watchdog of step 3."""
-        body = {"api_version": 2, "request_id": uuid.uuid4().hex, "actor": ACTOR,
-                "expected_revision": revision, "command": {"name": "power_on", "target_c": target_c}}
-        return self.request("POST", "/api/v2/command", body, auth=True)
-
-    def heartbeat(self, lease_id):
-        return self.request("POST", "/api/v2/heartbeat",
-                            {"api_version": 2, "lease_id": lease_id}, auth=True)
-
-    def set_settings(self, **values):
-        return self.request("PATCH", "/api/v3/settings", values, auth=True)
 
 
 def parse_metrics(text):
@@ -197,10 +183,6 @@ class Smoke:
         self.c = Client(args.host, args.token)
         self.armed = False          # a heat run can be active: every exit path sends OFF
         self.alarmed = False        # the mains warning was given
-        self.lease, self.next_beat, self.beat_period = None, 0.0, 2.0
-        self.beats, self.last_beat = 0, None
-        self.trip_latched = False   # this run latched a lease/link trip (step 3)
-        self.restore_pending = None # comms_timeout_s value to restore, set before the change is sent
         self.results = []           # (label, PASS/FAIL/SKIP, note, action)
 
     def add(self, label, status, note, action=None):
@@ -216,30 +198,11 @@ class Smoke:
         if self.ask(f"\n{text}\nContinue? [y/N] ") not in ("y", "yes"):
             raise Skip("declined by the operator")
 
-    # ---- lease heartbeat, sent from the poll loop of the main thread ----------
-
-    def beat(self):
-        """Refresh the lease when it is due. Never raises. A stuck main loop lets the lease expire."""
-        if not self.lease or time.monotonic() < self.next_beat:
-            return
-        sent = time.monotonic()
-        self.next_beat = sent + self.beat_period
-        try:
-            status, data = self.c.heartbeat(self.lease)
-        except (OSError, Fail):
-            return                  # one lost heartbeat is not fatal
-        if status == 200 and data.get("ok"):
-            self.beats, self.last_beat = self.beats + 1, sent
-        else:
-            print(f"  heartbeat {explain('heartbeat', status, data)}")
-            self.lease = None
-
     def poll(self, cond, timeout, period=POLL_S):
-        """Poll /state (and heartbeat) until cond(state). Return (state, seconds) or (last state, None)."""
+        """Poll /state until cond(state). Return (state, seconds) or (last state, None)."""
         t0 = time.monotonic()
         st = None
         while True:
-            self.beat()
             try:
                 st = self.c.state()
             except (OSError, Fail):
@@ -259,7 +222,6 @@ class Smoke:
     def off_and_verify(self, window):
         """Send OFF, then poll for relay off and mode off. Never raises. Return (state, seconds or None)."""
         t0 = time.monotonic()
-        self.lease = None
         for _ in range(3):
             try:
                 status, _ = self.c.command("off")
@@ -338,55 +300,26 @@ class Smoke:
         return st
 
     @contextlib.contextmanager
-    def heating(self, text, setup=None, cleanup=None, lease_ttl=None):
-        """precheck -> confirm -> [setup] -> heat at the precheck revision -> body -> OFF -> [cleanup].
-
-        lease_ttl (step 3): send the v2 power_on with a lease of this TTL in seconds, in
-        place of the v3 heat. cleanup runs in its own finally, also if setup or the OFF is
-        interrupted."""
+    def heating(self, text):
+        """precheck -> confirm -> heat at the precheck revision -> body -> OFF."""
         st = self.precheck()
         self.confirm(text)
         try:
-            with self._heat(st, setup, lease_ttl) as on:
-                yield on
-        finally:
-            if cleanup:
-                cleanup()
-
-    @contextlib.contextmanager
-    def _heat(self, st, setup, lease_ttl):
-        name = "heat" if lease_ttl is None else "power_on"
-        try:
-            if setup:
-                setup()
             self.armed = True       # from here, an unknown result can mean heat
             t_sent = time.monotonic()
             try:
-                if lease_ttl is None:
-                    status, r = self.c.command("heat", st["revision"], target_c=self.a.target,
-                                               hours=HEAT_HOURS)
-                else:
-                    status, r = self.c.power_on_lease(st["revision"], self.a.target)
+                status, r = self.c.command("heat", st["revision"], target_c=self.a.target,
+                                           hours=HEAT_HOURS)
             except NetError as e:
-                raise Fail(f"no answer to {name} ({e})") from e
+                raise Fail(f"no answer to heat ({e})") from e
             except Fail:
                 self.armed = False  # auth rejected: definitely no heat
                 raise
-            if status != 200 or (lease_ttl is not None and not r.get("ok")):
+            if status != 200:
                 self.armed = False  # definite rejection: no heat, no OFF needed
-                raise Fail(explain(name, status, r), "Run the step again.")
-            if lease_ttl is None:
-                yield {"t_sent": t_sent}
-                return
-            lease = r.get("lease_id")
-            if not isinstance(lease, str) or len(lease) != 32:
-                raise Fail("power_on response has no 32-character lease_id")
-            self.lease, self.beats, self.last_beat = lease, 0, None
-            self.beat_period = min(2.0, lease_ttl / 4)
-            self.next_beat = t_sent + self.beat_period
-            yield {"t_sent": t_sent, "ttl": lease_ttl, "lease": lease}
+                raise Fail(explain("heat", status, r), "Run the step again.")
+            yield {"t_sent": t_sent}
         finally:
-            self.lease = None
             self.safe_off()
 
     def wait_relay_on(self):
@@ -415,7 +348,6 @@ class Smoke:
         st = self.c.state()
         if st["safety"]["fault_latched"] or st["mode"] != "off":
             raise Fail(f"the fault did not clear: {st['safety']['code']}, mode {st['mode']}")
-        self.trip_latched = False
 
     # ---- steps ---------------------------------------------------------------
 
@@ -470,66 +402,38 @@ class Smoke:
                 raise Fail(f"relay or mode not off {self.a.off_deadline:.1f} s after OFF")
             return f"relay off {dt:.2f} s after OFF"
 
-    def restore_comms(self):
-        """Restore comms_timeout_s if a change is pending. Never raises, except on an interrupt."""
-        value = self.restore_pending
-        if value is None:
-            return
-        for _ in range(3):
-            try:
-                status, r = self.c.set_settings(comms_timeout_s=value)
-                if status == 200 and comms_s(r) == value:
-                    self.restore_pending = None
-                    print(f"  comms_timeout_s restored to {value}")
-                    return
-            except (OSError, Fail, KeyError, TypeError):
-                pass
-            time.sleep(0.5)
-        self.restore_pending = None
-        self.add("comms_timeout_s restore", "FAIL", f"could not set comms_timeout_s back to {value}",
-                 f"Set comms_timeout_s to {value} s in the Safety settings.")
-
     def step3(self):
-        settings = self.c.settings()
-        orig, ttl = comms_s(settings), settings["comms_timeout_s"]["min"]
-
-        def setup():
-            self.restore_pending = orig      # registered before the change is sent
-            status, r = self.c.set_settings(comms_timeout_s=ttl)
-            if status != 200 or comms_s(r) != ttl:
-                raise Fail(f"could not set comms_timeout_s={ttl}: {explain('the setting', status, r)}")
-
-        with self.heating(f"Step 3 HEATS and CHANGES A SETTING: comms_timeout_s {orig} -> {ttl}, "
-                          f"power_on (API v2, with a lease) at {self.a.target:.0f} C, then stop the "
-                          f"heartbeat. The watchdog must latch a fault in about {ttl} s. The tool "
-                          f"restores comms_timeout_s={orig}.",
-                          setup, self.restore_comms, lease_ttl=ttl):
+        full = HEAT_HOURS * 3600
+        with self.heating(f"Step 3 HEATS: heat at {self.a.target:.0f} C for {HEAT_HOURS} hour, "
+                          "check the device deadline of the run, then OFF.") as on:
             self.wait_relay_on()
-            self.poll(lambda s: self.beats >= 1, 3 * self.beat_period)
-            t_ref = self.last_beat
-            if not self.beats or t_ref is None:
-                raise Fail("no heartbeat was accepted")
-            self.lease = None
-            print(f"  heartbeat stopped after {self.beats} beats; waiting for the trip")
-            st, _ = self.poll(lambda s: s["safety"]["fault_latched"],
-                              ttl + self.a.trip_margin + 2 - (time.monotonic() - t_ref))
-            dt = time.monotonic() - t_ref
-            if st is None or not st["safety"]["fault_latched"]:
-                raise Fail(f"no fault latched {dt:.1f} s after the last heartbeat")
-            code = st["safety"]["code"]
-            if code not in TRIP_CODES:
-                raise Fail(f"the fault is not a comms or lease loss: {code}")
-            self.trip_latched = True
-            if st["heater"]["output"] or st["mode"] != "off":
-                raise Fail(f"after the trip: relay on={st['heater']['output']}, mode {st['mode']}")
-            if not ttl - 0.25 <= dt <= ttl + self.a.trip_margin:
-                raise Fail(f"trip after {dt:.1f} s, expected {ttl:.0f} s (+{self.a.trip_margin:.1f} s)")
-            return f"tripped after {dt:.1f} s ({code})"
+            st, t1 = self.c.state(), time.monotonic()
+            run = st.get("run") or {}
+            first, next_mode = run.get("remaining_s"), run.get("next_mode")
+            if not isinstance(first, int):
+                raise Fail(f"the heat run has no device deadline: run.remaining_s is {first!r}")
+            if next_mode != "off":
+                raise Fail(f"run.next_mode is {next_mode!r}, expected 'off'")
+            low = full - (t1 - on["t_sent"]) - DEADLINE_TOLERANCE_S
+            if not low <= first <= full:
+                raise Fail(f"run.remaining_s is {first} s, expected {low:.0f}-{full} s")
+            time.sleep(2.0)
+            st, t2 = self.c.state(), time.monotonic()
+            second = (st.get("run") or {}).get("remaining_s")
+            if not isinstance(second, int):
+                raise Fail(f"run.remaining_s is {second!r} on the second read")
+            fell, elapsed = first - second, t2 - t1
+            if abs(fell - elapsed) > DEADLINE_TOLERANCE_S:
+                raise Fail(f"run.remaining_s fell by {fell} s in {elapsed:.1f} s: it does not count down")
+            _, dt = self.off_and_verify(self.a.off_deadline)
+            if dt is None:
+                raise Fail(f"relay or mode not off {self.a.off_deadline:.1f} s after OFF")
+            return f"deadline in {second} s, counts down ({fell} s in {elapsed:.1f} s), relay off {dt:.2f} s after OFF"
 
     def step4(self):
         st = self.c.state()
         if not st["safety"]["fault_latched"]:
-            raise Skip("no fault is latched (run step 3 first)")
+            raise Skip("no fault is latched: step 4 needs one (for example an earlier fault, with --allow-fault)")
         boot, code = st["boot_id"], st["safety"]["code"]
         answer = self.ask(f"\nStep 4: fault latched ({code}). Power-cycle the heater now "
                           "(unplug it for 10 s), then press Enter.\nOr type 'r' to restart "
@@ -552,9 +456,9 @@ class Smoke:
             raise Fail("the fault is NOT latched after the reboot")
         if st["mode"] != "off" or st["heater"]["output"]:
             raise Fail(f"after the reboot: mode {st['mode']}, relay on={st['heater']['output']}")
-        ours = self.trip_latched and after in TRIP_CODES
-        if not ours and self.ask(f"\nThis run did not cause the fault ({after}). "
-                                 "Clear it? [y/N] ") not in ("y", "yes"):
+        # No step of this tool latches a fault that persists, so ask before the clear.
+        if self.ask(f"\nThis run did not cause the fault ({after}). "
+                    "Clear it? [y/N] ") not in ("y", "yes"):
             return f"latched after the reboot ({after}), left latched"
         self.clear_fault()
         return f"latched after the reboot ({after}), cleared"
@@ -594,13 +498,6 @@ class Smoke:
             if n == 1 and status == "FAIL":
                 print("Step 1 failed: the other steps are not run.")
                 break
-        if self.trip_latched and 4 not in steps:
-            print("\nThe watchdog fault from step 3 is still latched. Clearing it.")
-            try:
-                self.clear_fault()
-            except (Fail, OSError) as e:
-                self.add("fault clear", "FAIL", f"could not clear the step 3 fault: {e}",
-                         "Clear the fault on the dashboard.")
 
 
 def parse_args(argv):
@@ -615,7 +512,6 @@ def parse_args(argv):
     p.add_argument("--heat-timeout", type=float, default=30.0, help="seconds to wait for relay on")
     p.add_argument("--off-deadline", type=float, default=1.0, help="seconds from OFF to relay off")
     p.add_argument("--off-verify", type=float, default=3.0, help="seconds to confirm a cleanup OFF")
-    p.add_argument("--trip-margin", type=float, default=2.0, help="seconds allowed after the timeout")
     p.add_argument("--reboot-timeout", type=float, default=180.0)
     p.add_argument("--panic-timeout", type=float, default=60.0)
     a = p.parse_args(argv)
@@ -674,13 +570,6 @@ def main(argv=None, ask=input):
             smoke.mains_warning("the last OFF was interrupted")
         except Exception as e:  # noqa: BLE001 - last line of defence: always warn and print the summary
             smoke.mains_warning(f"the last OFF failed: {type(e).__name__}: {e}")
-        try:
-            smoke.restore_comms()
-        except (KeyboardInterrupt, Exception) as e:  # noqa: BLE001 - reported as a FAIL row below
-            print(f"  comms_timeout_s restore stopped: {type(e).__name__}")
-        if smoke.restore_pending is not None:
-            smoke.add("comms_timeout_s restore", "FAIL", "the restore was interrupted",
-                      f"Set comms_timeout_s to {smoke.restore_pending} s in the Safety settings.")
         for s, h in old.items():
             signal.signal(s, h)
     print_final_state(smoke)

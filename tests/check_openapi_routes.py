@@ -10,6 +10,7 @@
   404 route "/api/v3/*") is in the source.
 - /api/v1 (the portal routes of dragon-core, not generated): each registration in the
   source must be a path and a method of the document, and the reverse.
+- /api/v2: R3 of docs/ui-roadmap.md removed API v2. A registration of a /api/v2 path fails.
 - A registration is one line: { .uri = "...", .method = HTTP_X, ... }. A ".uri" line that
   does not have this form fails, so that the check never skips a route.
 - The handler budget: httpd.max_uri_handlers of db_portal.c and ROUTES_MAX of pb_httpd.c
@@ -33,6 +34,7 @@ METHODS = ("get", "put", "post", "delete", "patch", "options", "head")
 URI_LINE = re.compile(r'\.uri\s*=\s*"([^"]*)"')
 ROUTE = re.compile(r'\.uri\s*=\s*"([^"]*)"\s*,\s*\.method\s*=\s*HTTP_([A-Z]+)')
 V1 = "/api/v1/"
+V2 = "/api/v2/"
 V3 = "/api/v3/"
 
 
@@ -94,6 +96,8 @@ def main(argv=None):
     for m, u in sorted(r for r in everything if r[1].startswith(V3) and "*" not in r[1]):
         errors.append(f"{m} {u}: registered by hand. Add it to {openapi.name}: the build "
                       "generates the /api/v3 route table (tools/gen_api_v3.py)")
+    for m, u in sorted(r for r in everything if r[1].startswith(V2)):
+        errors.append(f"{m} {u}: R3 removed API v2. Add the route to /api/v3 in {openapi.name}")
     source = {(m, u) for m, u in everything if u.startswith(V1) and "*" not in u}
     doc = {(m, u) for m, u in doc_all if u.startswith(V1)}
     for m, u in sorted(source - doc, key=lambda r: (r[1], r[0])):

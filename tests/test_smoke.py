@@ -4,19 +4,19 @@ Run: python3 -m unittest tests/test_smoke.py
 
 The mock follows components/pb_httpd and pb_policy: auth (token or any non-empty
 header), request ids, expected revisions, a 500 ms control tick that a command wakes,
-the latched watchdog trip, the persisted fault over a reboot (with ~2 s offline),
-panic-off and the clear_fault errors. The state documents start from the fixture
-api/fixtures/state/off.json, so they have the shape of the contract.
+the device deadline of a heat run (run.remaining_s counts down), the persisted fault
+over a reboot (with ~2 s offline), panic-off and the clear_fault errors. The state
+documents start from the fixture api/fixtures/state/off.json, so they have the shape
+of the contract.
 
-API v3 has no lease (D21). Step 3 tests the lease watchdog, so the mock also has the
-v2 power_on with a 32-character lease and the v2 heartbeat. The lease TTL is
-comms_timeout_s (minimum 10 s). The tool must send no other v2 request.
+API v3 has no lease and no heartbeat (D21). The tool must send no v2 request.
 """
 import contextlib
 import copy
 import importlib.util
 import io
 import json
+import math
 import os
 import pathlib
 import signal
@@ -37,8 +37,6 @@ SPEC.loader.exec_module(smoke)
 TOKEN = "tok"
 TICK_S = 0.5
 STATE_FIXTURE = json.loads((ROOT / "api" / "fixtures" / "state" / "off.json").read_text())
-# The requests that the tool sends to v2: only the lease of step 3.
-V2_LEASE_PATHS = {"/api/v2/command", "/api/v2/heartbeat"}
 
 
 class MockDevice:
@@ -54,24 +52,28 @@ class MockDevice:
         self.chamber, self.chamber_status = 25.0, "ok"
         self.fault, self.code, self.persisted = False, "none", False
         self.inhibited, self.persist_fail = False, False
-        self.lease, self.deadline, self.run_s = None, 0.0, 0
-        self.comms_s, self.comms_min = 300, 10
+        self.run_end = None            # time.monotonic() at the device deadline of a heat run
+        self.deadline_bug = None       # None, "null" (no remaining_s) or "frozen" (no countdown)
+        self.comms_s = 300
         self.metrics = True
         self.down_until = 0.0
-        self.broken_watchdog = False   # a firmware that never trips
         self.relay_stuck = False       # a relay that stays on after OFF
         self.cut_next = set()          # apply these commands, then cut the response
         self.garbage_state = 0         # this many GET /state answers are a 200 with an HTML body
         self.owner = None
-        self.settings_fail_after = None
         self.panic_after = None        # seconds after relay on, then a button panic-off
         self.on_since = 0.0
         self.commands = []
         self.paths = []                # (method, path) of each request
         self.bodies = []               # the JSON body of each v3 command
 
-    def lease_active(self):
-        return self.lease is not None and time.monotonic() < self.deadline
+    def remaining_s(self):
+        """run.remaining_s of pb_api_v3_json.c: whole seconds to the deadline, at least 1."""
+        if self.run_end is None or self.deadline_bug == "null":
+            return None
+        if self.deadline_bug == "frozen":
+            return 3600
+        return max(1, math.ceil(self.run_end - time.monotonic()))
 
     def snapshot(self):
         st = copy.deepcopy(STATE_FIXTURE)
@@ -80,7 +82,8 @@ class MockDevice:
         # pb_api_v3_json.c sends a temperature with one decimal.
         st["target"].update(requested_c=round(self.target, 1), effective_c=round(self.target, 1),
                             maximum_c=70.0)
-        st["run"] = ({"remaining_s": self.run_s, "next_mode": "off"} if self.mode == "heat" and self.run_s
+        remaining = self.remaining_s() if self.mode == "heat" else None
+        st["run"] = ({"remaining_s": remaining, "next_mode": "off"} if remaining is not None
                      else {"remaining_s": None, "next_mode": None})
         st["heater"].update(demand=heating, output=self.output, duty=1.0 if self.output else 0.0)
         st["sensors"]["chamber"] = {"temperature_c": self.chamber if self.chamber_status == "ok" else None,
@@ -91,7 +94,7 @@ class MockDevice:
         return st
 
     def _off(self):
-        self.mode, self.target, self.lease, self.run_s = "off", 0.0, None, 0
+        self.mode, self.target, self.run_end = "off", 0.0, None
         self.rev += 1
         self.wake.set()
 
@@ -102,9 +105,8 @@ class MockDevice:
     def tick(self):
         with self.lock:
             now = time.monotonic()
-            if (self.mode == "heat" and self.lease and now >= self.deadline
-                    and not self.broken_watchdog):
-                self.latch("emergency", persist=True)   # pb_heater_emergency_off()
+            if self.mode == "heat" and self.run_end is not None and now >= self.run_end:
+                self._off()                              # the device deadline of the run
             if self.panic_after is not None and self.output and now - self.on_since >= self.panic_after:
                 self.panic_after = None
                 self.latch("panic_off", persist=False)
@@ -117,7 +119,7 @@ class MockDevice:
         with self.lock:
             self.down_until = time.monotonic() + 2.0
             self.boot_id = uuid.uuid4().hex
-            self.mode, self.target, self.output, self.lease, self.run_s = "off", 0.0, False, None, 0
+            self.mode, self.target, self.output, self.run_end = "off", 0.0, False, None
             self.inhibited = False
             if not (self.fault and self.persisted):
                 self.fault, self.code = False, "none"
@@ -168,7 +170,9 @@ class MockDevice:
                 return 409, {"error": "inhibited"}
             if self.fault:
                 return 409, {"error": "fault_latched"}
-            self.mode, self.target, self.run_s = "heat", float(cmd["target_c"]), hours * 3600
+            self.mode, self.target = "heat", float(cmd["target_c"])
+            self.run_end = time.monotonic() + hours * 3600
+            self.owner = actor["id"]
             self.rev += 1
             self.wake.set()
         elif name == "clear_fault":
@@ -182,41 +186,10 @@ class MockDevice:
             return 400, {"error": "invalid_command"}
         return 200, {"request_id": rid, "state": self.snapshot()}
 
-    def command_v2(self, body):
-        """POST /api/v2/command: only power_on with a lease (step 3)."""
-        rid, actor, cmd = body.get("request_id"), body.get("actor") or {}, body.get("command") or {}
-        if body.get("api_version") != 2 or not rid or not actor.get("id") or cmd.get("name") != "power_on":
-            return 400, {"ok": False, "error": "invalid_command"}
-        self.commands.append("power_on")
-        if body.get("expected_revision") != self.rev:
-            return 409, {"ok": False, "error": "revision_conflict"}
-        if not isinstance(cmd.get("target_c"), (int, float)) or cmd["target_c"] < 30:
-            return 400, {"ok": False, "error": "invalid_command"}
-        if self.fault or self.inhibited:
-            return 409, {"ok": False, "error": "fault_latched"}
-        self.mode, self.target, self.run_s = "heat", float(cmd["target_c"]), 0
-        self.lease = uuid.uuid4().hex
-        self.owner = actor["id"]
-        self.deadline = time.monotonic() + self.comms_s
-        self.rev += 1
-        self.wake.set()
-        return 200, {"ok": True, "request_id": rid, "lease_id": self.lease}
-
-    def heartbeat(self, body):
-        lease = body.get("lease_id")
-        if body.get("api_version") != 2 or not isinstance(lease, str) or len(lease) != 32:
-            return 400, {"ok": False, "error": "invalid_command"}
-        now = time.monotonic()
-        if lease != self.lease or self.mode != "heat" or now >= self.deadline:
-            return 409, {"ok": False, "error": "stale_lease"}
-        self.deadline = now + self.comms_s
-        return 200, {"ok": True, "expires_in_ms": self.comms_s * 1000, "state_revision": self.rev}
-
     def settings(self):
         return {"api_version": 3,
                 "max_target_c": {"value": 70.0, "min": 30.0, "max": 70.0, "default": 70.0},
-                "comms_timeout_s": {"value": self.comms_s, "min": self.comms_min, "max": 300,
-                                    "default": 300}}
+                "comms_timeout_s": {"value": self.comms_s, "min": 10, "max": 300, "default": 300}}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -264,48 +237,19 @@ class Handler(BaseHTTPRequestHandler):
         n = int(self.headers.get("Content-Length") or 0)
         return self.rfile.read(n) if n else b""
 
-    def do_PATCH(self):
-        dev = self.server.dev
-        raw = self.body()
-        if self.offline():
-            return
-        if not dev.auth_ok(self.headers.get("X-DragonBreath-Auth")):
-            return self.send(403, {"error": "auth_failed"})
-        with dev.lock:
-            dev.paths.append(("PATCH", self.path))
-            if self.path != "/api/v3/settings":
-                return self.send(404, {"error": "not_found"})
-            if dev.settings_fail_after is not None:
-                if dev.settings_fail_after <= 0:
-                    return self.send(500, {"error": "persist_failed"})
-                dev.settings_fail_after -= 1
-            body = json.loads(raw or b"{}")
-            value = body.get("comms_timeout_s")
-            if set(body) != {"comms_timeout_s"} or not isinstance(value, int):
-                return self.send(400, {"error": "invalid_setting"})
-            if not dev.comms_min <= value <= 300:
-                return self.send(400, {"error": "invalid_setting", "field": "comms_timeout_s"})
-            dev.comms_s = value
-            self.send(200, dev.settings())
-
     def do_POST(self):
         dev = self.server.dev
         raw = self.body()
         if self.offline():
             return
         url = urllib.parse.urlsplit(self.path)
-        v3 = url.path.startswith("/api/v3/")
         if not dev.auth_ok(self.headers.get("X-DragonBreath-Auth")):
-            return self.send(403, {"error": "auth_failed"} if v3 else {"ok": False, "error": "auth_failed"})
+            return self.send(403, {"error": "auth_failed"})
         reboot = cut = False
         with dev.lock:
             dev.paths.append(("POST", url.path))
             if url.path == "/api/v3/command":
                 status, out = dev.command(json.loads(raw or b"{}"))
-            elif url.path == "/api/v2/command":
-                status, out = dev.command_v2(json.loads(raw or b"{}"))
-            elif url.path == "/api/v2/heartbeat":
-                status, out = dev.heartbeat(json.loads(raw or b"{}"))
             elif url.path == "/api/v3/device/restart":
                 if dev.mode != "off" or dev.output:
                     status, out = 409, {"error": "heater_active"}
@@ -357,14 +301,14 @@ class SmokeTest(unittest.TestCase):
             code = smoke.main([host, "--token", token, *args], ask=ask)
         return code, out.getvalue()
 
-    def assert_safe_end(self, comms_s=300):
+    def assert_safe_end(self):
         time.sleep(0.1)
         self.assertEqual(self.dev.mode, "off")
         self.assertFalse(self.dev.output)
-        self.assertEqual(self.dev.comms_s, comms_s)
 
-    def v2_paths(self):
-        return {p for _, p in self.dev.paths if p.startswith("/api/v2/")}
+    def old_paths(self):
+        """The requests to API v2 or to the old /settings route."""
+        return {p for _, p in self.dev.paths if p.startswith("/api/v2/") or p.split("?")[0] == "/settings"}
 
     def test_full_run_passes(self):
         def answer(prompt):   # the "operator" holds a button in step 5
@@ -373,25 +317,27 @@ class SmokeTest(unittest.TestCase):
             return "r" if "Step 4" in prompt else "y"
         code, out = self.run_tool(answers=(answer,))
         self.assertEqual(code, 0, out)
-        for n in range(1, 6):
+        for n in (1, 2, 3, 5):
             self.assertRegex(out, rf"PASS\s+{n} ")
+        # No step latches a fault that persists, so step 4 has nothing to test.
+        self.assertRegex(out, r"SKIP\s+4 persistence: no fault is latched")
         self.assertIn("no fault latched", out)
         self.assertNotIn("mains", out)
         self.assertFalse(self.dev.fault)
         self.assert_safe_end()
-        self.assertEqual(self.v2_paths(), V2_LEASE_PATHS)
 
-    def test_only_step3_uses_api_v2(self):
+    def test_no_step_uses_api_v2_or_settings(self):
         def answer(prompt):
             if "Step 5" in prompt:
                 self.dev.panic_after = 0.3
             return "y"
-        code, out = self.run_tool("--steps", "1,2,5", answers=(answer,))
+        code, out = self.run_tool("--steps", "1,2,3,5", answers=(answer,))
         self.assertEqual(code, 0, out)
-        self.assertEqual(self.v2_paths(), set())
+        self.assertEqual(self.old_paths(), set())
         self.assertIn(("GET", "/api/v1/system/console"), self.dev.paths)
+        self.assertNotIn("PATCH", {m for m, _ in self.dev.paths})
         heat = [b for b in self.dev.bodies if b["command"]["name"] == "heat"]
-        self.assertEqual(len(heat), 2)
+        self.assertEqual(len(heat), 3)
         for b in heat:
             self.assertEqual(b["command"], {"name": "heat", "target_c": 40.0, "hours": 1})
             self.assertEqual(b["actor"], {"kind": "web", "id": "smoke-test"})
@@ -531,23 +477,35 @@ class SmokeTest(unittest.TestCase):
         self.assertRegex(out, r"FAIL\s+OFF check")
         self.assertIn("== Final device state ==\n  mode off  relay on=True", out)
 
-    def test_watchdog_that_never_trips_fails_and_cleans_up(self):
-        self.dev.broken_watchdog = True
-        code, out = self.run_tool("--steps", "3", "--trip-margin", "0.5")
-        self.assertEqual(code, 1)
-        self.assertIn("no fault latched", out)
-        self.assertIn("comms_timeout_s restored to 300", out)
+    def test_step3_checks_the_device_deadline(self):
+        code, out = self.run_tool("--steps", "3")
+        self.assertEqual(code, 0, out)
+        self.assertRegex(out, r"PASS\s+3 device deadline: deadline in 35\d\d s, counts down")
+        self.assertEqual(self.dev.commands, ["heat", "off"])
+        self.assertFalse(self.dev.fault)
         self.assert_safe_end()
 
-    def test_failed_restore_is_its_own_fail(self):
-        self.dev.settings_fail_after = 1
+    def test_step3_without_a_deadline_fails_and_ends_off(self):
+        self.dev.deadline_bug = "null"
         code, out = self.run_tool("--steps", "3")
         self.assertEqual(code, 1)
-        self.assertRegex(out, r"PASS\s+3 comms watchdog")
-        self.assertRegex(out, r"FAIL\s+comms_timeout_s restore")
-        self.assertIn("Safety settings", out)
-        self.assertFalse(self.dev.fault)     # step 3 alone clears its own trip
-        self.assert_safe_end(comms_s=10)
+        self.assertIn("the heat run has no device deadline", out)
+        self.assertIn("does not stop if its controller stops", out)
+        self.assertEqual(self.dev.commands, ["heat", "off"])
+        self.assert_safe_end()
+
+    def test_step3_deadline_that_does_not_count_down_fails(self):
+        self.dev.deadline_bug = "frozen"
+        code, out = self.run_tool("--steps", "3")
+        self.assertEqual(code, 1)
+        self.assertIn("it does not count down", out)
+        self.assert_safe_end()
+
+    def test_step4_needs_a_latched_fault(self):
+        code, out = self.run_tool("--steps", "4")
+        self.assertEqual(code, 0, out)
+        self.assertIn("step 4 needs one", out)
+        self.assertNotIn("step 3", out)
 
     def test_lost_persistence_fails(self):
         self.dev.latch("emergency", persist=False)
@@ -630,9 +588,9 @@ class SmokeTest(unittest.TestCase):
     def test_unknown_power_on_does_not_stop_another_controller(self):
         def other_takes_over(original, client, args, kwargs):
             with self.dev.lock:   # Klipper takes the heater; our request is lost
-                self.dev.command_v2({"api_version": 2, "request_id": "k1", "expected_revision": self.dev.rev,
-                                     "actor": {"kind": "klipper", "id": "u1-klippy"},
-                                     "command": {"name": "power_on", "target_c": 45}})
+                self.dev.command({"request_id": "k1", "expected_revision": self.dev.rev,
+                                  "actor": {"kind": "klipper", "id": "u1-klippy"},
+                                  "command": {"name": "heat", "target_c": 45, "hours": 2}})
             raise smoke.NetError("timed out")
         with self.patch_command(other_takes_over):
             code, out = self.run_tool("--steps", "2")
@@ -650,19 +608,11 @@ class SmokeTest(unittest.TestCase):
         self.assertNotIn("mains", out)
         self.assert_safe_end()
 
-    def test_interrupt_in_step3_restores_comms_ms(self):
+    def test_interrupt_in_step3_sends_off(self):
         with mock.patch.object(smoke.Smoke, "wait_relay_on", side_effect=KeyboardInterrupt):
             code, out = self.run_tool("--steps", "3")
         self.assertEqual(code, 1)
-        self.assertIn("comms_timeout_s restored to 300", out)
-        self.assert_safe_end()
-
-    def test_interrupt_during_step3_off_still_restores_comms_ms(self):
-        with mock.patch.object(smoke.Smoke, "wait_relay_on", side_effect=smoke.Fail("test")), \
-                self.interrupt_first_cleanup_off():
-            code, out = self.run_tool("--steps", "3")
-        self.assertEqual(code, 1)
-        self.assertIn("comms_timeout_s restored to 300", out)
+        self.assertEqual(self.dev.commands, ["heat", "off"])
         self.assert_safe_end()
 
     def test_malformed_state_answers_are_retried(self):

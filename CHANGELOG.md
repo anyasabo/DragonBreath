@@ -166,6 +166,16 @@ below into the GitHub Release notes.
   The README and the Windows recovery guide use `uv run`. A CI test checks that
   each script in `tools/` declares the packages that it imports.
 
+### Removed
+- **Breaking: API v2 and the old page are removed (roadmap R3).** These routes are removed: `/api/v2/*`, `/settings` and `/api/v2/presets`. The old page at `/classic` is also removed. Use API v3 (`api/openapi.yaml`, `docs/api.md`). A GET of a removed route now gets the web page (HTTP 200), and a POST gets HTTP 405. The image no longer has the page of dragon-core `dc_ui`.
+- **Breaking for the Klipper helper.** `dragonbreath-klipper` sends API v2 commands and the v2 heartbeat. Do not install this firmware before a helper release that uses API v3.
+- **Breaking for an embed in Fluidd or Mainsail.** The `/classic` page was the only page that allowed a frame. Until a setting for embedding comes (roadmap L1), an embed does not work.
+- **The Bambu discovery is now in API v3.** Use `POST /api/v3/bambu/scan` and `GET /api/v3/bambu/discovered`. The setup page uses the new routes.
+- **No HTTP route starts a lease now.** A v2 heat command with no hours started a lease. Each v3 heat and dry run has a device deadline. The comms watchdog still stops a lease of Home Assistant or Klipper MQTT.
+- **`/diag` reads API v3.** The page reads `/api/v3/info` and `/api/v3/events`. The CSV column of the safety reason has the v3 safety code.
+- **`tools/smoke.py` step 3 checks the device deadline.** It starts a timed heat run of 1 hour and checks that `run.remaining_s` decreases with the time. The step no longer changes settings. The tool cannot test the comms watchdog now. Thus step 4 has no fault of its own and skips in a full run. Step 4 now always asks before it clears a fault.
+- **The ELF check finds the old page.** `tools/elf_check.py --ci` fails on the symbol of the old page. `tests/check_portal_contract.sh` (`mise run check:portal`) replaces the API v2 contract check.
+
 ### Fixed
 - **A refused command showed "the heater did not answer", not the sign-in.** After a refusal (403 or 429), the handler returned `ESP_FAIL` with the request body unread. httpd then closed the socket, and lwIP sent a TCP reset. The browser dropped the answer (0 bytes). This occurred after each restart, because the sign-in sessions are in RAM. Now the route wrapper reads the unread rest of a body of at most 1536 bytes before httpd closes. It uses the limits of a body read and one 10 s deadline for the whole request. A larger body, a slow client or a closed socket still closes at once. The setup and update routes of dragon-core (`dc_portal`) still close at once. Each refusal now writes one log line: `auth: METHOD URI refused: REASON cookie=0|1`.
 - **A hazard trip on top of a RAM-only latch did not go to NVS.** If the PTC or

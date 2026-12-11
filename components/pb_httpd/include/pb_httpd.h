@@ -1,24 +1,14 @@
 // SPDX-License-Identifier: MIT
-// pb_httpd — authoritative DragonBreath HTTP/JSON API v2.
+// pb_httpd — the DragonBreath HTTP API: the routes of API v3 (pb_api_v3.c,
+// api/openapi.yaml) and GET /metrics (Prometheus text format, read-only).
+// R3 of docs/ui-roadmap.md removed API v2 and the old page.
 //
-//   GET  /api/v2/info
-//   GET  /api/v2/state
-//   GET  /api/v2/events       Server-Sent Events: state + telemetry snapshots
-//   GET  /api/v2/health
-//   POST /api/v2/command      revision-aware mode/control command
-//   POST /api/v2/heartbeat    refresh exactly one device-issued lease
-//   GET  /metrics             Prometheus text format (read-only, open)
-//
-// The alpha /status, /target, /heartbeat, and /reset contract is deliberately
-// removed. Read-only requests have no control side effects. A remote POWER_ON
-// session stays alive only when its exact device-issued lease is heartbeated.
-//
-// CSRF / control gate: every mutating endpoint (command, heartbeat, and
-// the portal's STA-mode /save) requires the custom header "X-DragonBreath-Auth".
+// CSRF / control gate: every mutating endpoint (the v3 writes and the portal's
+// STA-mode writes) requires the custom header "X-DragonBreath-Auth".
 // A cross-origin HTML form cannot set a custom header and we never enable CORS,
 // so an ordinary drive-by page cannot command the heater or rewrite its Wi-Fi
-// config. Read-only API routes stay open. This is CSRF hardening for a
-// trusted LAN, not transport security.
+// config. Read-only API routes stay open, unless read_auth is on. This is CSRF
+// hardening for a trusted LAN, not transport security.
 #pragma once
 #include "esp_err.h"
 #include "esp_http_server.h"
@@ -61,12 +51,6 @@ bool pb_httpd_auth_ok(httpd_req_t *req);
 
 // True if the request has the cookie of a live session (POST /api/v3/session).
 bool pb_httpd_signed_in(httpd_req_t *req);
-
-// Run the same check. On failure, send the API v2 error (403 auth_failed or
-// token_required, 429 auth_locked) and return true. Then the handler must stop
-// and return ESP_FAIL. The route wrapper reads a small unread body first, so that
-// the client gets the answer, and httpd then closes the socket.
-bool pb_httpd_auth_reject(httpd_req_t *req);
 
 // Store the control token in NVS (NULL or "" erases it). A token must pass
 // pb_auth_token_valid() (1-64 printable ASCII characters, no spaces).

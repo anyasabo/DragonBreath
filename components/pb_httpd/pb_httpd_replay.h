@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// pb_httpd_replay — the replay cache of POST /api/v2/command (see docs/api-v2.md).
+// pb_httpd_replay — the replay cache of POST /api/v3/command (see docs/api.md).
 //
 // The cache keeps the last PB_REPLAY_ENTRIES successful responses, keyed by
 // (actor.id, request_id). A response is the heap string from

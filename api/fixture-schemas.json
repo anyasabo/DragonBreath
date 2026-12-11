@@ -11,7 +11,8 @@
 		"zones": "Zones",
 		"zones_put": "ZonesPut",
 		"logs": "Logs",
-		"session": "SessionState"
+		"session": "SessionState",
+		"bambu_discovered": "BambuDiscovered"
 	},
 	"invalid": {
 		"command_invalid": "CommandRequest",

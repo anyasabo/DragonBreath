@@ -146,7 +146,8 @@ cJSON *pb_v3_state_json(const pb_v3_state_in_t *in)
     temp(&ok, target, "maximum_c", in->max_target_c);
 
     // The time to the device deadline of a Manual or a Dry run. null: no
-    // deadline (another mode, or a v2 Manual run with a lease).
+    // deadline (another mode, or a Manual run with a lease of Home Assistant or
+    // Klipper MQTT).
     uint32_t remaining = s->mode == PB_MODE_DRYING   ? s->drying_remaining_s
                        : s->mode == PB_MODE_POWER_ON ? s->power_on_remaining_s
                        : 0;

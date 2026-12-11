@@ -79,7 +79,7 @@ The device must:
 - reject unsupported API versions and unsafe state transitions; and
 - enforce all physical limits independently of Klipper.
 
-See [the safety model](SAFETY.md) and [API v2](api-v2.md). Host software must not
+See [the safety model](SAFETY.md) and [the API](api.md). Host software must not
 attempt to reproduce or weaken these rules.
 
 ### `dragonbreath-klipper`
@@ -456,5 +456,5 @@ integration has fewer failure modes and a clearer ownership boundary.
   guarded migration, and hardware validation.
 - [OpenCentauri COSMOS](https://github.com/OpenCentauri/cosmos) — example Yocto
   distribution layout for a lean package integration.
-- [DragonBreath API v2](api-v2.md) and [safety model](SAFETY.md) — authoritative
+- [DragonBreath API](api.md) and [safety model](SAFETY.md) — authoritative
   device contracts.

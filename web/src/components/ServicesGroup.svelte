@@ -139,9 +139,9 @@
 			<p role="status">{t('services.loading')}</p>
 		{/if}
 	{:else if prov.product === null}
-		<!-- The old page reads each schema of the device, until R3 removes it (roadmap R1). -->
+		<!-- The page and the firmware are one image, so this is a bug of the image. R3 removed the
+		     old page, which was the fallback before. -->
 		<p role="alert">{t('services.unreadable')}</p>
-		<p><a class="alone" href="/classic">{t('services.classic')}</a></p>
 	{:else}
 		<p class="muted">{t('services.help')}</p>
 		<form

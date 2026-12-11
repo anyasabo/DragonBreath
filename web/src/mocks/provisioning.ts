@@ -87,8 +87,8 @@ export function provisioning(ap: boolean, tokenRequired = false): Schemas['V1Pro
 						onOff('bb_chamber_ctl', 'Use Bambu chamber sensor for heater control', false)
 					],
 					discovery: {
-						scan: '/api/v2/bambu/scan',
-						endpoint: '/api/v2/bambu/discovered',
+						scan: '/api/v3/bambu/scan',
+						endpoint: '/api/v3/bambu/discovered',
 						list: 'printers',
 						label: 'Search for printers on the network',
 						fill: { host: 'bb_host', serial: 'bb_serial' }

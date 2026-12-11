@@ -30,7 +30,7 @@ _Static_assert(PB_V3_FAULT_CODE_NONE == PB_METRICS_CAUSE_NONE &&
                "fault code table order");
 static const char *k_cause(unsigned i) { return pb_v3_fault_code_str((pb_v3_fault_code_t)i); }
 // The reason labels are the ResetReason codes of api/openapi.yaml (also
-// /api/v2/info and the v3 state). pb_api_v3.c checks the esp_reset_reason_t order.
+// the v3 state). pb_api_v3.c checks the esp_reset_reason_t order.
 _Static_assert(PB_V3_RESET_REASON__COUNT == PB_METRICS_RESET_REASONS, "reset reason table size");
 
 static const char *const k_prusa_states[PB_METRICS_PRUSA_STATES] = {  // dc_prusa_state_t

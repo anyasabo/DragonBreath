@@ -5,7 +5,6 @@
 // pb_api_v3_routes.h): each operation is a route, and its handler is
 // pb_v3_ + the operationId in snake case. This file defines the handlers. It
 // collects the inputs and calls the pure builders of pb_api_v3_json.c.
-// It does not change the v2 handlers of pb_httpd.c: both call the same policy.
 #include "pb_api_v3_json.h"
 #include "pb_api_v3_printer.h"
 #include "pb_api_v3_command.h"
@@ -286,8 +285,7 @@ static esp_err_t command_error(httpd_req_t *req, const char *status, pb_v3_error
     return r;
 }
 
-// Run the command through the same policy functions as v2 (pb_httpd.c
-// command_post), so v3 has the same safety checks.
+// Run the command through the policy functions, which have the safety checks.
 static pb_policy_result_t run_command(const pb_v3_command_t *c)
 {
     switch (c->name) {
@@ -648,6 +646,32 @@ esp_err_t pb_v3_put_zones(httpd_req_t *req)
     return v3_zones_send(req);
 }
 
+// ---- /api/v3/bambu (the discovery of the setup page) -------------------------------------
+
+// POST /api/v3/bambu/scan: start a one-shot LAN scan. Only a person on the setup page
+// starts it: the device never scans by itself.
+esp_err_t pb_v3_post_bambu_scan(httpd_req_t *req)
+{
+    if (v3_auth_reject(req)) return ESP_FAIL;
+    if (dc_bambu_scan_start() != ESP_OK)
+        return v3_error(req, "500 Internal Server Error", PB_V3_ERROR_CODE_INTERNAL);
+    cJSON *o = cJSON_CreateObject();
+    if (o && !cJSON_AddBoolToObject(o, "scanning", dc_bambu_scanning())) {
+        cJSON_Delete(o);
+        o = NULL;
+    }
+    return v3_send(req, o);
+}
+
+// GET /api/v3/bambu/discovered: the printers of the last scan, for the setup picker.
+esp_err_t pb_v3_get_bambu_discovered(httpd_req_t *req)
+{
+    dc_bambu_found_t found[DC_BAMBU_DISCOVER_MAX];
+    int n = dc_bambu_discover_get(found, DC_BAMBU_DISCOVER_MAX);
+    return v3_send(req, pb_v3_bambu_discovered_json(dc_bambu_scanning(), found,
+                                                    n > 0 ? (unsigned)n : 0));
+}
+
 // ---- /api/v3/session and /api/v3/token ---------------------------------------------------
 
 #define SESSION_COOKIE_ATTRS "; HttpOnly; SameSite=Strict; Path=/"
@@ -726,8 +750,7 @@ esp_err_t pb_v3_delete_session(httpd_req_t *req)
     return httpd_resp_send(req, NULL, 0);
 }
 
-// The rules of v2 (pb_httpd.c token_post): a valid token, and a build that
-// requires a token never clears it.
+// A valid token, and a build that requires a token never clears it.
 esp_err_t pb_v3_post_token(httpd_req_t *req)
 {
     if (v3_auth_reject(req)) return ESP_FAIL;
@@ -885,7 +908,7 @@ static esp_err_t event_send(httpd_req_t *req, const char *event, uint32_t id,
     return r;
 }
 
-// The same loop as the v2 stream (pb_httpd.c sse_task), with the v3 document.
+// The loop of the event stream.
 static void events_task(void *arg)
 {
     httpd_req_t *req = arg;
@@ -938,7 +961,7 @@ esp_err_t pb_v3_get_events(httpd_req_t *req)
     httpd_resp_set_type(async_req, "text/event-stream");
     httpd_resp_set_hdr(async_req, "Cache-Control", "no-cache");
     httpd_resp_set_hdr(async_req, "X-Content-Type-Options", "nosniff");
-    // The stack of the v2 stream task. The fuzz target and a stack check on the
+    // The stack of the old v2 stream task. The fuzz target and a stack check on the
     // device (the high-water mark in /metrics) cover the v3 document.
     if (xTaskCreate(events_task, "db_sse3", 6144, async_req, 3, NULL) != pdPASS) {
         v3_error(async_req, "503 Service Unavailable", PB_V3_ERROR_CODE_BUSY);

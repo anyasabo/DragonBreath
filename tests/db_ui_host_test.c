@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: MIT
-// Host test of db_ui.c (roadmap R1): the routes of the new page and of the classic page.
+// Host test of db_ui.c (roadmap R1 and R3): the routes of the page.
 // - dc_portal serves "/", "/setup" and the catch-all (the captive portal) with
 //   db_ui_page_get() (dc_portal_config_t.serve_page, set in db_portal.c).
-// - db_ui_register() adds "/next" (the old address of the new page) and "/classic" (the old
-//   page of dc_ui). Nothing else.
-// - The new page has the security headers of web/dist/headers.json. The classic page does
-//   not: its inline scripts have no hashes.
-// - Each page has an ETag and "no-cache", and a matching If-None-Match gives 304 with no body.
+// - db_ui_register() adds "/next" (the old address of the page). Nothing else: R3 removed
+//   "/classic", the old page of dc_ui.
+// - The page has the security headers of web/dist/headers.json.
+// - The page has an ETag and "no-cache", and a matching If-None-Match gives 304 with no body.
 #include "db_ui.h"
 
 #include <stdint.h>
@@ -14,7 +13,6 @@
 #include <string.h>
 
 #include "db_ui_headers.h"
-#include "dc_ui.h"
 #include "esp_app_desc.h"
 
 static int s_fail;
@@ -27,13 +25,6 @@ static int s_fail;
 const uint8_t new_page[] asm("_binary_index_html_gz_start") = "NEW-PAGE";
 asm(".globl _binary_index_html_gz_end\n"
     ".set _binary_index_html_gz_end, _binary_index_html_gz_start + 8\n");
-
-static const uint8_t old_page[] = "OLD-CLASSIC-PAGE";
-
-dc_ui_asset_t dc_ui_spa_asset(void)
-{
-    return (dc_ui_asset_t){ old_page, 16, "text/html; charset=utf-8", "gzip" };
-}
 
 static esp_app_desc_t s_desc;
 
@@ -189,29 +180,19 @@ int main(void)
     for (int i = 0; i < 32; i++) s_desc.app_elf_sha256[i] = (uint8_t)(0xa0 + i);
 
     CHECK(db_ui_register((httpd_handle_t)1) == ESP_OK);
-    CHECK(s_route_count == 2);
+    CHECK(s_route_count == 1);
     httpd_uri_t *next = route("/next");
-    httpd_uri_t *classic = route("/classic");
-    CHECK(next != NULL && classic != NULL);
-    if (!next || !classic) return 1;
+    CHECK(next != NULL);
+    if (!next) return 1;
     // db_ui registers no route that dc_portal owns: httpd refuses a second "/" handler.
     CHECK(route("/") == NULL && route("/setup") == NULL && route("/*") == NULL);
+    CHECK(route("/classic") == NULL);
 
     // "/" and the captive portal (serve_page), and the old address "/next".
     check_new_page(serve_page);
     check_new_page(next->handler);
     check_not_modified(serve_page);
     check_not_modified(next->handler);
-
-    // "/classic": the old page of dc_ui, with the headers that dc_portal sent with it at "/".
-    get(classic->handler, "");
-    CHECK(s_resp.status[0] == '\0');
-    CHECK(s_resp.body_len == 16 && memcmp(s_resp.body, "OLD-CLASSIC-PAGE", 16) == 0);
-    CHECK(strcmp(s_resp.type, "text/html; charset=utf-8") == 0);
-    CHECK(hdr("Content-Encoding") && strcmp(hdr("Content-Encoding"), "gzip") == 0);
-    CHECK(hdr("Content-Security-Policy") == NULL);
-    CHECK(hdr("Cache-Control") && strcmp(hdr("Cache-Control"), "no-cache") == 0);
-    check_not_modified(classic->handler);
 
     if (s_fail) {
         fprintf(stderr, "db_ui host test: %d failure(s)\n", s_fail);

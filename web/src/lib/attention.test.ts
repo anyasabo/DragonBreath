@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { STATES } from '../mocks/fixtures';
-import { banners } from './attention';
+import { banners, cleanRestart } from './attention';
 
 test('the banners of each fixture', () => {
 	const got = Object.fromEntries(Object.entries(STATES).map(([name, doc]) => [name, banners(doc)]));
@@ -29,4 +29,13 @@ test('a print in AUTO and a print with a fault show no print banner', () => {
 	doc.mode = 'off';
 	doc.safety.fault_latched = true;
 	expect(banners(doc)).toEqual(['fault']);
+});
+
+test('a restart after a crash, a watchdog or a low voltage needs attention', () => {
+	expect(cleanRestart('poweron')).toBe(true);
+	expect(cleanRestart('sw')).toBe(true);
+	expect(cleanRestart('ext')).toBe(true);
+	for (const r of ['unknown', 'panic', 'int_wdt', 'task_wdt', 'wdt', 'brownout'] as const) {
+		expect(cleanRestart(r)).toBe(false);
+	}
 });

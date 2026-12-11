@@ -22,6 +22,25 @@ export function banners(doc: State): Banner[] {
 	return out;
 }
 
+/**
+ * The restarts that need no attention: a power-on, the reset pin, a software restart, a deep
+ * sleep, and a reset from USB or JTAG (a firmware flash). The restart banner is then
+ * information. After a crash, a watchdog, a low voltage or an unknown cause, it is a notice, as
+ * the other banners that need attention.
+ */
+const CLEAN_RESETS: ReadonlySet<Schemas['ResetReason']> = new Set([
+	'poweron',
+	'ext',
+	'sw',
+	'deepsleep',
+	'usb',
+	'jtag'
+]);
+
+export function cleanRestart(reason: Schemas['ResetReason']): boolean {
+	return CLEAN_RESETS.has(reason);
+}
+
 /** The first-heat result that needs action: a result of this boot that needs action, else the stored result. */
 export function firstHeatAction(fh: Schemas['FirstHeat']): 'wrong_roles' | 'no_rise' | null {
 	for (const r of [fh.state, fh.stored]) {

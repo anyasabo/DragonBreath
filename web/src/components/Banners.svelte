@@ -2,7 +2,7 @@
 	import { sectionHref } from '../lib/route';
 	import { tick } from 'svelte';
 	import type { Schemas } from '../api/client';
-	import { banners, firstHeatAction } from '../lib/attention';
+	import { banners, cleanRestart, firstHeatAction } from '../lib/attention';
 	import { CommandRunner } from '../lib/command.svelte';
 	import type { Connection } from '../lib/connection';
 	import { getLive } from '../lib/context';
@@ -10,7 +10,7 @@
 	import { formatClock } from '../lib/format';
 	import { t } from '../lib/i18n';
 	import { BOOT_RESULT_KEYS, MODE_KEYS, RESET_REASON_KEYS } from '../lib/labels';
-	import { modeView, ui } from '../lib/ui.svelte';
+	import { hideRestart, modeView, ui } from '../lib/ui.svelte';
 	import CommandStatus from './CommandStatus.svelte';
 
 	// The banners of things that need attention (S10), at the top of the dashboard. Each has a
@@ -159,14 +159,21 @@
 					</div>
 				</section>
 			{:else if b === 'restart'}
-				<section class="banner" aria-labelledby="banner-restart">
+				<!-- Information after a clean restart, a notice after a crash (review 4.7). -->
+				<section
+					class="banner {cleanRestart(doc.boot.reset_reason) ? 'info' : 'notice'}"
+					aria-labelledby="banner-restart"
+				>
 					<h2 id="banner-restart">{t('banner.restart_title')}</h2>
 					<p>{restartText}</p>
 					<div>
 						<button
 							type="button"
 							onclick={() => {
-								ui.hiddenRestart = doc.boot_id;
+								hideRestart(doc.boot_id);
+								// The button goes away: the focus goes to the heading of the place,
+								// not to <body> (WCAG 2.4.3).
+								document.getElementById('dashboard-title')?.focus();
 							}}
 						>
 							{t('banner.hide')}
@@ -219,6 +226,11 @@
 
 	.notice {
 		background: var(--notice-bg);
+	}
+
+	.info {
+		background: var(--info-bg);
+		border-left-color: var(--accent);
 	}
 
 	.danger {

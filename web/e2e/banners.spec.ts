@@ -1,5 +1,6 @@
 // The attention banners (roadmap S10). A banner has a text and one control. It never sends a
 // heat command. A state with no attention shows no banner.
+import type { Locator } from '@playwright/test';
 import { STATES } from '../src/mocks/fixtures';
 import { createHandlers } from '../src/mocks/handlers';
 import { commandBodies, expect, expectAccessible, openFixture, stopDevice, test } from './fixtures';
@@ -45,6 +46,63 @@ test('a restart in the last 30 min tells the time, the cause and the boot result
 	await expectAccessible(page);
 	await banner.getByRole('button', { name: 'Hide' }).click();
 	await expect(banners(page)).toHaveCount(0);
+	// The focus does not go to <body> (WCAG 2.4.3).
+	await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeFocused();
+	// "Hide" lasts for this boot of the heater in this tab, also after a load (review 4.7).
+	await page.reload();
+	await expect(page.getByRole('region', { name: 'Status' })).toBeVisible();
+	await expect(banners(page)).toHaveCount(0);
+});
+
+test('a hidden restart banner comes back after the next restart', async ({ page, network }) => {
+	await openFixture(page, network, 'restarted');
+	await page
+		.getByRole('region', { name: 'The heater restarted' })
+		.getByRole('button', { name: 'Hide' })
+		.click();
+	await expect(banners(page)).toHaveCount(0);
+	await openFixture(page, network, 'restarted', {
+		edit: (s) => {
+			s.boot_id = 'fedcba9876543210fedcba9876543210';
+		}
+	});
+	await expect(page.getByRole('region', { name: 'The heater restarted' })).toBeVisible();
+});
+
+/** The background and the left border of a banner. */
+async function look(banner: Locator): Promise<string> {
+	return banner.evaluate((el) => {
+		const s = getComputedStyle(el);
+		return `${s.backgroundColor} ${s.borderLeftColor}`;
+	});
+}
+
+test('the restart banner has its own look: information after a clean restart, a notice after a crash', async ({
+	page,
+	network
+}) => {
+	// A clean restart (a power loss) while the printer prints: the restart banner is
+	// information, the print banner is a notice. They do not look the same (Anya's note).
+	await openFixture(page, network, 'off_printing', {
+		edit: (s) => {
+			s.boot = { ...s.boot, uptime_s: 60, reset_reason: 'poweron' };
+		}
+	});
+	const restart = page.getByRole('region', { name: 'The heater restarted' });
+	const print = page.getByRole('region', { name: 'The printer prints' });
+	await expect(restart).toBeVisible();
+	const info = await look(restart);
+	expect(info).not.toBe(await look(print));
+	await expectAccessible(page);
+	// A restart after a low supply voltage needs attention: it looks as the other notices.
+	await openFixture(page, network, 'off_printing', {
+		edit: (s) => {
+			s.boot = { ...s.boot, uptime_s: 60, reset_reason: 'brownout' };
+		}
+	});
+	await expect(restart).toBeVisible();
+	expect(await look(restart)).toBe(await look(print));
+	expect(await look(restart)).not.toBe(info);
 });
 
 test('stale data: the banner has "Try again", and it polls at once', async ({ page, network }) => {

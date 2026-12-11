@@ -16,6 +16,7 @@
 	--danger: light-dark(#b3261e, #ff958c);
 	--danger-bg: light-dark(#fdeceb, #3a1714);
 	--notice-bg: light-dark(#fff4dc, #33280f);
+	--info-bg: light-dark(#e8f1fb, #12233a);
 	--chart-chamber: light-dark(#0a58a8, #8cc2ff);
 	--chart-target: light-dark(#b3261e, #ff958c);
 }

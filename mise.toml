@@ -27,7 +27,7 @@ uv = "0.13.13"
 "aqua:anchore/grype" = "0.122.1"
 # The Prusa Connect Local module (integrations/connect-local). Its go.mod has the minimum Go
 # version (the one of the Prusa Connect SDK). This pin is the toolchain.
-go = "1.27.4"
+go = "1.27.5"
 "aqua:golangci/golangci-lint" = "2.15.0"
 
 [tasks.build]

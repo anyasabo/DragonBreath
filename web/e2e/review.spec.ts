@@ -80,6 +80,7 @@ test('stale data disables the start buttons, and "Turn off" still sends', async 
 
 test('after a command sign-in, the focus goes back to the control', async ({ page, network }) => {
 	await openFixture(page, network, 'off', { token: 'secret' });
+	await page.getByRole('tab', { name: 'Fan only' }).click();
 	const start = page.getByRole('button', { name: 'Start fan only' });
 	await start.click();
 	await page.getByRole('button', { name: 'Cancel' }).click();
@@ -88,7 +89,8 @@ test('after a command sign-in, the focus goes back to the control', async ({ pag
 	await page.getByLabel('Control token').fill('secret');
 	await page.getByRole('dialog').getByRole('button', { name: 'Sign in' }).click();
 	await expect(page.getByText('Fan only started.')).toBeVisible();
-	await expect(page.getByRole('button', { name: 'Stop fan only' })).toBeFocused();
+	// The start replaced the button (the mode is Fan only): the focus goes to the result.
+	await expect(page.getByRole('status').filter({ hasText: 'Fan only started.' })).toBeFocused();
 });
 
 test('the read sign-in does not take the focus, and after it the focus goes to the page', async ({

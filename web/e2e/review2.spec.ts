@@ -39,7 +39,10 @@ test('an error goes away after a later state', async ({ page, network }) => {
 	await page.getByRole('button', { name: 'Turn off' }).click();
 	await expect(status.getByRole('alert')).toBeVisible();
 	// A later state: the command of fan only changes the revision.
+	await page.getByRole('tab', { name: 'Fan only' }).click();
 	await page.getByRole('button', { name: 'Start fan only' }).click();
+	// Fan only replaces AUTO: the dialog asks first.
+	await page.getByRole('dialog').getByRole('button', { name: 'Start fan only' }).click();
 	await expect(page.getByText('Fan only started.')).toBeVisible();
 	await expect(status.getByRole('alert')).toHaveCount(0);
 });

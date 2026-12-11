@@ -67,13 +67,14 @@ test('a command opens the one sign-in dialog, then it sends once more', async ({
 test('Cancel stops the waiting command and tells it', async ({ page, network }) => {
 	await openFixture(page, network, 'off', { token: 'secret' });
 	const bodies = commandBodies(page);
+	await page.getByRole('tab', { name: 'Fan only' }).click();
 	const start = page.getByRole('button', { name: 'Start fan only' });
 	await start.click();
 	const dialog = page.getByRole('dialog', { name: 'Sign in' });
 	await dialog.getByRole('button', { name: 'Cancel' }).click();
 	await expect(dialog).toBeHidden();
 	await expect(start).toBeFocused();
-	await expect(page.getByRole('region', { name: 'Fan only' }).getByRole('alert')).toHaveText(
+	await expect(page.getByRole('region', { name: 'Mode' }).getByRole('alert')).toHaveText(
 		'Not sent: the heater needs the control token. Select Sign in at the top of the page, then try again.'
 	);
 	// A sign-in later does not send it.

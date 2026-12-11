@@ -540,6 +540,19 @@ static bool fuzz_token_set(void)
     return tok[0] != '\0';
 }
 
+// A control credential of the request, independent of the code under test: the control
+// header, or a Bearer token equal to the control token. With no token set, any Bearer
+// token is a credential (the presence-only gate of pb_auth_decide, like the header).
+static bool fuzz_control_credential(const fuzz_request_t *req)
+{
+    if (req->has_auth) return true;
+    char given[PB_AUTH_TOKEN_MAX + 1];
+    if (!pb_auth_bearer(req->authorization, given, sizeof given)) return false;
+    char tok[PB_AUTH_TOKEN_MAX + 1];
+    pb_httpd_ctl_token(tok, sizeof tok);
+    return tok[0] == '\0' || strcmp(given, tok) == 0;
+}
+
 static bool device_armed_now(void)
 {
     pb_policy_snapshot_t snap;
@@ -608,9 +621,11 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
         // A login needs the CSRF header, so a cross-site page gets no session.
         if (req.method == HTTP_POST && !strcmp(req.uri, "/api/v3/session") && !req.has_auth)
             FUZZ_CHECK(resp.status != 204, "a login with no X-DragonBreath-Auth got a session");
-        // A Bambu scan sends multicast on the LAN, so it needs the control auth.
-        if (req.method == HTTP_POST && !strcmp(req.uri, "/api/v3/bambu/scan") && !req.has_auth)
-            FUZZ_CHECK(s_scanning == was_scanning, "a Bambu scan with no X-DragonBreath-Auth started");
+        // A Bambu scan sends multicast on the LAN, so it needs a control credential: the
+        // header or the Bearer token (the security of the route in api/openapi.yaml).
+        if (req.method == HTTP_POST && !strcmp(req.uri, "/api/v3/bambu/scan")
+                && !fuzz_control_credential(&req))
+            FUZZ_CHECK(s_scanning == was_scanning, "a Bambu scan with no control credential started");
         // read_auth on with a token: a read with no credential never gets data.
         if (req.method == HTTP_GET && s_read_auth && !req.has_auth && !req.authorization[0]
                 && !req.cookie[0] && fuzz_token_set())

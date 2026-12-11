@@ -151,6 +151,8 @@ static void collect(pb_metrics_snapshot_t *m, httpd_req_t *req,
     memcpy(m->tick_part_us, tk.part_us, sizeof m->tick_part_us);
     m->tick_parts_valid = tk.parts_valid;
 
+    pb_httpd_http_stats(&m->http);
+    pb_api_v3_command_stats(&m->commands);
     pb_metrics_get_alloc_failures(&m->alloc_failures, &m->alloc_failure_last_bytes);
     pb_metrics_get_wifi_disconnects(&m->wifi_disconnects, &m->wifi_last_reason);
     m->panics_valid = pb_metrics_panic_count(&m->panics);

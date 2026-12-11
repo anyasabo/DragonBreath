@@ -59,6 +59,83 @@ const char *pb_metrics_reset_reason_str(unsigned reason)
 
 // ---- pure helpers ----------------------------------------------------------
 
+static const uint32_t k_http_bound_us[PB_METRICS_HTTP_BUCKETS] = PB_METRICS_HTTP_BUCKET_BOUNDS_US;
+static const char *const k_http_le[PB_METRICS_HTTP_BUCKETS] = {
+    "0.005", "0.025", "0.1", "0.5", "2.5", "10"
+};
+
+void pb_metrics_http_init(pb_metrics_http_t *t) { memset(t, 0, sizeof *t); }
+
+bool pb_metrics_http_record(pb_metrics_http_t *t, const char *route, const char *method,
+                            uint16_t status, uint64_t duration_us)
+{
+    if (!route) route = "unknown";
+    if (!method) method = "unknown";
+    pb_metrics_http_row_t *row = NULL;
+    for (unsigned i = 0; i < t->n && !row; i++) {
+        pb_metrics_http_row_t *r = &t->rows[i];
+        if (r->status == status && strcmp(r->route, route) == 0 && strcmp(r->method, method) == 0) row = r;
+    }
+    if (!row) {
+        if (t->n >= PB_METRICS_HTTP_ROWS) {
+            t->dropped++;
+            return false;
+        }
+        row = &t->rows[t->n++];
+        *row = (pb_metrics_http_row_t){ .route = route, .method = method, .status = status };
+    }
+    for (unsigned i = 0; i < PB_METRICS_HTTP_BUCKETS; i++) {
+        if (duration_us <= k_http_bound_us[i]) {
+            row->bucket[i]++;
+            break;
+        }
+    }
+    row->count++;
+    row->sum_us += duration_us;
+    return true;
+}
+
+uint16_t pb_metrics_http_status_line(const char *buf, size_t len)
+{
+    static const char prefix[] = "HTTP/1.1 ";
+    const size_t p = sizeof prefix - 1;
+    if (!buf || len < p + 3 || memcmp(buf, prefix, p) != 0) return 0;
+    uint16_t code = 0;
+    for (size_t i = p; i < p + 3; i++) {
+        if (buf[i] < '0' || buf[i] > '9') return 0;
+        code = (uint16_t)(code * 10 + (uint16_t)(buf[i] - '0'));
+    }
+    return code >= 100 && code <= 599 ? code : 0;
+}
+
+uint16_t pb_metrics_http_capture(uint16_t current, int request_fd, int send_fd, const char *buf,
+                                 size_t len, int sent)
+{
+    if (current != 0 || send_fd != request_fd || sent <= 0) return current;
+    return pb_metrics_http_status_line(buf, len);
+}
+
+void pb_metrics_commands_init(pb_metrics_commands_t *t) { memset(t, 0, sizeof *t); }
+
+bool pb_metrics_commands_record(pb_metrics_commands_t *t, const char *command, const char *result)
+{
+    if (!command) command = "unknown";
+    if (!result) result = "unknown";
+    for (unsigned i = 0; i < t->n; i++) {
+        pb_metrics_command_row_t *r = &t->rows[i];
+        if (strcmp(r->command, command) == 0 && strcmp(r->result, result) == 0) {
+            r->count++;
+            return true;
+        }
+    }
+    if (t->n >= PB_METRICS_COMMAND_ROWS) {
+        t->dropped++;
+        return false;
+    }
+    t->rows[t->n++] = (pb_metrics_command_row_t){ .command = command, .result = result, .count = 1 };
+    return true;
+}
+
 bool pb_metrics_add_task(pb_metrics_snapshot_t *s, const char *name,
                          uint32_t stack_free_bytes, uint64_t cpu_us)
 {
@@ -339,6 +416,23 @@ static void counter_u64(writer_t *w, const char *name, const char *help, uint64_
     family(w, name, "counter", help);
     sample(w, name);
     end_u64(w, v);
+}
+
+// A sample of http_server_request_duration_seconds with the labels of its row. A request
+// with no response has error_type in place of the status code, as in OpenTelemetry.
+static void http_sample(writer_t *w, const char *name, const pb_metrics_http_row_t *row)
+{
+    sample(w, name);
+    label(w, "http_route", row->route);
+    label(w, "http_request_method", row->method);
+    if (row->status) {
+        // pb_metrics_http_status_line() gives 100-599 or 0, so 3 digits.
+        const char code[4] = { (char)('0' + row->status / 100 % 10), (char)('0' + row->status / 10 % 10),
+                               (char)('0' + row->status % 10), '\0' };
+        label(w, "http_response_status_code", code);
+    } else {
+        label(w, "error_type", "no_response");
+    }
 }
 
 // One family with one unlabeled sample: microseconds written as seconds.
@@ -633,6 +727,44 @@ long pb_metrics_format(const pb_metrics_snapshot_t *s, char *buf, size_t cap,
         sample(&w, "dragonbreath_http_open_sockets");
         end_i64(&w, s->http_sockets);
     }
+
+    family(&w, "http_server_request_duration_seconds", "histogram",
+           "Duration of the HTTP requests of the product routes since boot, from the start of "
+           "the handler to the end of the response.");
+    for (unsigned r = 0; r < s->http.n && r < PB_METRICS_HTTP_ROWS; r++) {
+        const pb_metrics_http_row_t *row = &s->http.rows[r];
+        uint64_t cum = 0;
+        for (unsigned b = 0; b < PB_METRICS_HTTP_BUCKETS; b++) {
+            cum += row->bucket[b];
+            http_sample(&w, "http_server_request_duration_seconds_bucket", row);
+            label(&w, "le", k_http_le[b]);
+            end_u64(&w, cum);
+        }
+        http_sample(&w, "http_server_request_duration_seconds_bucket", row);
+        label(&w, "le", "+Inf");
+        end_u64(&w, row->count);
+        http_sample(&w, "http_server_request_duration_seconds_sum", row);
+        end_fixed(&w, row->sum_us, 6);
+        http_sample(&w, "http_server_request_duration_seconds_count", row);
+        end_u64(&w, row->count);
+    }
+
+    family(&w, "dragonbreath_commands_total", "counter",
+           "API v3 commands since boot, by command and result: ok or the error code.");
+    for (unsigned r = 0; r < s->commands.n && r < PB_METRICS_COMMAND_ROWS; r++) {
+        sample(&w, "dragonbreath_commands_total");
+        label(&w, "command", s->commands.rows[r].command);
+        label(&w, "result", s->commands.rows[r].result);
+        end_u64(&w, s->commands.rows[r].count);
+    }
+    family(&w, "dragonbreath_metrics_series_dropped_total", "counter",
+           "Samples that a full series table of the device dropped since boot, by metric.");
+    sample(&w, "dragonbreath_metrics_series_dropped_total");
+    label(&w, "metric", "http_server_request_duration_seconds");
+    end_u64(&w, s->http.dropped);
+    sample(&w, "dragonbreath_metrics_series_dropped_total");
+    label(&w, "metric", "dragonbreath_commands_total");
+    end_u64(&w, s->commands.dropped);
 
     gauge_u64(&w, "dragonbreath_syslog_enabled", "1 if the device sends its log to a syslog server.",
               s->syslog_enabled);

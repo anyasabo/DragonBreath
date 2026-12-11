@@ -519,6 +519,9 @@ Rules:
 | `dragonbreath_airflow_ptc_cooldown_samples_total` | counter | | Report-only. Cooldown samples since boot. |
 | `dragonbreath_heater_foldback_cuts_total` | counter | | Element foldback cuts since boot (one for each foldback cycle). |
 | `dragonbreath_http_open_sockets` | gauge | | Open client sockets of the HTTP server (`httpd_get_client_list`). |
+| `http_server_request_duration_seconds` | histogram | `http_route` (the registered pattern), `http_request_method`, `http_response_status_code`, or `error_type` = `no_response` | Duration of each request of a product route, from the start of the handler to the end of the response. The OpenTelemetry name and labels. Six buckets from 5 ms to 10 s. For an event stream, the duration is the time to the handoff to its task. `url.scheme` is always `http`, so it is left out. The routes of dragon-core (`/`, `/api/v1/system/*`, setup) are not in it. |
+| `dragonbreath_commands_total` | counter | `command`, `result` = `ok` or an API v3 error code | API v3 commands since boot. `command` is `unknown` if the body did not parse. A refused auth check is a 403 or 429 in `http_server_request_duration_seconds`. |
+| `dragonbreath_metrics_series_dropped_total` | counter | `metric` | Samples that a full series table dropped since boot (64 series of the histogram, 48 of the commands). |
 | `dragonbreath_syslog_enabled` | gauge | | 1 if the device sends its log to a syslog server (`sl_host` is set and `dc_syslog` started). |
 | `dragonbreath_syslog_sent_total` | counter | | Syslog datagrams that `sendto()` accepted. UDP has no acknowledgement, so the server can receive fewer. |
 | `dragonbreath_syslog_dropped_total` | counter | | Log lines dropped because the syslog queue (16 lines) was full, for example during a burst of log lines or while the station has no address. |

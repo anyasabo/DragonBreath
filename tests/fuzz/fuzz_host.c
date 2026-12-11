@@ -466,6 +466,15 @@ int httpd_req_to_sockfd(httpd_req_t *r)
     return -1;
 }
 
+// The fake responses do not go through a socket, so the send function is not called.
+esp_err_t httpd_sess_set_send_override(httpd_handle_t hd, int sockfd, httpd_send_func_t send_func)
+{
+    (void)hd;
+    (void)sockfd;
+    FUZZ_CHECK(send_func != NULL, "send override without a function");
+    return ESP_OK;
+}
+
 static size_t fuzz_strlcpy(char *dst, const char *src, size_t size)
 {
     size_t len = strlen(src);

@@ -52,6 +52,46 @@
 #define PB_METRICS_PART_OTHER    4   // the rest (watchdog, status sample, metrics)
 #define PB_METRICS_TICK_PARTS    5
 
+// HTTP request durations (http_server_request_duration_seconds, the OpenTelemetry name).
+// One row for each route pattern, method and status code. The bounds are a subset of the
+// OpenTelemetry default buckets: 6 bounds keep /metrics small on a weak Wi-Fi link.
+// The device has 50 route and method pairs, so 64 rows hold the usual status codes. The table has a fixed size: a new series after it is full
+// is dropped and counted (dragonbreath_metrics_series_dropped_total).
+#define PB_METRICS_HTTP_ROWS    64
+#define PB_METRICS_HTTP_BUCKETS 6
+#define PB_METRICS_HTTP_BUCKET_BOUNDS_US \
+    { 5000, 25000, 100000, 500000, 2500000, 10000000 }
+
+typedef struct {
+    const char *route;    // the registered pattern, static storage
+    const char *method;   // http_method_str(), static storage
+    uint16_t status;      // 0: the request ended with no response
+    uint32_t bucket[PB_METRICS_HTTP_BUCKETS];   // not cumulative; the rest is +Inf only
+    uint32_t count;
+    uint64_t sum_us;
+} pb_metrics_http_row_t;
+
+typedef struct {
+    uint8_t n;
+    uint32_t dropped;
+    pb_metrics_http_row_t rows[PB_METRICS_HTTP_ROWS];
+} pb_metrics_http_t;
+
+// API v3 commands by command and result (dragonbreath_commands_total).
+#define PB_METRICS_COMMAND_ROWS 48
+
+typedef struct {
+    const char *command;  // static storage
+    const char *result;   // "ok" or the error code, static storage
+    uint32_t count;
+} pb_metrics_command_row_t;
+
+typedef struct {
+    uint8_t n;
+    uint32_t dropped;
+    pb_metrics_command_row_t rows[PB_METRICS_COMMAND_ROWS];
+} pb_metrics_commands_t;
+
 // PrusaLink states. The values are dc_prusa_state_t.
 #define PB_METRICS_PRUSA_STATES  5
 
@@ -156,6 +196,8 @@ typedef struct {
     bool rssi_valid;
     int8_t rssi_dbm;
     int16_t http_sockets;           // < 0: unknown, sample omitted
+    pb_metrics_http_t http;         // a copy of the table of the httpd task
+    pb_metrics_commands_t commands;
 
     // Syslog and wall clock (pb_netlog). All 0 if syslog is off.
     bool syslog_enabled;            // dc_syslog runs
@@ -179,6 +221,22 @@ long pb_metrics_format(const pb_metrics_snapshot_t *s, char *buf, size_t cap,
 
 // Stable snake_case name for an esp_reset_reason_t value ("unknown" if out of range).
 const char *pb_metrics_reset_reason_str(unsigned reason);
+
+void pb_metrics_http_init(pb_metrics_http_t *t);
+// Add one request. False if the table is full and the series is new (then t->dropped counts it).
+bool pb_metrics_http_record(pb_metrics_http_t *t, const char *route, const char *method,
+                            uint16_t status, uint64_t duration_us);
+// The status code of the first bytes of a response ("HTTP/1.1 403 Forbidden"), or 0.
+uint16_t pb_metrics_http_status_line(const char *buf, size_t len);
+// The status of the current request after one send on a socket: the first status line that
+// was sent on the socket of the request. A send on another socket (an event stream of
+// another task) or a failed send does not change it.
+uint16_t pb_metrics_http_capture(uint16_t current, int request_fd, int send_fd, const char *buf,
+                                 size_t len, int sent);
+
+void pb_metrics_commands_init(pb_metrics_commands_t *t);
+// Count one command result. False if the table is full and the pair is new.
+bool pb_metrics_commands_record(pb_metrics_commands_t *t, const char *command, const char *result);
 
 // Add one task to s->tasks. Tasks with the same name share one entry: the CPU
 // time is the sum and the stack value is the minimum. The entry order does not

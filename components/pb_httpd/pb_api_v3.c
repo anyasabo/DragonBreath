@@ -263,11 +263,18 @@ esp_err_t pb_v3_get_state(httpd_req_t *req)
 static void v3_replay_free(void *p) { cJSON_free(p); }
 static pb_replay_t s_v3_replay = { .free_fn = v3_replay_free };
 
+// dragonbreath_commands_total. Only the httpd task changes the table and copies it.
+static pb_metrics_commands_t s_v3_commands;
+
+void pb_api_v3_command_stats(pb_metrics_commands_t *out) { *out = s_v3_commands; }
+
 // Send a command error with the state: {"error", "request_id", "state"}.
+// command: the command name, or "unknown" if the body did not parse.
 static esp_err_t command_error(httpd_req_t *req, const char *status, pb_v3_error_code_t code,
-                               const char *request_id)
+                               const char *command, const char *request_id)
 {
     ESP_LOGI(TAG_V3, "command %s: %s", request_id ? request_id : "-", pb_v3_error_code_str(code));
+    pb_metrics_commands_record(&s_v3_commands, command, pb_v3_error_code_str(code));
     cJSON *o = pb_v3_error_json(code, request_id, state_now());
     char *out = o ? cJSON_PrintUnformatted(o) : NULL;
     cJSON_Delete(o);
@@ -335,7 +342,7 @@ esp_err_t pb_v3_post_command(httpd_req_t *req)
     bool parsed = pb_v3_command_parse(root, &c);
     cJSON_Delete(root);
     if (!parsed)
-        return command_error(req, "400 Bad Request", PB_V3_ERROR_CODE_INVALID_COMMAND,
+        return command_error(req, "400 Bad Request", PB_V3_ERROR_CODE_INVALID_COMMAND, "unknown",
                              c.request_id[0] ? c.request_id : NULL);
 
     // A retry: the first response if the state did not change since, else a
@@ -348,7 +355,8 @@ esp_err_t pb_v3_post_command(httpd_req_t *req)
         pb_policy_get_snapshot(&snap);
         if (snap.state_revision != prior->revision)
             return command_error(req, "409 Conflict", PB_V3_ERROR_CODE_REVISION_CONFLICT,
-                                 c.request_id);
+                                 pb_v3_command_name_str(c.name), c.request_id);
+        pb_metrics_commands_record(&s_v3_commands, pb_v3_command_name_str(c.name), "ok");   // a replay
         v3_headers(req);
         return httpd_resp_sendstr(req, prior->response);
     }
@@ -357,9 +365,10 @@ esp_err_t pb_v3_post_command(httpd_req_t *req)
     if (result != PB_POLICY_OK) {
         const char *status;
         pb_v3_error_code_t code = pb_v3_policy_error(result, &status);
-        return command_error(req, status, code, c.request_id);
+        return command_error(req, status, code, pb_v3_command_name_str(c.name), c.request_id);
     }
     ESP_LOGI(TAG_V3, "command %s: %s ok", c.request_id, pb_v3_command_name_str(c.name));
+    pb_metrics_commands_record(&s_v3_commands, pb_v3_command_name_str(c.name), "ok");
 
     pb_policy_snapshot_t snap;
     pb_policy_get_snapshot(&snap);
@@ -935,7 +944,9 @@ esp_err_t pb_v3_get_events(httpd_req_t *req)
         v3_error(async_req, "503 Service Unavailable", PB_V3_ERROR_CODE_BUSY);
         httpd_req_async_handler_complete(async_req);
         pb_httpd_sse_slot_give();
+        return ESP_OK;
     }
+    pb_httpd_stream_started();
     return ESP_OK;
 }
 

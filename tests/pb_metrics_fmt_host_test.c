@@ -22,7 +22,7 @@
 
 // Sink that appends to a test buffer. fail_after < 0: never fail.
 typedef struct {
-    char data[32768];
+    char data[262144];
     size_t len;
     int calls;
     int fail_after;
@@ -140,6 +140,15 @@ static void known_snapshot(pb_metrics_snapshot_t *s)
     s->rssi_valid = true;
     s->rssi_dbm = -61;
     s->http_sockets = 2;
+    pb_metrics_http_init(&s->http);
+    CHECK(pb_metrics_http_record(&s->http, "/api/v3/state", "GET", 200, 4000));
+    CHECK(pb_metrics_http_record(&s->http, "/api/v3/state", "GET", 200, 30000));
+    CHECK(pb_metrics_http_record(&s->http, "/api/v3/command", "POST", 403, 12000));
+    CHECK(pb_metrics_http_record(&s->http, "/api/v3/command", "POST", 0, 2000));   // no response
+    pb_metrics_commands_init(&s->commands);
+    CHECK(pb_metrics_commands_record(&s->commands, "off", "ok"));
+    CHECK(pb_metrics_commands_record(&s->commands, "off", "ok"));
+    CHECK(pb_metrics_commands_record(&s->commands, "auto", "revision_conflict"));
     s->syslog_enabled = true;
     s->syslog_sent = 1500;
     s->syslog_dropped = 12;
@@ -369,6 +378,43 @@ static const char k_expected[] =
     "# HELP dragonbreath_http_open_sockets Open client sockets of the HTTP server.\n"
     "# TYPE dragonbreath_http_open_sockets gauge\n"
     "dragonbreath_http_open_sockets 2\n"
+    "# HELP http_server_request_duration_seconds Duration of the HTTP requests of the product routes since boot, from the start of the handler to the end of the response.\n"
+    "# TYPE http_server_request_duration_seconds histogram\n"
+    "http_server_request_duration_seconds_bucket{http_route=\"/api/v3/state\",http_request_method=\"GET\",http_response_status_code=\"200\",le=\"0.005\"} 1\n"
+    "http_server_request_duration_seconds_bucket{http_route=\"/api/v3/state\",http_request_method=\"GET\",http_response_status_code=\"200\",le=\"0.025\"} 1\n"
+    "http_server_request_duration_seconds_bucket{http_route=\"/api/v3/state\",http_request_method=\"GET\",http_response_status_code=\"200\",le=\"0.1\"} 2\n"
+    "http_server_request_duration_seconds_bucket{http_route=\"/api/v3/state\",http_request_method=\"GET\",http_response_status_code=\"200\",le=\"0.5\"} 2\n"
+    "http_server_request_duration_seconds_bucket{http_route=\"/api/v3/state\",http_request_method=\"GET\",http_response_status_code=\"200\",le=\"2.5\"} 2\n"
+    "http_server_request_duration_seconds_bucket{http_route=\"/api/v3/state\",http_request_method=\"GET\",http_response_status_code=\"200\",le=\"10\"} 2\n"
+    "http_server_request_duration_seconds_bucket{http_route=\"/api/v3/state\",http_request_method=\"GET\",http_response_status_code=\"200\",le=\"+Inf\"} 2\n"
+    "http_server_request_duration_seconds_sum{http_route=\"/api/v3/state\",http_request_method=\"GET\",http_response_status_code=\"200\"} 0.034000\n"
+    "http_server_request_duration_seconds_count{http_route=\"/api/v3/state\",http_request_method=\"GET\",http_response_status_code=\"200\"} 2\n"
+    "http_server_request_duration_seconds_bucket{http_route=\"/api/v3/command\",http_request_method=\"POST\",http_response_status_code=\"403\",le=\"0.005\"} 0\n"
+    "http_server_request_duration_seconds_bucket{http_route=\"/api/v3/command\",http_request_method=\"POST\",http_response_status_code=\"403\",le=\"0.025\"} 1\n"
+    "http_server_request_duration_seconds_bucket{http_route=\"/api/v3/command\",http_request_method=\"POST\",http_response_status_code=\"403\",le=\"0.1\"} 1\n"
+    "http_server_request_duration_seconds_bucket{http_route=\"/api/v3/command\",http_request_method=\"POST\",http_response_status_code=\"403\",le=\"0.5\"} 1\n"
+    "http_server_request_duration_seconds_bucket{http_route=\"/api/v3/command\",http_request_method=\"POST\",http_response_status_code=\"403\",le=\"2.5\"} 1\n"
+    "http_server_request_duration_seconds_bucket{http_route=\"/api/v3/command\",http_request_method=\"POST\",http_response_status_code=\"403\",le=\"10\"} 1\n"
+    "http_server_request_duration_seconds_bucket{http_route=\"/api/v3/command\",http_request_method=\"POST\",http_response_status_code=\"403\",le=\"+Inf\"} 1\n"
+    "http_server_request_duration_seconds_sum{http_route=\"/api/v3/command\",http_request_method=\"POST\",http_response_status_code=\"403\"} 0.012000\n"
+    "http_server_request_duration_seconds_count{http_route=\"/api/v3/command\",http_request_method=\"POST\",http_response_status_code=\"403\"} 1\n"
+    "http_server_request_duration_seconds_bucket{http_route=\"/api/v3/command\",http_request_method=\"POST\",error_type=\"no_response\",le=\"0.005\"} 1\n"
+    "http_server_request_duration_seconds_bucket{http_route=\"/api/v3/command\",http_request_method=\"POST\",error_type=\"no_response\",le=\"0.025\"} 1\n"
+    "http_server_request_duration_seconds_bucket{http_route=\"/api/v3/command\",http_request_method=\"POST\",error_type=\"no_response\",le=\"0.1\"} 1\n"
+    "http_server_request_duration_seconds_bucket{http_route=\"/api/v3/command\",http_request_method=\"POST\",error_type=\"no_response\",le=\"0.5\"} 1\n"
+    "http_server_request_duration_seconds_bucket{http_route=\"/api/v3/command\",http_request_method=\"POST\",error_type=\"no_response\",le=\"2.5\"} 1\n"
+    "http_server_request_duration_seconds_bucket{http_route=\"/api/v3/command\",http_request_method=\"POST\",error_type=\"no_response\",le=\"10\"} 1\n"
+    "http_server_request_duration_seconds_bucket{http_route=\"/api/v3/command\",http_request_method=\"POST\",error_type=\"no_response\",le=\"+Inf\"} 1\n"
+    "http_server_request_duration_seconds_sum{http_route=\"/api/v3/command\",http_request_method=\"POST\",error_type=\"no_response\"} 0.002000\n"
+    "http_server_request_duration_seconds_count{http_route=\"/api/v3/command\",http_request_method=\"POST\",error_type=\"no_response\"} 1\n"
+    "# HELP dragonbreath_commands_total API v3 commands since boot, by command and result: ok or the error code.\n"
+    "# TYPE dragonbreath_commands_total counter\n"
+    "dragonbreath_commands_total{command=\"off\",result=\"ok\"} 2\n"
+    "dragonbreath_commands_total{command=\"auto\",result=\"revision_conflict\"} 1\n"
+    "# HELP dragonbreath_metrics_series_dropped_total Samples that a full series table of the device dropped since boot, by metric.\n"
+    "# TYPE dragonbreath_metrics_series_dropped_total counter\n"
+    "dragonbreath_metrics_series_dropped_total{metric=\"http_server_request_duration_seconds\"} 0\n"
+    "dragonbreath_metrics_series_dropped_total{metric=\"dragonbreath_commands_total\"} 0\n"
     "# HELP dragonbreath_syslog_enabled 1 if the device sends its log to a syslog server.\n"
     "# TYPE dragonbreath_syslog_enabled gauge\n"
     "dragonbreath_syslog_enabled 1\n"
@@ -793,6 +839,23 @@ static void worst_case_snapshot(pb_metrics_snapshot_t *s)
     s->airflow_rise_permille = INT32_MIN + 1;
     s->airflow_rise_samples = s->airflow_cool_tau_ms = s->airflow_cool_samples = UINT32_MAX;
     s->foldback_cuts = UINT32_MAX;
+    // Full tables, with names longer than the real ones (route patterns up to 32 characters).
+    pb_metrics_http_init(&s->http);
+    static char routes[PB_METRICS_HTTP_ROWS][40];
+    for (int i = 0; i < PB_METRICS_HTTP_ROWS; i++) {
+        snprintf(routes[i], sizeof routes[i], "/api/v3/a-long-route-pattern-%03d", i);
+        CHECK(pb_metrics_http_record(&s->http, routes[i], "OPTIONS", 599, UINT32_MAX));
+        s->http.rows[i].count = UINT32_MAX;
+        s->http.rows[i].sum_us = UINT64_MAX;
+        for (int b = 0; b < PB_METRICS_HTTP_BUCKETS; b++) s->http.rows[i].bucket[b] = UINT32_MAX / PB_METRICS_HTTP_BUCKETS;
+    }
+    pb_metrics_commands_init(&s->commands);
+    static char cmds[PB_METRICS_COMMAND_ROWS][32];
+    for (int i = 0; i < PB_METRICS_COMMAND_ROWS; i++) {
+        snprintf(cmds[i], sizeof cmds[i], "a_long_command_name_%03d", i);
+        CHECK(pb_metrics_commands_record(&s->commands, cmds[i], "a_long_error_code_name_x"));
+        s->commands.rows[i].count = UINT32_MAX;
+    }
 }
 
 static void test_worst_case_size(void)
@@ -826,6 +889,77 @@ static void dump(void)
     fputs(cap.data, stdout);
 }
 
+// The tables are full: a new series is dropped and counted, a known one still counts.
+static void test_http_and_commands_tables(void)
+{
+    pb_metrics_http_t h;
+    pb_metrics_http_init(&h);
+    char route[PB_METRICS_HTTP_ROWS][16];
+    for (int i = 0; i < PB_METRICS_HTTP_ROWS; i++) {
+        snprintf(route[i], sizeof route[i], "/r%d", i);
+        CHECK(pb_metrics_http_record(&h, route[i], "GET", 200, 1));
+    }
+    CHECK(!pb_metrics_http_record(&h, "/new", "GET", 200, 1));
+    CHECK(h.dropped == 1);
+    CHECK(pb_metrics_http_record(&h, "/r0", "GET", 200, 20000000));   // 20 s: only +Inf
+    CHECK(h.rows[0].count == 2 && h.rows[0].bucket[0] == 1);
+    for (int i = 1; i < PB_METRICS_HTTP_BUCKETS; i++) CHECK(h.rows[0].bucket[i] == 0);
+    CHECK(pb_metrics_http_record(&h, "/r0", "GET", 404, 1) == false);   // a new series: full
+
+    pb_metrics_commands_t c;
+    pb_metrics_commands_init(&c);
+    static char names[PB_METRICS_COMMAND_ROWS][16];
+    for (int i = 0; i < PB_METRICS_COMMAND_ROWS; i++) {
+        snprintf(names[i], sizeof names[i], "c%d", i);
+        CHECK(pb_metrics_commands_record(&c, names[i], "ok"));
+    }
+    CHECK(pb_metrics_commands_record(&c, "c0", "ok") && c.rows[0].count == 2);
+    CHECK(!pb_metrics_commands_record(&c, "new", "ok"));
+    CHECK(c.dropped == 1);
+}
+
+// The status code from the first bytes that httpd sends.
+static void test_http_status_line(void)
+{
+    CHECK(pb_metrics_http_status_line("HTTP/1.1 403 Forbidden\r\n", 24) == 403);
+    CHECK(pb_metrics_http_status_line("HTTP/1.1 200 OK\r\n", 12) == 200);
+    CHECK(pb_metrics_http_status_line("HTTP/1.1 20", 11) == 0);        // too short
+    CHECK(pb_metrics_http_status_line("data: {}\n\n", 10) == 0);     // an SSE frame
+    CHECK(pb_metrics_http_status_line("HTTP/1.1 2x0 OK", 15) == 0);
+    CHECK(pb_metrics_http_status_line("HTTP/1.1 099 X", 14) == 0);     // not 100-599
+    CHECK(pb_metrics_http_status_line(NULL, 0) == 0);
+}
+
+// Only the first status line on the socket of the request counts.
+static void test_http_capture(void)
+{
+    const char ok[] = "HTTP/1.1 200 OK\r\n";
+    const char conflict[] = "HTTP/1.1 409 Conflict\r\n";
+    CHECK(pb_metrics_http_capture(0, 7, 7, conflict, sizeof conflict - 1, 24) == 409);
+    CHECK(pb_metrics_http_capture(0, 7, 9, ok, sizeof ok - 1, 17) == 0);          // a stream task
+    CHECK(pb_metrics_http_capture(409, 7, 7, ok, sizeof ok - 1, 17) == 409);      // the first counts
+    CHECK(pb_metrics_http_capture(0, 7, 7, conflict, sizeof conflict - 1, -1) == 0);  // send failed
+    CHECK(pb_metrics_http_capture(0, -1, 7, ok, sizeof ok - 1, 17) == 0);         // no request
+    // The scenario of the review: a stream sends 200 while a command waits, then the command sends 409.
+    uint16_t st = 0;
+    st = pb_metrics_http_capture(st, 7, 9, ok, sizeof ok - 1, 17);
+    st = pb_metrics_http_capture(st, 7, 7, conflict, sizeof conflict - 1, 24);
+    CHECK(st == 409);
+}
+
+// A NULL name (a code out of range) counts as "unknown" and does not crash.
+static void test_null_names(void)
+{
+    pb_metrics_commands_t c;
+    pb_metrics_commands_init(&c);
+    CHECK(pb_metrics_commands_record(&c, NULL, NULL));
+    CHECK(strcmp(c.rows[0].command, "unknown") == 0 && strcmp(c.rows[0].result, "unknown") == 0);
+    pb_metrics_http_t h;
+    pb_metrics_http_init(&h);
+    CHECK(pb_metrics_http_record(&h, NULL, NULL, 200, 1));
+    CHECK(strcmp(h.rows[0].route, "unknown") == 0);
+}
+
 int main(int argc, char **argv)
 {
     if (argc > 1 && strcmp(argv[1], "--dump") == 0) {
@@ -847,6 +981,10 @@ int main(int argc, char **argv)
     test_tick_parts();
     test_optional_diagnostics();
     test_tenths();
+    test_http_and_commands_tables();
+    test_http_status_line();
+    test_http_capture();
+    test_null_names();
     test_worst_case_size();
     printf("pb_metrics_fmt host test: PASS\n");
     return 0;

@@ -7,6 +7,7 @@
 #include "esp_http_server.h"
 #include "pb_api_v3_json.h"
 #include "pb_auth.h"
+#include "pb_metrics_fmt.h"
 
 // The device ID ("dragonbreath-a060ac") and the random ID of this boot (32 hex
 // digits). pb_httpd_register() sets both before it registers a route.
@@ -53,3 +54,9 @@ pb_auth_result_t pb_httpd_login(httpd_req_t *req, const char *token,
                                 char cookie[PB_AUTH_SESSION_ID_LEN * 2 + 1]);
 // End the session of the cookie of the request, if it has one.
 void pb_httpd_logout(httpd_req_t *req);
+
+// An events handler calls it after it gave the socket to its stream task (metrics: 200).
+void pb_httpd_stream_started(void);
+// Copies of the series tables for /metrics (httpd task only).
+void pb_httpd_http_stats(pb_metrics_http_t *out);
+void pb_api_v3_command_stats(pb_metrics_commands_t *out);

@@ -289,7 +289,7 @@ unknown/faulted sensor keeps the fan on). It is strictly session-gated: the fan
 unconditionally, independent of this purge.
 
 ## Fan only never heats, and no command ends the cool-down
-The mode fan only (`fan_only` command) and the AUTO fan-only filtration band drive
+The mode fan only (`fan_only` command) and the filtration band of the bed drive
 **only the blower**. They never engage the heater/SSR: the `fan_only` command sets
 the heater target to 0 in the call, and the tick gives FAN_ONLY no target
 (`pb_policy.c`, `tests/pb_policy_host_test.c` `test_fan_only_mode`, and the

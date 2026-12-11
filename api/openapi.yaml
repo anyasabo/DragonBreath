@@ -707,7 +707,7 @@ components:
         - `holding`: a heat mode is on and the controller keeps the element off, because the regulation temperature (`heater.regulation`) is at the target. The bang-bang method holds from the target down to 1 °C below it.
         - `drying`: a Dry run heats.
         - `cooling_down`: the blower cools the heater after heat. No command stops it: the blower runs until the element is below `cool_release_c`. It wins over `off` and `filtering`.
-        - `filtering`: the blower runs with no heat (the mode `fan_only`, or the AUTO filtration band).
+        - `filtering`: the blower runs with no heat (the mode `fan_only`, or the filtration band of the bed).
         - `fault`: a fault or an inhibit is latched.
       type: string
       enum: ['off', idle, waiting, heating, holding, drying, cooling_down, filtering, fault]
@@ -867,7 +867,7 @@ components:
       type: string
       enum: [chamber_sensor, printer]
     FanReason:
-      description: Why the blower runs, in this order. `off`, the blower is off. `fan_only`, the mode fan only. `auto_filter`, the AUTO filtration band (`filter_auto`).
+      description: Why the blower runs, in this order. `off`, the blower is off. `fan_only`, the mode fan only. `auto_filter`, the filtration band of the bed (`filter_auto`). The band runs in each mode, also in Off.
       type: string
       enum: ['off', fault, cooling_down, heater, fan_only, auto_filter]
     BuildKind:
@@ -1032,7 +1032,7 @@ components:
         foldback_cut_c: {$ref: '#/components/schemas/FoldbackSetting'}
         filter_temp_c:
           $ref: '#/components/schemas/NumberSetting'
-          description: AUTO runs the blower alone from this bed temperature, if `filter_auto` is on.
+          description: If `filter_auto` is on and the printer source is connected, the blower runs from this bed target, in each mode, also in Off.
         filter_auto: {$ref: '#/components/schemas/BoolSetting'}
         follow_min_c:
           $ref: '#/components/schemas/NumberSetting'

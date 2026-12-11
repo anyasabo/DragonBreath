@@ -47,7 +47,7 @@ int pb_ha_climate_config(char *buf, size_t len, const char *p)
     return snprintf(buf, len,
         "{\"name\":\"DragonBreath\",\"uniq_id\":\"%s_climate\","
         "\"avty_t\":\"%s/availability\","
-        "\"curr_temp_t\":\"%s/state\",\"curr_temp_tpl\":\"{{value_json.chamber}}\","
+        "\"curr_temp_t\":\"%s/state\",\"curr_temp_tpl\":\"{{value_json.current}}\","
         "\"temp_stat_t\":\"%s/state\",\"temp_stat_tpl\":\"{{value_json.target}}\","
         "\"temp_cmd_t\":\"%s/temp/set\","
         "\"mode_stat_t\":\"%s/state\",\"mode_stat_tpl\":\"{{value_json.mode}}\","
@@ -81,15 +81,18 @@ static void temp_text(char *out, size_t len, float c)
 
 int pb_ha_state_json(char *buf, size_t len, const pb_policy_snapshot_t *s)
 {
-    char cb[16], pb[16];
+    char cb[16], pb[16], rb[16];
     temp_text(cb, sizeof cb, s->chamber_c);
     temp_text(pb, sizeof pb, s->ptc_c);
+    // "current" (the current temperature of the climate entity) is the temperature
+    // that the controller regulates on, so it agrees with the action and the target.
+    temp_text(rb, sizeof rb, pb_policy_regulation_c(s, NULL));
     // The action does not depend on the printer state: only the reason does
     // (pb_policy_status(), checked by tests/pb_policy_status_host_test.c). Thus
     // pb_ha needs no printer input.
     pb_policy_status_t st = pb_policy_status(s, PB_V3_PRINTER_STATE_UNKNOWN);
     return snprintf(buf, len,
-        "{\"chamber\":%s,\"ptc\":%s,\"target\":%.0f,\"mode\":\"%s\",\"action\":\"%s\",\"fan\":%u}",
-        cb, pb, (double)s->effective_target_c, pb_ha_mode(s->mode), pb_ha_action(st.action),
+        "{\"chamber\":%s,\"ptc\":%s,\"current\":%s,\"target\":%.0f,\"mode\":\"%s\",\"action\":\"%s\",\"fan\":%u}",
+        cb, pb, rb, (double)s->effective_target_c, pb_ha_mode(s->mode), pb_ha_action(st.action),
         (unsigned)s->effective_fan_percent);
 }

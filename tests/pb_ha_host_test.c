@@ -26,6 +26,7 @@ static pb_policy_snapshot_t base(void)
     s.mode = PB_MODE_OFF;
     s.source = DB_SOURCE_WEB;
     s.chamber_c = 25.0f;
+    s.control_chamber_c = NAN;   // the heater regulates on its chamber sensor
     s.ptc_c = 25.0f;
     s.chamber_status = PB_NTC_OK;
     s.ptc_status = PB_NTC_OK;
@@ -41,6 +42,8 @@ int main(void)
     CHECK(n > 0 && n < (int)sizeof buf);
     CHECK_HAS(buf, "\"modes\":[\"off\",\"auto\",\"heat\",\"dry\",\"fan_only\"]");
     CHECK_HAS(buf, "\"act_t\":\"db/state\",\"act_tpl\":\"{{value_json.action}}\"");
+    // The current temperature is the one that the controller regulates on.
+    CHECK_HAS(buf, "\"curr_temp_tpl\":\"{{value_json.current}}\"");
     CHECK_HAS(buf, "\"mode_stat_t\":\"db/state\",\"mode_stat_tpl\":\"{{value_json.mode}}\"");
     CHECK_HAS(buf, "\"mode_cmd_t\":\"db/mode/set\"");
     // A buffer that is too small gives no part of a document.
@@ -84,7 +87,7 @@ int main(void)
     s.mode = PB_MODE_AUTO;
     n = pb_ha_state_json(buf, sizeof buf, &s);
     CHECK(n > 0 && n < (int)sizeof buf);
-    CHECK_STR(buf, "{\"chamber\":25.0,\"ptc\":25.0,\"target\":0,\"mode\":\"auto\",\"action\":\"idle\",\"fan\":0}");
+    CHECK_STR(buf, "{\"chamber\":25.0,\"ptc\":25.0,\"current\":25.0,\"target\":0,\"mode\":\"auto\",\"action\":\"idle\",\"fan\":0}");
 
     s = base();
     s.mode = PB_MODE_DRYING;
@@ -92,21 +95,33 @@ int main(void)
     s.effective_target_c = 65.0f;
     s.effective_fan_percent = 100;
     pb_ha_state_json(buf, sizeof buf, &s);
-    CHECK_STR(buf, "{\"chamber\":25.0,\"ptc\":25.0,\"target\":65,\"mode\":\"dry\",\"action\":\"drying\",\"fan\":100}");
+    CHECK_STR(buf, "{\"chamber\":25.0,\"ptc\":25.0,\"current\":25.0,\"target\":65,\"mode\":\"dry\",\"action\":\"drying\",\"fan\":100}");
 
     s = base();
     s.mode = PB_MODE_POWER_ON;
     s.fault_latched = true;
     s.chamber_c = NAN;
     pb_ha_state_json(buf, sizeof buf, &s);
-    CHECK_STR(buf, "{\"chamber\":null,\"ptc\":25.0,\"target\":0,\"mode\":\"heat\",\"action\":\"off\",\"fan\":0}");
+    CHECK_STR(buf, "{\"chamber\":null,\"ptc\":25.0,\"current\":null,\"target\":0,\"mode\":\"heat\",\"action\":\"off\",\"fan\":0}");
+
+    // AUTO at the printer target: the current temperature of the climate entity is
+    // the regulation temperature (the printer value), and the action is "idle".
+    s = base();
+    s.mode = PB_MODE_AUTO;
+    s.heater_demand = true;
+    s.heater_holding = true;
+    s.effective_target_c = 55.0f;
+    s.control_chamber_c = 56.1f;
+    s.chamber_c = 51.0f;
+    pb_ha_state_json(buf, sizeof buf, &s);
+    CHECK_STR(buf, "{\"chamber\":51.0,\"ptc\":25.0,\"current\":56.1,\"target\":55,\"mode\":\"auto\",\"action\":\"idle\",\"fan\":0}");
 
     // Fan only: the mode and the action "fan".
     s = base();
     s.mode = PB_MODE_FAN_ONLY;
     s.effective_fan_percent = 100;
     pb_ha_state_json(buf, sizeof buf, &s);
-    CHECK_STR(buf, "{\"chamber\":25.0,\"ptc\":25.0,\"target\":0,\"mode\":\"fan_only\",\"action\":\"fan\",\"fan\":100}");
+    CHECK_STR(buf, "{\"chamber\":25.0,\"ptc\":25.0,\"current\":25.0,\"target\":0,\"mode\":\"fan_only\",\"action\":\"fan\",\"fan\":100}");
 
     // The mode commands: off, heat, auto and fan_only. Dry needs a target and hours, so it is refused.
     // Another payload gives off, as before I1: the safe side.

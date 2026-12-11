@@ -67,6 +67,15 @@ static pb_v3_heat_reason_t auto_reason(const pb_policy_snapshot_t *s, pb_v3_prin
     return PB_V3_HEAT_REASON_NO_PRINT;
 }
 
+float pb_policy_regulation_c(const pb_policy_snapshot_t *s, pb_v3_regulation_source_t *source)
+{
+    bool printer = isfinite(s->control_chamber_c);
+    if (source)
+        *source = printer ? PB_V3_REGULATION_SOURCE_PRINTER : PB_V3_REGULATION_SOURCE_CHAMBER_SENSOR;
+    if (printer) return s->control_chamber_c;
+    return s->chamber_status == PB_NTC_OK ? s->chamber_c : NAN;
+}
+
 pb_policy_status_t pb_policy_status(const pb_policy_snapshot_t *s, pb_v3_printer_state_t printer)
 {
     if (s->fault_latched || s->inhibited)
@@ -77,11 +86,13 @@ pb_policy_status_t pb_policy_status(const pb_policy_snapshot_t *s, pb_v3_printer
         };
 
     if (s->heater_demand) {
+        // The controller (pb_heater) tells if it drives the element, on the
+        // temperature that it regulates on. A band of the local chamber sensor
+        // was wrong when AUTO regulates on the printer chamber value.
         pb_v3_action_t action = PB_V3_ACTION_HEATING;
         if (s->mode == PB_MODE_DRYING)
             action = PB_V3_ACTION_DRYING;
-        else if (s->chamber_status == PB_NTC_OK && isfinite(s->chamber_c)
-                 && s->chamber_c >= s->effective_target_c - PB_POLICY_STATUS_HOLD_BAND_C)
+        else if (s->heater_holding)
             action = PB_V3_ACTION_HOLDING;
         return (pb_policy_status_t){ .action = action };
     }

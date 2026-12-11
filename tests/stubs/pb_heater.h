@@ -25,3 +25,11 @@ bool pb_heater_rollback_can_lose_latch(void);
 const char *pb_heater_fault_reason(void);
 bool pb_heater_is_on(void);
 bool pb_heater_heat_mode(void);
+
+// The fields of pb_heater_telemetry_t that pb_policy reads (the real type is in
+// components/pb_heater/include/pb_heater.h).
+typedef struct {
+    float commanded_duty;
+    bool holding;
+} pb_heater_telemetry_t;
+void pb_heater_get_telemetry(pb_heater_telemetry_t *out);

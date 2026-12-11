@@ -126,6 +126,9 @@ static void collect(pb_metrics_snapshot_t *m, httpd_req_t *req,
     m->action = (uint8_t)st.action;
     m->heat_reason = st.has_reason ? (uint8_t)st.reason : PB_METRICS_NO_REASON;
     m->target_dc = pb_metrics_tenths(s.effective_target_c);
+    pb_v3_regulation_source_t reg_source;
+    m->regulation_dc = pb_metrics_tenths(pb_policy_regulation_c(&s, &reg_source));
+    m->regulation_source = (uint8_t)reg_source;
     m->zone_target_dc = s.source_target_c > 0.0f
         ? pb_metrics_tenths(s.source_target_c) : PB_METRICS_TEMP_UNKNOWN;
     m->fault_latched = s.fault_latched;

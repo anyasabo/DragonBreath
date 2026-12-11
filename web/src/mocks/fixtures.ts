@@ -4,6 +4,7 @@
 import type { Schemas } from '../api/client';
 import autoArmed from '../../../api/fixtures/state/auto_armed.json' with { type: 'json' };
 import autoHeating from '../../../api/fixtures/state/auto_heating.json' with { type: 'json' };
+import autoHolding from '../../../api/fixtures/state/auto_holding.json' with { type: 'json' };
 import dry from '../../../api/fixtures/state/dry.json' with { type: 'json' };
 import fanOnly from '../../../api/fixtures/state/fan_only.json' with { type: 'json' };
 import fault from '../../../api/fixtures/state/fault.json' with { type: 'json' };
@@ -26,6 +27,7 @@ import logs from '../../../api/fixtures/logs/clock_set.json' with { type: 'json'
 const states = {
 	auto_armed: autoArmed,
 	auto_heating: autoHeating,
+	auto_holding: autoHolding,
 	dry,
 	fan_only: fanOnly,
 	fault,

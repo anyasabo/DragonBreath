@@ -116,6 +116,7 @@ typedef struct {
 
     bool heated_this_session;
     bool last_cooldown;          // hysteresis memory for the residual-heat purge
+    float control_chamber_c;     // the printer value given to the heater; NAN: local NTC
     bool last_faulted;
 
     pb_policy_params_t params;   // remembered mode parameters
@@ -696,6 +697,7 @@ esp_err_t pb_policy_init(void)
     s.source = DB_SOURCE_BOOT;
     s.control_source = DC_SRC_KLIPPER;
     s.revision = 1;
+    s.control_chamber_c = NAN;
     s.auto_bed_threshold_c = PB_DEFAULT_AUTO_BED_C;
     s.last_faulted = pb_heater_is_faulted();
     params_defaults_locked();
@@ -1518,6 +1520,7 @@ void pb_policy_tick(void)
             ? s.chamber_src_c
             : NAN;
 
+    s.control_chamber_c = control_chamber_c;   // the state tells the regulation source
     pb_heater_set_control_chamber_c(control_chamber_c);
     pb_heater_tick();
 
@@ -1712,11 +1715,15 @@ void pb_policy_get_snapshot(pb_policy_snapshot_t *out)
         out->lease_expires_ms =
             (uint32_t)((s.lease_deadline_us - now + 999) / 1000);
     }
+    out->control_chamber_c = s.control_chamber_c;
     xSemaphoreGive(s_lock);
 
     out->effective_target_c = pb_heater_get_target_c();
     out->heater_demand = pb_heater_heat_mode();
     out->heater_output = pb_heater_is_on();
+    pb_heater_telemetry_t tel;
+    pb_heater_get_telemetry(&tel);
+    out->heater_holding = tel.holding;
     out->effective_fan_percent = pb_fan_get_level();
     out->fault_latched = pb_heater_is_faulted();
     out->inhibited = pb_heater_is_inhibited();

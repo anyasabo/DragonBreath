@@ -11,6 +11,7 @@ test.describe('a browser in German', () => {
 		await openFixture(page, network, 'auto_heating', {
 			edit: (s) => {
 				s.sensors.chamber.temperature_c = 48.9;
+				s.heater.regulation.temperature_c = 48.9; // the chamber value of the card
 			}
 		});
 		const status = page.getByRole('region', { name: 'Status' });
@@ -33,6 +34,7 @@ test('a browser in US English: a decimal point and a 12-hour clock', async ({ pa
 	await openFixture(page, network, 'auto_heating', {
 		edit: (s) => {
 			s.sensors.chamber.temperature_c = 48.9;
+			s.heater.regulation.temperature_c = 48.9; // the chamber value of the card
 		}
 	});
 	const status = page.getByRole('region', { name: 'Status' });

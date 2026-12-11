@@ -703,8 +703,8 @@ components:
         - `off`: mode Off, the blower is off.
         - `idle`: a heat mode with no target.
         - `waiting`: AUTO is armed and waits for a print with a target.
-        - `heating`: the heater heats to the target.
-        - `holding`: the chamber is in the control band of the target (2 °C below it, or above it).
+        - `heating`: a heat mode is on and the controller drives the element now. The bang-bang method: the heat intent is on (below the target, or in the hysteresis band on the way up). The PID method: the duty of the window is above 0. A foldback cut or a PID error does not change the action: `heater.constraint` tells it.
+        - `holding`: a heat mode is on and the controller keeps the element off, because the regulation temperature (`heater.regulation`) is at the target. The bang-bang method holds from the target down to 1 °C below it.
         - `drying`: a Dry run heats.
         - `cooling_down`: the blower cools the heater after heat. No command stops it: the blower runs until the element is below `cool_release_c`. It wins over `off` and `filtering`.
         - `filtering`: the blower runs with no heat (the mode `fan_only`, or the AUTO filtration band).
@@ -862,6 +862,10 @@ components:
         What limits the duty of the heater now. `off`: no target. `none`: nothing limits it. `approach_limit`: the duty limit near the target. `target_reached`: the chamber is at the target. `local_foldback` and `element_foldback`: the PTC is too hot, and the heater waits until it cools. `pid_error`: the PID method has no valid output.
       type: string
       enum: ['off', none, approach_limit, target_reached, local_foldback, element_foldback, pid_error]
+    RegulationSource:
+      description: The temperature that the controller regulates on. `chamber_sensor`, the chamber sensor of the heater (`sensors.chamber`). `printer`, the chamber temperature of the printer (`printer.chamber_c`). Only AUTO with a connected source that sends a chamber temperature uses `printer`.
+      type: string
+      enum: [chamber_sensor, printer]
     FanReason:
       description: Why the blower runs, in this order. `off`, the blower is off. `fan_only`, the mode fan only. `auto_filter`, the AUTO filtration band (`filter_auto`).
       type: string
@@ -1427,7 +1431,7 @@ components:
         heater:
           type: object
           additionalProperties: false
-          required: [demand, output, duty, constraint]
+          required: [demand, output, duty, constraint, regulation]
           properties:
             demand: {type: boolean, description: A target is set and no fault is latched.}
             output: {type: boolean, description: The relay is on now. It cycles while the heater holds a target.}
@@ -1437,6 +1441,16 @@ components:
               maximum: 1
               description: The duty that the control gives the relay now, with three decimals. The bang-bang method gives 0 or 1. For diagnostics and captures (`tools/capture.py`).
             constraint: {$ref: '#/components/schemas/HeaterConstraint'}
+            regulation:
+              type: object
+              additionalProperties: false
+              description: The temperature that the controller regulates on, and its source. The safety checks always use the sensors of the heater.
+              required: [source, temperature_c]
+              properties:
+                source: {$ref: '#/components/schemas/RegulationSource'}
+                temperature_c:
+                  $ref: '#/components/schemas/NullableCelsius'
+                  description: The regulation temperature. null if the chamber sensor of the heater has no reading.
         sensors:
           type: object
           additionalProperties: false

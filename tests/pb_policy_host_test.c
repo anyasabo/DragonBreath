@@ -15,6 +15,7 @@ static unsigned random_generation;
 static float heater_target;
 static bool heater_on;
 static float heater_control_chamber_c = NAN;
+static bool heater_holding;   // the controller keeps the element off at the target
 static bool heater_fault;
 static bool heater_inhibited;
 static const char *heater_reason;
@@ -76,6 +77,10 @@ uint32_t pb_heater_get_comms_timeout_ms(void)
     return heater_comms_timeout_ms;
 }
 float pb_heater_get_cool_release_c(void) { return heater_cool_release_c; }
+void pb_heater_get_telemetry(pb_heater_telemetry_t *out)
+{
+    *out = (pb_heater_telemetry_t){ .holding = heater_holding && heater_target > 0.0f };
+}
 void pb_heater_notify_link_alive(void) { heater_link_pets++; }
 void pb_heater_tick(void)
 {
@@ -252,6 +257,7 @@ static void reset_fixture(void)
 {
     reset_nvs();
     heater_control_chamber_c = NAN;
+    heater_holding = false;
     fake_now_us = 1000000;
     heater_target = 0.0f;
     heater_on = false;
@@ -545,12 +551,23 @@ static void test_external_chamber_control_forwarding(void)
     pb_policy_tick();
     CHECK(isfinite(heater_control_chamber_c));
     CHECK(fabsf(heater_control_chamber_c - 42.5f) < 0.001f);
+    // The snapshot tells the same regulation value (the state and the page show it).
+    pb_policy_snapshot_t snap;
+    pb_policy_get_snapshot(&snap);
+    CHECK(fabsf(snap.control_chamber_c - 42.5f) < 0.001f);
+    // The snapshot tells what the controller does (pb_heater), for the action.
+    CHECK(!snap.heater_holding);
+    heater_holding = true;
+    pb_policy_get_snapshot(&snap);
+    CHECK(snap.heater_holding);
 
     // Losing the source must invalidate the external control reading even if the
     // last reported chamber value remains present in policy state.
     pb_policy_set_env(20.0f, 0.0f, false, 55.0f, 42.5f);
     pb_policy_tick();
     CHECK(isnan(heater_control_chamber_c));
+    pb_policy_get_snapshot(&snap);
+    CHECK(isnan(snap.control_chamber_c));
 
     // A non-finite source reading also selects the local-NTC fallback.
     pb_policy_set_env(20.0f, 0.0f, true, 55.0f, NAN);

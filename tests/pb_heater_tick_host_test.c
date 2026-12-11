@@ -219,6 +219,74 @@ static void t_basic_bangbang(void)
     CHECK(pb_heater_fault_reason() == NULL);
 }
 
+// "holding" comes from the controller (the action of the v3 state): the controller
+// keeps the element off because the regulation temperature is at the target. Not
+// the local chamber sensor, not the instantaneous relay, and not a foldback cut.
+static void t_holding_comes_from_the_controller(void)
+{
+    pb_heater_telemetry_t tel;
+    start_heating(50.0f);
+    pb_heater_get_telemetry(&tel);
+    CHECK(!tel.holding);                         // below the band: it heats
+    sensors(50.0f, 80.0f); tick();
+    pb_heater_get_telemetry(&tel);
+    CHECK(tel.holding && relay() == 0);          // at the target
+    sensors(49.5f, 80.0f); tick();
+    pb_heater_get_telemetry(&tel);
+    CHECK(tel.holding && relay() == 0);          // in the band, the intent stays off
+    sensors(48.9f, 80.0f); tick();
+    pb_heater_get_telemetry(&tel);
+    CHECK(!tel.holding && relay() == 1);         // below the band: it heats again
+
+    // A foldback cut while the controller asks for heat: not holding, the
+    // constraint tells the cut.
+    sensors(40.0f, 104.0f); tick();
+    pb_heater_get_telemetry(&tel);
+    CHECK(relay() == 0 && !tel.holding);
+    CHECK(tel.constraint == PB_HEATER_CONSTRAINT_ELEMENT_FOLDBACK);
+    // A foldback cut at the target: holding.
+    sensors(51.0f, 104.0f); tick();
+    pb_heater_get_telemetry(&tel);
+    CHECK(relay() == 0 && tel.holding);
+
+    // The device case: AUTO regulates from the printer chamber value (56.1 C)
+    // against 55 C, and the local chamber sensor reads 51.0 C. Holding.
+    CHECK(set_target(55.0f) == ESP_OK);
+    pb_heater_set_control_chamber_c(56.1f);
+    sensors(51.0f, 80.0f); advance_ms(500); tick();
+    pb_heater_get_telemetry(&tel);
+    CHECK(tel.holding && relay() == 0);
+    pb_heater_set_control_chamber_c(52.0f);      // the printer chamber cools
+    advance_ms(500); tick();
+    pb_heater_get_telemetry(&tel);
+    CHECK(!tel.holding && relay() == 1);
+    pb_heater_set_control_chamber_c(NAN);
+
+    // No target: not holding.
+    CHECK(set_target(0.0f) == ESP_OK);
+    tick();
+    pb_heater_get_telemetry(&tel);
+    CHECK(!tel.holding && tel.constraint == PB_HEATER_CONSTRAINT_OFF);
+}
+
+// PID: holding is a valid duty of 0 (over the window), not the relay of one tick.
+static void t_pid_holding_is_a_zero_duty(void)
+{
+    boot();
+    CHECK(pb_heater_set_method(PB_HEATER_METHOD_PID) == ESP_OK);
+    sensors(30.0f, 60.0f);
+    link_alive();
+    CHECK(set_target(60.0f) == ESP_OK);
+    tick();
+    pb_heater_telemetry_t tel;
+    pb_heater_get_telemetry(&tel);
+    CHECK(!tel.holding && tel.commanded_duty > 0.0f);
+    // Far above the target: the PID gives 0.
+    for (int i = 0; i < 4; i++) { sensors(70.0f, 80.0f); advance_ms(500); tick(); }
+    pb_heater_get_telemetry(&tel);
+    CHECK(tel.commanded_duty == 0.0f && tel.holding);
+}
+
 static void t_ptc_overtemp_latches(void)
 {
     start_heating(60.0f);
@@ -1773,6 +1841,7 @@ int main(int argc, char **argv)
         RUN(t_boot_relay_off);
         RUN(t_boot_gpio_config_fails);
         RUN(t_basic_bangbang);
+        RUN(t_holding_comes_from_the_controller);
         RUN(t_ptc_overtemp_latches);
         RUN(t_ptc_overtemp_trips_when_idle);
         RUN(t_foldback_82k);
@@ -1846,6 +1915,7 @@ int main(int argc, char **argv)
         RUN(t_pid_heats_and_obeys_safety);
         RUN(t_pid_approach_shaping);
         RUN(t_pid_error_forces_off);
+        RUN(t_pid_holding_is_a_zero_duty);
         RUN(t_method_switch_mid_heat);
         RUN(t_before_init);
         RUN(t_strings);

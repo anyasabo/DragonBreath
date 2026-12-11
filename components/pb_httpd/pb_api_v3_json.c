@@ -169,6 +169,11 @@ cJSON *pb_v3_state_json(const pb_v3_state_in_t *in)
     boolean(&ok, heater, "output", s->heater_output);
     fraction(&ok, heater, "duty", in->heater.duty);
     str(&ok, heater, "constraint", pb_v3_heater_constraint_str(in->heater.constraint));
+    pb_v3_regulation_source_t reg_source;
+    float reg_c = pb_policy_regulation_c(s, &reg_source);
+    cJSON *regulation = obj(&ok, heater, "regulation");
+    str(&ok, regulation, "source", pb_v3_regulation_source_str(reg_source));
+    temp(&ok, regulation, "temperature_c", reg_c);
 
     cJSON *sensors = obj(&ok, o, "sensors");
     sensor(&ok, sensors, "chamber", s->chamber_c, s->chamber_status);

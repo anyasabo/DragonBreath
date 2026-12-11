@@ -17,6 +17,7 @@ static pb_policy_snapshot_t base(void)
     s.mode = PB_MODE_OFF;
     s.source = DB_SOURCE_WEB;
     s.chamber_c = 25.0f;
+    s.control_chamber_c = NAN;   // the heater regulates on its chamber sensor
     s.ptc_c = 25.0f;
     s.chamber_status = PB_NTC_OK;
     s.ptc_status = PB_NTC_OK;
@@ -60,21 +61,33 @@ int main(void)
     expect("fan_only_cooling_down", &s, PB_V3_PRINTER_STATE_IDLE, PB_V3_ACTION_COOLING_DOWN,
            "mode_fan_only");
 
-    // Heat: heating below the band, holding in it and above it.
+    // Heat: the action comes from the controller (pb_heater), not from a band of
+    // the local chamber sensor. The device case: AUTO regulates on the printer
+    // chamber value (56.1 C) against 55 C, the relay is off, and the local sensor
+    // reads 51.0 C. That is "holding".
     s = base();
-    s.mode = PB_MODE_POWER_ON;
-    s.effective_target_c = 50.0f;
+    s.mode = PB_MODE_AUTO;
+    s.effective_target_c = 55.0f;
     s.heater_demand = true;
-    s.chamber_c = 47.9f;
-    expect("heating", &s, PB_V3_PRINTER_STATE_IDLE, PB_V3_ACTION_HEATING, "null");
-    s.chamber_c = 48.0f;
-    expect("holding_low", &s, PB_V3_PRINTER_STATE_IDLE, PB_V3_ACTION_HOLDING, "null");
-    s.chamber_c = 53.0f;
-    expect("holding_high", &s, PB_V3_PRINTER_STATE_IDLE, PB_V3_ACTION_HOLDING, "null");
-    // With no chamber value the heater cannot hold: "heating".
+    s.chamber_c = 51.0f;
+    s.control_chamber_c = 56.1f;
+    s.heater_holding = true;
+    expect("holding_on_the_printer_value", &s, PB_V3_PRINTER_STATE_PRINTING,
+           PB_V3_ACTION_HOLDING, "null");
+    pb_v3_regulation_source_t src;
+    CHECK(pb_policy_regulation_c(&s, &src) == 56.1f && src == PB_V3_REGULATION_SOURCE_PRINTER);
+    s.control_chamber_c = NAN;
+    CHECK(pb_policy_regulation_c(&s, &src) == 51.0f && src == PB_V3_REGULATION_SOURCE_CHAMBER_SENSOR);
+    s.control_chamber_c = 56.1f;
+    // The controller drives the element: "heating", also far above the target
+    // on the local sensor.
+    s.heater_holding = false;
+    s.chamber_c = 70.0f;
+    expect("heating", &s, PB_V3_PRINTER_STATE_PRINTING, PB_V3_ACTION_HEATING, "null");
+    // With no chamber value the controller still decides.
     s.chamber_status = PB_NTC_OPEN;
     s.chamber_c = NAN;
-    expect("heating_no_sensor", &s, PB_V3_PRINTER_STATE_IDLE, PB_V3_ACTION_HEATING, "null");
+    expect("heating_no_sensor", &s, PB_V3_PRINTER_STATE_PRINTING, PB_V3_ACTION_HEATING, "null");
 
     // Dry.
     s = base();
@@ -84,6 +97,9 @@ int main(void)
     s.heater_demand = true;
     s.chamber_c = 55.0f;
     expect("drying", &s, PB_V3_PRINTER_STATE_IDLE, PB_V3_ACTION_DRYING, "null");
+    // A Dry run at its target stays "drying": the run is the information.
+    s.heater_holding = true;
+    expect("drying_at_target", &s, PB_V3_PRINTER_STATE_IDLE, PB_V3_ACTION_DRYING, "null");
 
     // A heat mode with no target (not a normal state).
     s = base();

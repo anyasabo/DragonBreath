@@ -303,7 +303,7 @@ static void publish_state(void)
     pb_policy_get_snapshot(&snap);
 
     // The modes and the action of API v3 (pb_ha_fmt.c, I1).
-    char buf[192];
+    char buf[256];   // the longest document is about 140 bytes
     int n = pb_ha_state_json(buf, sizeof buf, &snap);
     if (n <= 0 || n >= (int)sizeof buf) return;
 

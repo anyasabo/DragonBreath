@@ -660,6 +660,16 @@ static void one_tick(void)
         W->fh_pending = false;
     }
 
+    {
+        // "holding" (the v3 action) never shows while the controller drives the
+        // element, and never without a target.
+        pb_heater_telemetry_t tel;
+        pb_heater_get_telemetry(&tel);
+        if (tel.holding) {
+            RCHECK(relay() == 0, "relay on while the telemetry tells holding");
+            RCHECK(armed && !pb_heater_is_faulted(), "holding with no target or with a fault");
+        }
+    }
     if (relay() == 1) {
         W->relay_on_ticks++;
         RCHECK(trip == PB_FAULT_NONE, "relay on with a trip condition");

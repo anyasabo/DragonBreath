@@ -53,6 +53,7 @@ A failed check gives 403 `auth_failed`, 403 `token_required` or 429 `auth_locked
 - The device keeps a small replay cache of the responses, with the key `(actor.id, request_id)`. A retry gets the first response again while the state revision is the same. After a change, the retry gets 409 `revision_conflict`. `off` and `fan_only` are not in the cache: they are safe and idempotent, so each request runs again.
 - The response of a command has the `request_id` and the new state. An error has the `error` code, the `request_id` and the state.
 - `fan_only` is a mode, as `fan_only` of a Home Assistant climate entity. The blower runs and the heater does not heat. It ends the current mode, as each mode command does. It has no deadline and does not survive a reboot. It is accepted also with a latched fault, because it has no heat path.
+- `status.action` is `heating` or `holding` from the controller (`pb_heater`), not from a band of a sensor. `heating`: the controller drives the element now. `holding`: the controller keeps the element off, because the regulation temperature is at the target. `heater.regulation` gives that temperature and its source: the chamber sensor of the heater, or the chamber value of the printer in AUTO. A foldback cut does not change the action: `heater.constraint` tells it.
 - No command stops the cool-down after heat. The blower runs until both sensors are below `cool_release_c`. During the cool-down, `fan_only` and `off` change the mode, and the blower keeps running. Then `status.action` is `cooling_down` and `fan.reason` is `cooling_down`. The device does not refuse these commands, because the result is safe and the state tells the truth.
 
 ## Safety
@@ -113,6 +114,7 @@ Rules:
 | `dragonbreath_heat_reason` | gauge | `reason` = the `HeatReason` codes of `api/openapi.yaml` | Why the heater does not heat (state set). All samples are 0 while it heats. |
 | `dragonbreath_target_celsius` | gauge | | Effective heater target. 0 when off. |
 | `dragonbreath_zone_target_celsius` | gauge | | Filament-zone target from the control source. No sample if no zone is known. |
+| `dragonbreath_regulation_temperature_celsius` | gauge | `source` = `chamber_sensor`, `printer` | The temperature that the controller regulates on. The same value as `heater.regulation` of the v3 state. No sample if it is unknown. |
 | `dragonbreath_fault_latched` | gauge | | 1 if a safety fault or an inhibit is latched. |
 | `dragonbreath_fault` | gauge | `cause` = `none`, `ptc_overtemp`, `chamber_overtemp`, `chamber_sensor`, `ptc_sensor`, `link_lost`, `panic_off`, `inhibited`, `emergency`, `nvs_unreadable`, `heater_no_rise`, `sensor_roles` | Cause of the latch (state set). `none` is 1 if no fault is latched. |
 | `dragonbreath_heater_inhibited` | gauge | | 1 if heat is inhibited until reboot. |

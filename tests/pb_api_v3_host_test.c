@@ -39,6 +39,7 @@ static pb_v3_state_in_t base_state(void)
     s->mode = PB_MODE_OFF;
     s->source = DB_SOURCE_WEB;
     s->chamber_c = 24.3f;
+    s->control_chamber_c = NAN;   // the heater regulates on its chamber sensor
     s->ptc_c = 25.0f;
     s->chamber_status = PB_NTC_OK;
     s->ptc_status = PB_NTC_OK;
@@ -146,6 +147,36 @@ static void make_states(state_case_t *c, size_t *n)
         dc_prusa_status_t ps = {
             .state = DC_PRUSA_ONLINE, .online = true, .bed_temp = 100.0f, .bed_target = 100.0f,
             .chamber_temp = 41.0f, .chamber_target = 60.0f, .printer_state = "PRINTING",
+            .material = "ASA",
+        };
+        pb_v3_printer_from_prusa(&ps, &c[i].in.printer);
+    }
+    i++;
+
+    // AUTO at the target of the printer: the heater regulates on the printer chamber
+    // value (56.1 C) and keeps the element off, and its own chamber sensor reads
+    // 51.0 C. The action is "holding" (the controller), not "heating".
+    c[i] = (state_case_t){ "auto_holding", base_state() };
+    c[i].in.snap.mode = PB_MODE_AUTO;
+    c[i].in.snap.requested_target_c = 55.0f;
+    c[i].in.snap.effective_target_c = 55.0f;
+    c[i].in.snap.moonraker_connected = true;
+    c[i].in.snap.auto_engaged = true;
+    c[i].in.snap.heater_demand = true;
+    c[i].in.snap.heater_holding = true;
+    c[i].in.snap.control_chamber_c = 56.1f;
+    c[i].in.snap.effective_fan_percent = 100;
+    c[i].in.snap.chamber_c = 51.0f;
+    c[i].in.snap.ptc_c = 64.2f;
+    c[i].in.snap.target_source = PB_TARGET_SOURCE_PRINTER_CHAMBER;
+    c[i].in.snap.follow_status = PB_FOLLOW_IN_RANGE;
+    c[i].in.snap.follow_requested_c = 55.0f;
+    c[i].in.snap.follow_applied_c = 55.0f;
+    c[i].in.heater.constraint = PB_V3_HEATER_CONSTRAINT_TARGET_REACHED;
+    {
+        dc_prusa_status_t ps = {
+            .state = DC_PRUSA_ONLINE, .online = true, .bed_temp = 100.0f, .bed_target = 100.0f,
+            .chamber_temp = 56.1f, .chamber_target = 55.0f, .printer_state = "PRINTING",
             .material = "ASA",
         };
         pb_v3_printer_from_prusa(&ps, &c[i].in.printer);
@@ -401,6 +432,35 @@ static void check_states(const state_case_t *c, size_t n)
     o = state_doc(&in);
     CHECK(num_is(o, "heater.duty", 0.0));
     cJSON_Delete(o);
+    // The regulation temperature: the chamber sensor of the heater, or the printer value.
+    in = base_state();
+    o = state_doc(&in);
+    CHECK(str_is(o, "heater.regulation.source", "chamber_sensor"));
+    CHECK(num_is(o, "heater.regulation.temperature_c", 24.3));
+    cJSON_Delete(o);
+    in.snap.chamber_status = PB_NTC_OPEN;
+    in.snap.chamber_c = NAN;
+    o = state_doc(&in);
+    CHECK(cJSON_IsNull(get(o, "heater.regulation.temperature_c")));
+    cJSON_Delete(o);
+    in.snap.control_chamber_c = 56.1f;
+    o = state_doc(&in);
+    CHECK(str_is(o, "heater.regulation.source", "printer"));
+    CHECK(num_is(o, "heater.regulation.temperature_c", 56.1));
+    cJSON_Delete(o);
+    // The action comes from the controller: holding with the element off at the target.
+    in.snap.mode = PB_MODE_AUTO;
+    in.snap.heater_demand = true;
+    in.snap.effective_target_c = 55.0f;
+    in.snap.heater_holding = true;
+    o = state_doc(&in);
+    CHECK(str_is(o, "status.action", "holding"));
+    cJSON_Delete(o);
+    in.snap.heater_holding = false;
+    o = state_doc(&in);
+    CHECK(str_is(o, "status.action", "heating"));
+    cJSON_Delete(o);
+    in = base_state();
     // A source that is not connected sends no chamber temperature.
     pb_v3_printer_from_link(DC_SRC_PRUSA, true, false, &in.printer);
     o = state_doc(&in);
@@ -1262,7 +1322,7 @@ static void write_doc(const char *dir, const char *kind, const char *name, cJSON
 
 int main(int argc, char **argv)
 {
-    state_case_t states[20];
+    state_case_t states[21];
     info_case_t infos[4];
     size_t ns, ni;
     make_states(states, &ns);

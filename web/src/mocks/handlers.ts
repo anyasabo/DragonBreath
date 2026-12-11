@@ -158,6 +158,24 @@ function fanOf(state: State, cooling: boolean): State['fan'] {
 }
 
 /**
+ * The heater with the controller of a mode that is not AUTO: it regulates on its chamber sensor
+ * (pb_policy_regulation_c()). The mock does not model the printer value of AUTO.
+ */
+function heaterOf(state: State, heat: boolean): State['heater'] {
+	const chamber = state.sensors.chamber;
+	return {
+		demand: heat,
+		output: heat,
+		duty: heat ? 1 : 0,
+		constraint: heat ? 'none' : 'off',
+		regulation: {
+			source: 'chamber_sensor',
+			temperature_c: chamber.status === 'ok' ? chamber.temperature_c : null
+		}
+	};
+}
+
+/**
  * A mode with no heat: `off` or `fan_only` (set_no_heat_locked() of pb_policy.c). The end of
  * heat starts the cool-down, and no command stops a cool-down.
  */
@@ -166,7 +184,7 @@ function noHeat(state: State, mode: 'off' | 'fan_only'): State {
 	const cooling = state.heater.demand || state.fan.reason === 'cooling_down';
 	next.mode = mode;
 	next.target = { ...next.target, source: 'none', requested_c: 0, effective_c: 0 };
-	next.heater = { demand: false, output: false, duty: 0, constraint: 'off' };
+	next.heater = heaterOf(state, false);
 	next.run = { remaining_s: null, next_mode: null };
 	next.fan = fanOf(next, cooling);
 	const reason = mode === 'fan_only' ? 'mode_fan_only' : 'mode_off';
@@ -195,7 +213,7 @@ function applyCommand(state: State, command: CommandRequest['command']): State {
 			next.mode = 'auto';
 			next.status = { action: 'waiting', reason: 'no_print', follow: 'no_target' };
 			next.target = { ...next.target, source: 'none', requested_c: 0, effective_c: 0 };
-			next.heater = { demand: false, output: false, duty: 0, constraint: 'off' };
+			next.heater = heaterOf(state, false);
 			next.run = { remaining_s: null, next_mode: null };
 			if (command.bed_preheat !== undefined) next.params.auto.bed_preheat = command.bed_preheat;
 			break;
@@ -208,7 +226,7 @@ function applyCommand(state: State, command: CommandRequest['command']): State {
 				requested_c: command.target_c,
 				effective_c: command.target_c
 			};
-			next.heater = { demand: true, output: true, duty: 1, constraint: 'none' };
+			next.heater = heaterOf(state, true);
 			next.params.heat.target_c = command.target_c;
 			// A Manual run that replaces AUTO goes back to AUTO at its end.
 			next.run = {
@@ -225,7 +243,7 @@ function applyCommand(state: State, command: CommandRequest['command']): State {
 				requested_c: command.target_c,
 				effective_c: command.target_c
 			};
-			next.heater = { demand: true, output: true, duty: 1, constraint: 'none' };
+			next.heater = heaterOf(state, true);
 			next.params.dry = { target_c: command.target_c, hours: command.hours };
 			next.run = { remaining_s: command.hours * 3600, next_mode: 'off' };
 			break;

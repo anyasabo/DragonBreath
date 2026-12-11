@@ -125,6 +125,8 @@ typedef struct {
     uint8_t heat_reason;            // pb_v3_heat_reason_t, or PB_METRICS_NO_REASON
     int32_t target_dc;              // effective target, tenths of a degree C
     int32_t zone_target_dc;         // filament-zone target; UNKNOWN when no zone
+    int32_t regulation_dc;          // the temperature that the controller regulates on; UNKNOWN: none
+    uint8_t regulation_source;      // pb_v3_regulation_source_t
     bool fault_latched;
     bool inhibited;
     uint8_t fault_code;             // pb_fault_reason_t (PB_METRICS_CAUSE_*)

@@ -191,6 +191,12 @@ typedef struct {
     float follow_applied_c;             // after the follow range (0 = no heat)
     bool heater_demand;
     bool heater_output;
+    // The controller keeps the element off because the regulation temperature is
+    // at the target (pb_heater_telemetry_t.holding). The v3 action "holding".
+    bool heater_holding;
+    // The printer chamber value that the heater regulates on (AUTO with a
+    // connected source). NAN: the heater regulates on its own chamber sensor.
+    float control_chamber_c;
 
     uint8_t effective_fan_percent;
     bool thermal_purge;

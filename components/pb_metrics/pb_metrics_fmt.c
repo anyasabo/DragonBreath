@@ -517,6 +517,17 @@ long pb_metrics_format(const pb_metrics_snapshot_t *s, char *buf, size_t cap,
     tenths_gauge(&w, "dragonbreath_zone_target_celsius",
                  "Filament-zone target from the control source. No sample if no zone is known.",
                  s->zone_target_dc);
+    family(&w, "dragonbreath_regulation_temperature_celsius", "gauge",
+           "The temperature that the controller regulates on, by source: chamber_sensor "
+           "(the heater) or printer. No sample if it is unknown.");
+    if (s->regulation_dc != PB_METRICS_TEMP_UNKNOWN) {
+        sample(&w, "dragonbreath_regulation_temperature_celsius");
+        label(&w, "source", pb_v3_regulation_source_str(
+            s->regulation_source < PB_V3_REGULATION_SOURCE__COUNT
+                ? (pb_v3_regulation_source_t)s->regulation_source
+                : PB_V3_REGULATION_SOURCE_CHAMBER_SENSOR));
+        end_tenths(&w, s->regulation_dc);
+    }
 
     gauge_u64(&w, "dragonbreath_fault_latched", "1 if a safety fault or an inhibit is latched.",
               s->fault_latched);

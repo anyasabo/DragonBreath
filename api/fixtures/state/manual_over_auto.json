@@ -24,7 +24,11 @@
 		"demand":	true,
 		"output":	false,
 		"duty":	0.000,
-		"constraint":	"target_reached"
+		"constraint":	"target_reached",
+		"regulation":	{
+			"source":	"chamber_sensor",
+			"temperature_c":	24.3
+		}
 	},
 	"sensors":	{
 		"chamber":	{

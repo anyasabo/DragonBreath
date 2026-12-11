@@ -4,7 +4,14 @@
 	import { formatClock, formatDuration, formatTemperature } from '../lib/format';
 	import { t } from '../lib/i18n';
 	import { runEnd } from '../lib/run';
-	import { ACTION_KEYS, MODE_KEYS, REASON_KEYS, SENSOR_KEYS, TARGET_KEYS } from '../lib/labels';
+	import {
+		ACTION_KEYS,
+		MODE_KEYS,
+		REASON_KEYS,
+		REGULATION_KEYS,
+		SENSOR_KEYS,
+		TARGET_KEYS
+	} from '../lib/labels';
 
 	// The four values of the brief (CLAUDE.md): the mode, the action, the target with its source
 	// and the reason for no heat. Only the fields of the device (C4), never a guess.
@@ -20,6 +27,24 @@
 		if (s.status === 'ok' && s.temperature_c !== null) return formatTemperature(s.temperature_c);
 		return t('sensor.no_reading', { why: t(SENSOR_KEYS[s.status === 'ok' ? 'uninit' : s.status]) });
 	}
+
+	/**
+	 * The chamber value is the temperature that the controller regulates on, with its source:
+	 * the printer value in AUTO with a printer that sends it, else the chamber sensor of the
+	 * heater. Thus the value agrees with the target and the action ("At target, heater off").
+	 */
+	const regulation = $derived.by(() => {
+		const r = doc.heater.regulation;
+		const text =
+			r.temperature_c !== null
+				? formatTemperature(r.temperature_c)
+				: r.source === 'chamber_sensor'
+					? reading(doc.sensors.chamber)
+					: t('regulation.no_reading');
+		return { text, ok: r.temperature_c !== null, source: t(REGULATION_KEYS[r.source]) };
+	});
+	/** The chamber sensor of the heater is a second value when the printer value regulates. */
+	const sensorRow = $derived(doc.heater.regulation.source !== 'chamber_sensor');
 
 	const target = $derived.by(() => {
 		const c = doc.target.effective_c;
@@ -61,8 +86,17 @@
 	<dl class="temperatures">
 		<div>
 			<dt>{t('status.chamber')}</dt>
-			<dd class:big={doc.sensors.chamber.status === 'ok'}>{reading(doc.sensors.chamber)}</dd>
+			<dd>
+				<span class={regulation.ok ? 'big' : 'value'}>{regulation.text}</span>
+				<span class="source">{regulation.source}</span>
+			</dd>
 		</div>
+		{#if sensorRow}
+			<div>
+				<dt>{t('regulation.chamber_sensor')}</dt>
+				<dd><span class="value">{reading(doc.sensors.chamber)}</span></dd>
+			</div>
+		{/if}
 		{#if target !== null || !noHeat}
 			<div>
 				<dt>{t('status.target')}</dt>

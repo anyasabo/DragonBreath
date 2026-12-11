@@ -994,7 +994,10 @@ esp_err_t pb_v3_get_info(httpd_req_t *req)
     return v3_send(req, pb_v3_info_json(&in));
 }
 
-// A /api/v3 path or method that the document does not have.
+// A /api path or method that no route has: a /api/v3 path or method that the document does
+// not have, or a path of a removed version (/api/v2). The v3 error body tells an API client
+// that the path does not exist. Without this route, the catch-all GET route of dc_portal
+// sends the page with 200, and a client reads HTML.
 static esp_err_t v3_not_found(httpd_req_t *req)
 {
     return v3_error(req, "404 Not Found", PB_V3_ERROR_CODE_NOT_FOUND);
@@ -1007,13 +1010,15 @@ esp_err_t pb_api_v3_register(httpd_handle_t server)
         if (err != ESP_OK) return err;
     }
     // Last: httpd matches the routes in the order of registration, so these
-    // only answer the paths that no route above has.
+    // only answer the paths that no route above has. The /api/v1 routes of dc_portal
+    // come before all product routes, and the catch-all GET "/*" of dc_portal (the page
+    // and the captive portal) comes after them. Thus a page path still gets the page.
     static const httpd_uri_t not_found[] = {
-        { .uri = "/api/v3/*", .method = HTTP_GET,  .handler = v3_not_found },
-        { .uri = "/api/v3/*", .method = HTTP_POST, .handler = v3_not_found },
-        { .uri = "/api/v3/*", .method = HTTP_PUT, .handler = v3_not_found },
-        { .uri = "/api/v3/*", .method = HTTP_PATCH, .handler = v3_not_found },
-        { .uri = "/api/v3/*", .method = HTTP_DELETE, .handler = v3_not_found },
+        { .uri = "/api/?*", .method = HTTP_GET,  .handler = v3_not_found },
+        { .uri = "/api/?*", .method = HTTP_POST, .handler = v3_not_found },
+        { .uri = "/api/?*", .method = HTTP_PUT, .handler = v3_not_found },
+        { .uri = "/api/?*", .method = HTTP_PATCH, .handler = v3_not_found },
+        { .uri = "/api/?*", .method = HTTP_DELETE, .handler = v3_not_found },
     };
     for (size_t i = 0; i < sizeof not_found / sizeof not_found[0]; i++) {
         esp_err_t err = pb_httpd_register_route(server, &not_found[i]);

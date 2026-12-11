@@ -528,7 +528,7 @@ static void device_reset(const fuzz_knobs_t *k)
         "GET /api/v3/session", "POST /api/v3/session", "DELETE /api/v3/session",
         "GET /api/v3/settings", "PATCH /api/v3/settings",
         "GET /api/v3/state", "POST /api/v3/token", "GET /api/v3/zones", "PUT /api/v3/zones",
-        "GET /api/v3/*", "POST /api/v3/*", "PUT /api/v3/*", "PATCH /api/v3/*", "DELETE /api/v3/*",
+        "GET /api/?*", "POST /api/?*", "PUT /api/?*", "PATCH /api/?*", "DELETE /api/?*",
     };
     fuzz_check_routes(routes, sizeof routes / sizeof routes[0]);
 }
@@ -612,14 +612,21 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
                 && !req.cookie[0] && fuzz_token_set())
             FUZZ_CHECK(resp.status == 403 || resp.status == 429,
                        "read_auth is on, but a read with no credential got data");
-        // Each v3 response is JSON: a document or {"error": CODE}. The event
-        // stream is JSON only in each event, and a 204 has no body.
-        if (!strncmp(req.uri, "/api/v3", 7) && resp.status != 204
+        // Each /api response is JSON: a v3 document or {"error": CODE}, also for a path that
+        // no route has (/api/v2 was removed). The event stream is JSON only in each event,
+        // and a 204 has no body.
+        if (!strncmp(req.uri, "/api", 4) && (req.uri[4] == '\0' || req.uri[4] == '/')
+                && resp.status != 204
                 && (strcmp(req.uri, "/api/v3/events") || resp.status != 200)) {
-            FUZZ_CHECK(resp.json, "a /api/v3 response is not JSON");
+            FUZZ_CHECK(resp.json, "a /api response is not JSON");
             // A browser never reads a v3 document as another type (roadmap B5).
-            FUZZ_CHECK(resp.nosniff, "a /api/v3 response has no X-Content-Type-Options: nosniff");
+            FUZZ_CHECK(resp.nosniff, "a /api response has no X-Content-Type-Options: nosniff");
         }
+        // A path that no route has gets 404 not_found, or the refusal of the read gate.
+        if (!strcmp(route->uri, "/api/?*"))
+            FUZZ_CHECK((resp.status == 404 && resp.body && strstr(resp.body, "\"not_found\""))
+                       || resp.status == 403 || resp.status == 429,
+                       "an unknown /api path did not get 404 not_found");
         FUZZ_CHECK(isfinite(after.effective_target_c) || after.effective_target_c == 0.0f,
                    "non-finite effective target in the snapshot");
         fuzz_response_free(&resp);

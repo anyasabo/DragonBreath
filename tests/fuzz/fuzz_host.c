@@ -300,13 +300,28 @@ const fuzz_route_t *fuzz_find_route(httpd_method_t method, const char *uri)
     return NULL;
 }
 
-static bool uri_matches(const char *pattern, const char *uri)
+// httpd_uri_match_wildcard() of ESP-IDF v6.1.1, shortened: "*" at the end matches each rest,
+// and "?" makes the character before it optional. Thus "/a/*" matches "/a/" and each path
+// below it, but not "/a". "/a/?*" also matches "/a".
+// https://github.com/espressif/esp-idf/blob/v6.1.1/components/esp_http_server/src/httpd_uri.c#L24-L80
+static bool uri_matches(const char *tpl, const char *uri)
 {
-    size_t n = strlen(pattern);
-    if (n >= 2 && !strcmp(pattern + n - 2, "/*"))
-        return !strncmp(uri, pattern, n - 1)                              // "/a/" and below
-            || (strlen(uri) == n - 2 && !strncmp(uri, pattern, n - 2));   // "/a"
-    return !strcmp(pattern, uri);
+    size_t tpl_len = strlen(tpl), len = strlen(uri);
+    char last = tpl_len > 0 ? tpl[tpl_len - 1] : 0;
+    char prevlast = tpl_len > 1 ? tpl[tpl_len - 2] : 0;
+    bool asterisk = last == '*' || (prevlast == '*' && last == '?');
+    bool quest = last == '?' || (prevlast == '?' && last == '*');
+    size_t exact = tpl_len;
+    if (exact < (size_t)(asterisk + quest * 2)) return false;
+    exact -= (size_t)(asterisk + quest * 2);
+    if (len < exact) return false;
+    if (!quest) {
+        if (!asterisk && len != exact) return false;
+        return strncmp(tpl, uri, exact) == 0;
+    }
+    if (len > exact && tpl[exact] != uri[exact]) return false;
+    if (strncmp(tpl, uri, exact) != 0) return false;
+    return asterisk || len <= exact + 1;
 }
 
 const fuzz_route_t *fuzz_match_route(httpd_method_t method, const char *uri)

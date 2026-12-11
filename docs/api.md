@@ -13,6 +13,7 @@ The device serves plain HTTP on the LAN. A token, a header and a cookie are clea
 - The build generates the `/api/v3` route table from the document (`tools/gen_api_v3.py`). `tests/check_openapi_routes.py` compares the `/api/v1` routes of the source with the document.
 - The state document is the source of truth, not the intent that a client remembers. `GET /api/v3/state`, each event of `GET /api/v3/events` and the response of each command have the same document.
 - A read never changes the device state.
+- A path under `/api` that no route has gets 404 `{"error":"not_found"}`, for GET, POST, PUT, PATCH and DELETE. This includes the paths of the removed API v2, for example `/api/v2/status`. The other unknown GET paths get the page, because the page is also the captive portal of the setup access point.
 
 ## Authentication
 

@@ -8,7 +8,7 @@ test('a printer with a chamber target: "Arm AUTO" and no bed preheat', async ({
 }) => {
 	await openFixture(page, network, 'off');
 	const bodies = commandBodies(page);
-	await page.getByRole('radio', { name: 'AUTO', exact: true }).check();
+	await page.getByRole('tab', { name: 'AUTO', exact: true }).click();
 	await expect(
 		page.getByText('AUTO heats to the chamber target of the printer during a print.')
 	).toBeVisible();
@@ -25,7 +25,7 @@ test('a printer with no chamber target: the bed preheat goes with "Arm AUTO"', a
 }) => {
 	await openFixture(page, network, 'off_klipper');
 	const bodies = commandBodies(page);
-	await page.getByRole('radio', { name: 'AUTO', exact: true }).check();
+	await page.getByRole('tab', { name: 'AUTO', exact: true }).click();
 	await expect(page.getByText('the target of the filament zone')).toBeVisible();
 	const use = page.getByRole('checkbox', { name: 'Use the bed preheat' });
 	await expect(use).toBeChecked();
@@ -44,7 +44,7 @@ test('a printer with no chamber target: the bed preheat goes with "Arm AUTO"', a
 test('the bed preheat off still sends its target', async ({ page, network }) => {
 	await openFixture(page, network, 'off_klipper');
 	const bodies = commandBodies(page);
-	await page.getByRole('radio', { name: 'AUTO', exact: true }).check();
+	await page.getByRole('tab', { name: 'AUTO', exact: true }).click();
 	await page.getByRole('checkbox', { name: 'Use the bed preheat' }).uncheck();
 	await page.getByRole('button', { name: 'Arm AUTO' }).click();
 	await expect(page.getByText('AUTO armed.')).toBeVisible();
@@ -56,7 +56,7 @@ test('the bed preheat off still sends its target', async ({ page, network }) => 
 
 test('the Klipper helper disables "Arm AUTO" and tells why', async ({ page, network }) => {
 	await openFixture(page, network, 'off_klipper_helper');
-	await page.getByRole('radio', { name: 'AUTO', exact: true }).check();
+	await page.getByRole('tab', { name: 'AUTO', exact: true }).click();
 	await expect(page.getByRole('button', { name: 'Arm AUTO' })).toBeDisabled();
 	await expect(
 		page.getByText('The Klipper helper controls the heat, so AUTO cannot heat.')
@@ -66,7 +66,10 @@ test('the Klipper helper disables "Arm AUTO" and tells why', async ({ page, netw
 
 test('AUTO armed: the follow status, and no second "Arm AUTO"', async ({ page, network }) => {
 	await openFixture(page, network, 'auto_armed');
-	await expect(page.getByRole('radio', { name: 'AUTO (active)' })).toBeChecked();
+	await expect(page.getByRole('tab', { name: 'AUTO (active)' })).toHaveAttribute(
+		'aria-selected',
+		'true'
+	);
 	await expect(page.getByText('AUTO is armed.')).toBeVisible();
 	await expect(page.getByText('The printer sends no chamber target now.')).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Arm AUTO' })).toHaveCount(0);
@@ -78,7 +81,7 @@ test('a bed preheat that is off: its target field does not block "Arm AUTO"', as
 }) => {
 	await openFixture(page, network, 'off_klipper');
 	const bodies = commandBodies(page);
-	await page.getByRole('radio', { name: 'AUTO', exact: true }).check();
+	await page.getByRole('tab', { name: 'AUTO', exact: true }).click();
 	const target = page.getByLabel('Bed preheat target', { exact: true });
 	await target.fill('');
 	await page.getByRole('checkbox', { name: 'Use the bed preheat' }).uncheck();
@@ -110,7 +113,7 @@ test('a printer that is not connected: the AUTO text does not guess its chamber 
 			};
 		}
 	});
-	await page.getByRole('radio', { name: 'AUTO', exact: true }).check();
+	await page.getByRole('tab', { name: 'AUTO', exact: true }).click();
 	await expect(
 		page.getByText(
 			'The printer is not connected. When it prints, AUTO heats to the chamber target of the printer. If the printer sends no chamber target, AUTO uses the target of the filament zone.'
@@ -136,7 +139,7 @@ test('no printer source: the AUTO text tells to set one up', async ({ page, netw
 			};
 		}
 	});
-	await page.getByRole('radio', { name: 'AUTO', exact: true }).check();
+	await page.getByRole('tab', { name: 'AUTO', exact: true }).click();
 	await expect(
 		page.getByText(
 			'No printer is set up, so AUTO cannot heat. Set the printer source in Settings, Network, "Printer and services".'

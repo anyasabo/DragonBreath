@@ -5,7 +5,7 @@ import { commandBodies, expect, expectAccessible, openFixture, statusRow, test }
 test('AUTO armed: the dialog tells that AUTO starts again', async ({ page, network }) => {
 	await openFixture(page, network, 'auto_armed');
 	const bodies = commandBodies(page);
-	await page.getByRole('radio', { name: 'Manual', exact: true }).check();
+	await page.getByRole('tab', { name: 'Manual', exact: true }).click();
 	await page.getByRole('button', { name: 'Start Manual heat' }).click();
 	const dialog = page.getByRole('dialog', { name: 'Start Manual heat?' });
 	await expect(dialog).toContainText(
@@ -18,7 +18,7 @@ test('AUTO armed: the dialog tells that AUTO starts again', async ({ page, netwo
 test('the command has the target and the hours', async ({ page, network }) => {
 	await openFixture(page, network, 'off');
 	const bodies = commandBodies(page);
-	await page.getByRole('radio', { name: 'Manual', exact: true }).check();
+	await page.getByRole('tab', { name: 'Manual', exact: true }).click();
 	await page.getByLabel('Target', { exact: true }).fill('55');
 	await page.getByLabel('Hours', { exact: true }).fill('3');
 	await page.getByRole('button', { name: 'Start Manual heat' }).click();
@@ -31,7 +31,7 @@ test('the command has the target and the hours', async ({ page, network }) => {
 test('a preset fills the target and sends no request', async ({ page, network }) => {
 	await openFixture(page, network, 'off');
 	const bodies = commandBodies(page);
-	await page.getByRole('radio', { name: 'Manual', exact: true }).check();
+	await page.getByRole('tab', { name: 'Manual', exact: true }).click();
 	const presets = page.getByRole('group', { name: 'Fill in the target' });
 	await presets.getByRole('button', { name: '60°C' }).click();
 	await expect(page.getByLabel('Target', { exact: true })).toHaveValue('60');
@@ -44,7 +44,7 @@ test('a preset fills the target and sends no request', async ({ page, network })
 test('a target out of range shows its error and sends nothing', async ({ page, network }) => {
 	await openFixture(page, network, 'off');
 	const bodies = commandBodies(page);
-	await page.getByRole('radio', { name: 'Manual', exact: true }).check();
+	await page.getByRole('tab', { name: 'Manual', exact: true }).click();
 	await page.getByLabel('Target', { exact: true }).fill('25');
 	await page.getByLabel('Hours', { exact: true }).fill('');
 	await page.getByRole('button', { name: 'Start Manual heat' }).click();
@@ -71,7 +71,7 @@ test('a preset above the maximum target is not shown', async ({ page, network })
 			s.target.maximum_c = 60;
 		}
 	});
-	await page.getByRole('radio', { name: 'Manual', exact: true }).check();
+	await page.getByRole('tab', { name: 'Manual', exact: true }).click();
 	const presets = page.getByRole('group', { name: 'Fill in the target' });
 	await expect(presets.getByRole('button')).toHaveText(['50°C', '55°C', '60°C']);
 	await expect(page.getByText('30°C to 60°C')).toBeVisible();

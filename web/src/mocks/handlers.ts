@@ -136,6 +136,26 @@ export function patchSettings(
 	return { ok: true, next };
 }
 
+/**
+ * The fan after a change of the heat or of fan only (simplified fan_reason() of
+ * pb_api_v3_json.c). Fan only and the fan band of a warm bed (`auto_filter`) are apart from the
+ * mode: `off` does not stop them. The mock has no cooldown after heat.
+ */
+function fanOf(state: State, filter: boolean): State['fan'] {
+	const band = state.fan.reason === 'auto_filter';
+	const reason = state.safety.fault_latched
+		? 'fault'
+		: state.heater.demand
+			? 'heater'
+			: band
+				? 'auto_filter'
+				: filter
+					? 'filter'
+					: 'off';
+	const on = reason !== 'off' || filter;
+	return { on, percent: on ? 100 : 0, filter, reason };
+}
+
 /** The mode, the action and the reason after a command (simplified). */
 function applyCommand(state: State, command: CommandRequest['command']): State {
 	const next = structuredClone(state);
@@ -150,6 +170,8 @@ function applyCommand(state: State, command: CommandRequest['command']): State {
 			next.target = { ...next.target, source: 'none', requested_c: 0, effective_c: 0 };
 			next.heater = { demand: false, output: false, duty: 0, constraint: 'off' };
 			next.run = { remaining_s: null, next_mode: null };
+			next.fan = fanOf(next, next.fan.filter);
+			if (next.fan.on) next.status = { ...next.status, action: 'filtering' };
 			break;
 		case 'auto':
 			next.mode = 'auto';
@@ -190,15 +212,10 @@ function applyCommand(state: State, command: CommandRequest['command']): State {
 			next.run = { remaining_s: command.hours * 3600, next_mode: 'off' };
 			break;
 		case 'filter':
-			// The blower alone. It is apart from the mode: `off` does not change it.
-			next.fan = {
-				on: command.on || next.heater.demand,
-				percent: command.on || next.heater.demand ? 100 : 0,
-				filter: command.on,
-				reason: command.on ? 'filter' : next.heater.demand ? 'heater' : 'off'
-			};
+			// Fan only. It is apart from the mode: `off` does not change it.
+			next.fan = fanOf(next, command.on);
 			if (next.mode === 'off' && next.status.action !== 'fault') {
-				next.status = { ...next.status, action: command.on ? 'filtering' : 'off' };
+				next.status = { ...next.status, action: next.fan.on ? 'filtering' : 'off' };
 			}
 			break;
 		case 'clear_fault':

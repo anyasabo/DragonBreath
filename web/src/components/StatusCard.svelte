@@ -1,8 +1,5 @@
 <script lang="ts">
 	import type { Schemas } from '../api/client';
-	import { CommandRunner } from '../lib/command.svelte';
-	import { getLive } from '../lib/context';
-	import CommandStatus from './CommandStatus.svelte';
 	import { clock } from '../lib/clock.svelte';
 	import { formatClock, formatDuration, formatTemperature } from '../lib/format';
 	import { t } from '../lib/i18n';
@@ -15,10 +12,6 @@
 		$props();
 
 	const chamber = $derived(doc.sensors.chamber);
-
-	// "Turn off" is in all modes and also works with stale data: a stale client can always stop
-	// the heat (C7: `off` needs no revision).
-	const turnOff = new CommandRunner(getLive(), () => 'result.off');
 
 	const target = $derived.by(() => {
 		const c = doc.target.effective_c;
@@ -90,25 +83,12 @@
 			</div>
 		{/if}
 	</dl>
-	<div class="off">
-		<!-- Never disabled: `off` is idempotent, and a hung request must not block it. -->
-		<button type="button" onclick={() => void turnOff.run({ name: 'off' })}>
-			{t('status.turn_off')}
-		</button>
-		<CommandStatus runner={turnOff} {doc} />
-	</div>
 </section>
 
 <style>
 	section {
 		display: grid;
 		gap: 0.75rem;
-	}
-
-	.off {
-		display: grid;
-		gap: 0.5rem;
-		justify-items: start;
 	}
 
 	.last-known {

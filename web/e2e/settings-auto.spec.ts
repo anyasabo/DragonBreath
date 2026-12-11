@@ -1,4 +1,4 @@
-// The group "AUTO and power loss" (roadmap F3): the follow range, the filtration band and the
+// The group "AUTO and power loss" (roadmap F3): the follow range, fan only for a warm bed and the
 // boot mode. The filament zones are a second form (PUT /api/v3/zones). They apply only to a
 // printer that sends no chamber target.
 import {
@@ -37,7 +37,7 @@ test('the boot mode "off" shows "Stay off" as selected, and Save sends boot_mode
 	expect(bodies).toEqual([{ boot_mode: 'last' }]);
 });
 
-test('the follow range and the filtration band', async ({ page, network }) => {
+test('the follow range and fan only for a warm bed', async ({ page, network }) => {
 	await openFixture(page, network, 'off');
 	const bodies = requestBodies(page, 'PATCH', '/api/v3/settings');
 	await openSettings(page, 'Heating');
@@ -45,12 +45,12 @@ test('the follow range and the filtration band', async ({ page, network }) => {
 	await expect(group.getByLabel('Lowest printer target', { exact: true })).toHaveValue('40');
 	await expect(group.getByLabel('Highest printer target', { exact: true })).toHaveValue('70');
 	await expect(group.getByRole('radio', { name: 'Heat to the highest target' })).toBeChecked();
-	await expect(group.getByLabel('Bed temperature for the blower', { exact: true })).toBeDisabled();
+	await expect(group.getByLabel('Bed target for fan only', { exact: true })).toBeDisabled();
 	await group.getByLabel('Lowest printer target', { exact: true }).fill('45');
 	await group.getByLabel('Highest printer target', { exact: true }).fill('60');
 	await group.getByRole('radio', { name: 'Do not heat' }).check();
-	await group.getByRole('checkbox', { name: /^Run the blower alone/ }).check();
-	await group.getByLabel('Bed temperature for the blower', { exact: true }).fill('35');
+	await group.getByRole('checkbox', { name: /^Run fan only when the bed target/ }).check();
+	await group.getByLabel('Bed target for fan only', { exact: true }).fill('35');
 	await group.getByRole('button', { name: 'Save' }).click();
 	await expect(group.getByText('Saved.')).toBeVisible();
 	expect(bodies).toEqual([

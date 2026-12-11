@@ -15,6 +15,16 @@ export const ACTION_KEYS = {
 	fault: 'action.fault'
 } as const satisfies Record<Schemas['Action'], MessageKey>;
 
+/** Why the fan runs: the text after "Fan:". */
+export const FAN_REASON_KEYS = {
+	off: 'fan.reason_off',
+	fault: 'fan.reason_fault',
+	cooling_down: 'fan.reason_cooling_down',
+	heater: 'fan.reason_heater',
+	auto_filter: 'fan.reason_auto_filter',
+	filter: 'fan.reason_filter'
+} as const satisfies Record<Schemas['FanReason'], MessageKey>;
+
 export const MODE_KEYS = {
 	off: 'mode.off',
 	auto: 'mode.auto',

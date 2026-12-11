@@ -1,7 +1,7 @@
 <script lang="ts">
 	import Banners from '../components/Banners.svelte';
 	import ChartCard from '../components/ChartCard.svelte';
-	import FilterCard from '../components/FilterCard.svelte';
+	import FanCard from '../components/FanCard.svelte';
 	import ReadSignIn from '../components/ReadSignIn.svelte';
 	import ModeCard from '../components/ModeCard.svelte';
 	import StatusCard from '../components/StatusCard.svelte';
@@ -66,7 +66,7 @@
 		<StatusCard doc={snap.doc} receivedAt={snap.receivedAt} {stale} />
 		<ModeCard doc={snap.doc} {stale} />
 		<ChartCard doc={snap.doc} samples={snap.samples} />
-		<FilterCard doc={snap.doc} {stale} />
+		<FanCard doc={snap.doc} {stale} />
 	</div>
 {:else if snap.connection.kind === 'offline'}
 	<p role="alert" class="card">{t('state.load_failed')}</p>

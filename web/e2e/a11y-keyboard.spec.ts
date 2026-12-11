@@ -21,9 +21,17 @@ async function typeOver(page: Page, text: string): Promise<void> {
 test('keyboard: select AUTO with the arrow keys, then "Arm AUTO"', async ({ page, network }) => {
 	await openFixture(page, network, 'off');
 	const bodies = commandBodies(page);
-	await tabTo(page, page.getByRole('radio', { name: /^Off/ }));
-	await page.keyboard.press('ArrowDown');
-	await expect(page.getByRole('radio', { name: 'AUTO', exact: true })).toBeChecked();
+	await tabTo(page, page.getByRole('tab', { name: 'AUTO', exact: true }));
+	await page.keyboard.press('ArrowLeft');
+	await expect(page.getByRole('tab', { name: 'Dry', exact: true })).toHaveAttribute(
+		'aria-selected',
+		'true'
+	);
+	await page.keyboard.press('ArrowRight');
+	await expect(page.getByRole('tab', { name: 'AUTO', exact: true })).toHaveAttribute(
+		'aria-selected',
+		'true'
+	);
 	expect(bodies).toEqual([]);
 	await tabTo(page, page.getByRole('button', { name: 'Arm AUTO' }));
 	await page.keyboard.press('Enter');
@@ -34,10 +42,12 @@ test('keyboard: select AUTO with the arrow keys, then "Arm AUTO"', async ({ page
 test('keyboard: "Start Manual heat" with a typed target', async ({ page, network }) => {
 	await openFixture(page, network, 'off');
 	const bodies = commandBodies(page);
-	await tabTo(page, page.getByRole('radio', { name: /^Off/ }));
-	await page.keyboard.press('ArrowDown');
-	await page.keyboard.press('ArrowDown');
-	await expect(page.getByRole('radio', { name: 'Manual', exact: true })).toBeChecked();
+	await tabTo(page, page.getByRole('tab', { name: 'AUTO', exact: true }));
+	await page.keyboard.press('ArrowRight');
+	await expect(page.getByRole('tab', { name: 'Manual', exact: true })).toHaveAttribute(
+		'aria-selected',
+		'true'
+	);
 	await tabTo(page, page.getByLabel('Target', { exact: true }));
 	await typeOver(page, '55');
 	await tabTo(page, page.getByRole('button', { name: 'Start Manual heat' }));
@@ -52,9 +62,12 @@ test('keyboard: "Start drying" over a Manual run asks first, and Escape sends no
 }) => {
 	await openFixture(page, network, 'manual');
 	const bodies = commandBodies(page);
-	await tabTo(page, page.getByRole('radio', { name: /^Manual/ }));
-	await page.keyboard.press('ArrowDown');
-	await expect(page.getByRole('radio', { name: 'Dry', exact: true })).toBeChecked();
+	await tabTo(page, page.getByRole('tab', { name: /^Manual/ }));
+	await page.keyboard.press('ArrowRight');
+	await expect(page.getByRole('tab', { name: 'Dry', exact: true })).toHaveAttribute(
+		'aria-selected',
+		'true'
+	);
 	await tabTo(page, page.getByRole('button', { name: /^PETG/ }));
 	await page.keyboard.press('Enter');
 	const start = page.getByRole('button', { name: 'Start drying' });
@@ -84,13 +97,12 @@ test('keyboard: "Turn off"', async ({ page, network }) => {
 	expect(bodies.map((b) => b.command)).toEqual([{ name: 'off' }]);
 });
 
-test('keyboard: the filter toggle with Space', async ({ page, network }) => {
+test('keyboard: "Start fan only" with Space', async ({ page, network }) => {
 	await openFixture(page, network, 'off');
 	const bodies = commandBodies(page);
-	const toggle = page.getByRole('button', { name: 'Run the filter' });
-	await tabTo(page, toggle);
+	await tabTo(page, page.getByRole('button', { name: 'Start fan only' }));
 	await page.keyboard.press('Space');
-	await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+	await expect(page.getByRole('button', { name: 'Stop fan only' })).toBeFocused();
 	expect(bodies.map((b) => b.command)).toEqual([{ name: 'filter', on: true }]);
 });
 
@@ -111,8 +123,9 @@ test('keyboard: "Set up AUTO" of the print banner selects AUTO and sends nothing
 	const bodies = commandBodies(page);
 	await tabTo(page, page.getByRole('button', { name: 'Set up AUTO' }));
 	await page.keyboard.press('Enter');
-	await expect(page.getByRole('radio', { name: 'AUTO', exact: true })).toBeChecked();
-	await expect(page.getByRole('radio', { name: 'AUTO', exact: true })).toBeFocused();
+	const auto = page.getByRole('tab', { name: 'AUTO', exact: true });
+	await expect(auto).toHaveAttribute('aria-selected', 'true');
+	await expect(auto).toBeFocused();
 	expect(bodies).toEqual([]);
 });
 

@@ -58,7 +58,8 @@ export type RequestResult<T> =
 
 interface Pending<T> {
 	request: () => Promise<RequestResult<T>>;
-	done: string;
+	/** The text of the result, or a function of the response, for a text that tells the new state. */
+	done: string | ((data: T) => string);
 }
 
 /** What CommandStatus shows of a runner. */
@@ -113,7 +114,10 @@ export class RequestRunner<T> implements RunnerView {
 	}
 
 	/** Send a request. `done` is the text of the result, for example "Saved." */
-	async send(request: () => Promise<RequestResult<T>>, done: string): Promise<void> {
+	async send(
+		request: () => Promise<RequestResult<T>>,
+		done: string | ((data: T) => string)
+	): Promise<void> {
 		await this.#send({ request, done });
 	}
 
@@ -155,7 +159,7 @@ export class RequestRunner<T> implements RunnerView {
 			if (state !== undefined) this.#live.apply(state);
 			this.outcome = {
 				kind: 'done',
-				text: p.done,
+				text: typeof p.done === 'string' ? p.done : p.done(r.data),
 				boot_id: state?.boot_id ?? null,
 				revision: state?.revision ?? null
 			};
@@ -183,6 +187,19 @@ export class RequestRunner<T> implements RunnerView {
 	}
 }
 
+/**
+ * The body of POST /api/v3/command, with a new request ID. A send after a sign-in uses the same
+ * body again: the same request ID and the same expected revision.
+ */
+export function commandBody(command: Command, revision?: number): CommandRequest {
+	return {
+		request_id: newRequestId(),
+		actor: { kind: 'web', id: ACTOR_ID },
+		command,
+		...(revision === undefined ? {} : { expected_revision: revision })
+	};
+}
+
 /** The runner of a command of POST /api/v3/command. */
 export class CommandRunner extends RequestRunner<Schemas['CommandResponse']> {
 	#live: LiveState;
@@ -200,13 +217,7 @@ export class CommandRunner extends RequestRunner<Schemas['CommandResponse']> {
 	 * revision at the tap, if a dialog came between the tap and the send.
 	 */
 	async run(command: Command, revision?: number): Promise<void> {
-		const rev = revision ?? this.#live.snapshot.doc?.revision;
-		const body: CommandRequest = {
-			request_id: newRequestId(),
-			actor: { kind: 'web', id: ACTOR_ID },
-			command,
-			...(rev === undefined ? {} : { expected_revision: rev })
-		};
+		const body = commandBody(command, revision ?? this.#live.snapshot.doc?.revision);
 		await this.send(() => send('post', '/api/v3/command', body), t(this.#doneKey(command)));
 	}
 }

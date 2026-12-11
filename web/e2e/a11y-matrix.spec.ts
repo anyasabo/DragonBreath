@@ -105,7 +105,7 @@ for (const width of WIDTHS) {
 	test(`matrix ${px}: the panels of the modes and a command error`, async ({ page, network }) => {
 		await open(page, network, width, 'off_klipper');
 		for (const mode of ['AUTO', 'Manual', 'Dry']) {
-			await page.getByRole('radio', { name: mode, exact: true }).check();
+			await page.getByRole('tab', { name: mode, exact: true }).click();
 			await test.step(mode, () => checkState(page, width));
 		}
 		failCommands(network, 500, { error: 'internal' });
@@ -125,7 +125,7 @@ for (const width of WIDTHS) {
 
 	test(`matrix ${px}: the dialogs and the sign-in of a command`, async ({ page, network }) => {
 		await open(page, network, width, 'manual', { token: 'secret' });
-		await page.getByRole('radio', { name: /^Manual/ }).check();
+		await page.getByRole('tab', { name: /^Manual/ }).click();
 		await page.getByRole('button', { name: 'Start Manual heat' }).click();
 		await expect(page.getByRole('dialog', { name: 'Start Manual heat?' })).toBeVisible();
 		await test.step('start dialog', () => checkState(page, width));
@@ -252,7 +252,7 @@ test('focus not obscured: on a phone, the bottom bar never covers the focused co
 		await openFixture(page, network, 'off_klipper');
 		if (hash === '') {
 			// The Dry panel has the most controls of the dashboard. The walk starts at its radio.
-			await page.getByRole('radio', { name: 'Dry', exact: true }).check();
+			await page.getByRole('tab', { name: 'Dry', exact: true }).click();
 		} else {
 			await page.goto(`/${hash}`);
 			await expect(page.locator('#section-title')).toBeFocused();

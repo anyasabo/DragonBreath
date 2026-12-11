@@ -17,8 +17,8 @@ test('Off while the printer prints: the print banner opens AUTO and sends nothin
 	await expect(banner).toContainText('The printer prints ASA, but the heater is Off.');
 	await expectAccessible(page);
 	await banner.getByRole('button', { name: 'Set up AUTO' }).click();
-	const auto = page.getByRole('radio', { name: 'AUTO', exact: true });
-	await expect(auto).toBeChecked();
+	const auto = page.getByRole('tab', { name: 'AUTO', exact: true });
+	await expect(auto).toHaveAttribute('aria-selected', 'true');
 	await expect(auto).toBeFocused();
 	await expect(page.getByRole('button', { name: 'Arm AUTO' })).toBeVisible();
 	expect(bodies).toEqual([]);

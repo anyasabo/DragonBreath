@@ -17,7 +17,7 @@ describe('checkParity', () => {
 		const table = [
 			'| Feature | Old route | New UI | Test |',
 			'|---|---|---|---|',
-			'| Filter | `filter` | A toggle | `filter.spec.ts` › a second tap sends on: false |',
+			'| Filter | `filter` | Fan only | `fan.spec.ts` › "Turn off" also stops fan only |',
 			'| Chart | v2 `state` | S11 | `chart.spec.ts` › a test that does not exist |',
 			'| Lease | v2 `heartbeat` | Removed | |'
 		].join('\n');

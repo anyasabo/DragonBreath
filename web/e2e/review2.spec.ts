@@ -14,8 +14,8 @@ test('an old send that times out does not replace the result of a newer send', a
 	network.use(
 		http.post(`${base}/api/v3/command`, () => new Promise<never>(() => undefined), { once: true })
 	);
-	const status = page.getByRole('region', { name: 'Status' });
-	const off = status.getByRole('button', { name: 'Turn off' });
+	const status = page.getByRole('region', { name: 'Mode' });
+	const off = page.getByRole('button', { name: 'Turn off' });
 	await off.click();
 	await expect(status.getByText('Sending…')).toBeVisible();
 	await off.click();
@@ -26,7 +26,7 @@ test('an old send that times out does not replace the result of a newer send', a
 });
 
 test('an error goes away after a later state', async ({ page, network }) => {
-	await openFixture(page, network, 'off');
+	await openFixture(page, network, 'auto_armed');
 	const base = test.info().project.use.baseURL ?? '';
 	network.use(
 		http.post(
@@ -35,12 +35,12 @@ test('an error goes away after a later state', async ({ page, network }) => {
 			{ once: true }
 		)
 	);
-	const status = page.getByRole('region', { name: 'Status' });
-	await status.getByRole('button', { name: 'Turn off' }).click();
+	const status = page.getByRole('region', { name: 'Mode' });
+	await page.getByRole('button', { name: 'Turn off' }).click();
 	await expect(status.getByRole('alert')).toBeVisible();
-	// A later state: the filter command changes the revision.
-	await page.getByRole('button', { name: 'Run the filter' }).click();
-	await expect(page.getByText('Filter started.')).toBeVisible();
+	// A later state: the command of fan only changes the revision.
+	await page.getByRole('button', { name: 'Start fan only' }).click();
+	await expect(page.getByText('Fan only started.')).toBeVisible();
 	await expect(status.getByRole('alert')).toHaveCount(0);
 });
 
@@ -53,7 +53,7 @@ test('a run that replaced AUTO: the dialogs tell what happens to AUTO', async ({
 	const manual = page.getByRole('dialog', { name: 'Start Manual heat?' });
 	await expect(manual).toContainText('AUTO starts again when the Manual run ends.');
 	await page.keyboard.press('Escape');
-	await page.getByRole('radio', { name: 'Dry', exact: true }).check();
+	await page.getByRole('tab', { name: 'Dry', exact: true }).click();
 	await page.getByRole('button', { name: 'Start drying' }).click();
 	const dry = page.getByRole('dialog', { name: 'Start drying?' });
 	await expect(dry).toContainText('AUTO does not start again after drying.');
@@ -61,7 +61,7 @@ test('a run that replaced AUTO: the dialogs tell what happens to AUTO', async ({
 
 test('the dialog from AUTO does not say that it ends AUTO', async ({ page, network }) => {
 	await openFixture(page, network, 'auto_armed');
-	await page.getByRole('radio', { name: 'Manual', exact: true }).check();
+	await page.getByRole('tab', { name: 'Manual', exact: true }).click();
 	await page.getByRole('button', { name: 'Start Manual heat' }).click();
 	const dialog = page.getByRole('dialog', { name: 'Start Manual heat?' });
 	await expect(dialog).toContainText('AUTO waits until the Manual run ends.');
@@ -70,7 +70,7 @@ test('the dialog from AUTO does not say that it ends AUTO', async ({ page, netwo
 
 test('a disabled "Arm AUTO" tells why', async ({ page, network }) => {
 	await openFixture(page, network, 'off_klipper_helper');
-	await page.getByRole('radio', { name: 'AUTO', exact: true }).check();
+	await page.getByRole('tab', { name: 'AUTO', exact: true }).click();
 	await expect(page.getByRole('button', { name: 'Arm AUTO' })).toHaveAccessibleDescription(
 		/The Klipper helper controls the heat/
 	);

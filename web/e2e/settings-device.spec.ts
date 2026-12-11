@@ -81,7 +81,7 @@ test('with °F, the target 60°C shows 140°F, and the command sends target_c 60
 		}
 	});
 	const bodies = commandBodies(page);
-	await page.getByRole('radio', { name: 'Manual', exact: true }).check();
+	await page.getByRole('tab', { name: 'Manual', exact: true }).click();
 	await page.getByLabel('Target', { exact: true }).fill('60');
 	await page.getByLabel('Hours', { exact: true }).fill('3');
 	await page.getByRole('button', { name: 'Start Manual heat' }).click();

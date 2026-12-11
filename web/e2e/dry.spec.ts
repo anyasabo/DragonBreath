@@ -5,7 +5,7 @@ import { commandBodies, expect, expectAccessible, openFixture, test } from './fi
 test('a preset fills in the values and sends no request', async ({ page, network }) => {
 	await openFixture(page, network, 'off');
 	const bodies = commandBodies(page);
-	await page.getByRole('radio', { name: 'Dry', exact: true }).check();
+	await page.getByRole('tab', { name: 'Dry', exact: true }).click();
 	const presets = page.getByRole('group', { name: 'Fill in the values for a filament' });
 	await presets.getByRole('button', { name: 'PETG 65°C, 4 hours', exact: true }).click();
 	await expect(page.getByLabel('Target', { exact: true })).toHaveValue('65');
@@ -26,7 +26,7 @@ test('a preset fills in the values and sends no request', async ({ page, network
 test('hours above 12 show the range', async ({ page, network }) => {
 	await openFixture(page, network, 'off');
 	const bodies = commandBodies(page);
-	await page.getByRole('radio', { name: 'Dry', exact: true }).check();
+	await page.getByRole('tab', { name: 'Dry', exact: true }).click();
 	await page.getByLabel('Hours', { exact: true }).fill('13');
 	await page.getByRole('button', { name: 'Start drying' }).click();
 	await expect(page.getByText('Enter a value from 1 to 12.')).toBeVisible();
@@ -40,7 +40,7 @@ test('a preset target above the maximum target becomes the maximum', async ({ pa
 		}
 	});
 	const bodies = commandBodies(page);
-	await page.getByRole('radio', { name: 'Dry', exact: true }).check();
+	await page.getByRole('tab', { name: 'Dry', exact: true }).click();
 	const presets = page.getByRole('group', { name: 'Fill in the values for a filament' });
 	await expect(presets.getByRole('button', { name: 'ABS 70°C, 4 hours' })).toHaveCount(0);
 	await presets.getByRole('button', { name: 'ABS 60°C, 4 hours', exact: true }).click();

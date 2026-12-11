@@ -35,6 +35,17 @@ describe('the message catalog', () => {
 		expect(classic).toEqual([]);
 	});
 
+	test('the fan has one name', () => {
+		// Review 3.7: "filter", "blower" and "filtration band" were three names of one thing.
+		// The term is "fan", and the feature with no heat is "fan only". The air always goes
+		// through the filter, so "filter" is not the name of a state or an action.
+		const synonyms = Object.entries(en)
+			.filter(([, text]) => /blower|filtration|filter(ing)?\b/i.test(JSON.stringify(text)))
+			.filter(([, text]) => !JSON.stringify(text).includes('through the filter'))
+			.map(([key]) => key);
+		expect(synonyms).toEqual([]);
+	});
+
 	test('t() gives the text of a key', () => {
 		expect(t('app.title')).toBe('DragonBreath');
 	});

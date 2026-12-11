@@ -128,7 +128,7 @@ test('the panels of the modes, the dialogs and the sign-in of a command', async 
 }) => {
 	await openFixture(page, network, 'manual', { token: 'secret' });
 	for (const mode of ['mode.auto', 'mode.dry', 'mode.heat'] as const) {
-		await page.getByRole('radio', { name: p(mode) }).check();
+		await page.getByRole('tab', { name: new RegExp(`^${p(mode)}`) }).click();
 		await checkPage(page, mode);
 	}
 	await page.getByRole('button', { name: p('manual.start') }).click();

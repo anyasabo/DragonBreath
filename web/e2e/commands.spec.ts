@@ -37,8 +37,8 @@ test('"Clear fault" with HTTP 500 shows the error next to the control', async ({
 test('"Turn off" with HTTP 500 shows the error next to the control', async ({ page, network }) => {
 	await openFixture(page, network, 'manual');
 	failCommands(network, 500, { error: 'internal' });
-	const status = page.getByRole('region', { name: 'Status' });
-	await status.getByRole('button', { name: 'Turn off' }).click();
+	const status = page.getByRole('region', { name: 'Mode' });
+	await page.getByRole('button', { name: 'Turn off' }).click();
 	await expect(status.getByRole('alert')).toContainText('internal error');
 });
 

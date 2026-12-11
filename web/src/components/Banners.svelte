@@ -95,11 +95,11 @@
 		faultShown = shown;
 	});
 
-	// Show the AUTO panel and put the focus on its radio. Nothing is sent (D13).
+	// Show the AUTO panel and put the focus on its tab. Nothing is sent (D13).
 	async function setUpAuto(): Promise<void> {
 		modeView.selected = 'auto';
 		await tick();
-		document.querySelector<HTMLInputElement>('#mode-card input[value="auto"]')?.focus();
+		document.getElementById('mode-tab-auto')?.focus();
 	}
 </script>
 

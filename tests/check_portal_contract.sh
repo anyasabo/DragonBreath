@@ -89,6 +89,13 @@ grep -q '########## printer.cfg ##########' "$adapter"
 grep -q 'mosquitto ACL (least privilege)' "$adapter"
 callback_line=$(grep -n 'config->register_product_routes(s_httpd' "$core_portal" | cut -d: -f1)
 catchall_line=$(grep -n 'const httpd_uri_t catchall' "$core_portal" | cut -d: -f1)
+builtins_line=$(grep -n 'register_builtin(&builtins\[i\])' "$core_portal" | cut -d: -f1)
+# httpd takes the first matching route. The 404 route "/api/?*" of pb_api_v3.c is a product
+# route, so the /api/v1 routes of dc_portal must come before the product routes.
+if [ -z "$builtins_line" ] || [ "$builtins_line" -ge "$callback_line" ]; then
+    echo "the /api/v1 routes of dc_portal must register before the product routes (and their /api/?* 404 route)" >&2
+    exit 1
+fi
 if [ "$callback_line" -ge "$catchall_line" ]; then
     echo "product routes (including favicon) must register before the SPA catch-all" >&2
     exit 1

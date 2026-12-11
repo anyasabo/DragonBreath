@@ -185,6 +185,14 @@ static void make_states(state_case_t *c, size_t *n)
     c[i].in.snap.params.dry_target_c = 55.0f;   // the policy sets the values at the start
     i++;
 
+    // Fan only while the blower still cools the element after a Manual run (S9).
+    c[i] = (state_case_t){ "fan_only", base_state() };
+    c[i].in.snap.mode = PB_MODE_FAN_ONLY;
+    c[i].in.snap.effective_fan_percent = 100;
+    c[i].in.snap.thermal_purge = true;
+    c[i].in.snap.ptc_c = 62.0f;
+    i++;
+
     c[i] = (state_case_t){ "fault", base_state() };
     c[i].in.snap.state_revision = 9;
     c[i].in.snap.source = DB_SOURCE_SAFETY;
@@ -298,6 +306,7 @@ static void check_states(const state_case_t *c, size_t n)
     CHECK(strcmp(pb_v3_mode_str(pb_v3_mode_of(PB_MODE_AUTO)), "auto") == 0);
     CHECK(strcmp(pb_v3_mode_str(pb_v3_mode_of(PB_MODE_POWER_ON)), "heat") == 0);
     CHECK(strcmp(pb_v3_mode_str(pb_v3_mode_of(PB_MODE_DRYING)), "dry") == 0);
+    CHECK(strcmp(pb_v3_mode_str(pb_v3_mode_of(PB_MODE_FAN_ONLY)), "fan_only") == 0);
     // Each target source of the policy has its own v3 code.
     for (int t = PB_TARGET_SOURCE_NONE; t <= PB_TARGET_SOURCE_BED_PREHEAT; t++)
         for (int u = t + 1; u <= PB_TARGET_SOURCE_BED_PREHEAT; u++)
@@ -346,13 +355,17 @@ static void check_states(const state_case_t *c, size_t n)
     CHECK(num_is(o, "params.dry.hours", 4));
     cJSON_Delete(o);
 
-    // The fan: on, the manual filter request, and why.
+    // The fan: on, and why. The mode fan_only has no fan.filter field.
     in = base_state();
-    in.snap.requested_fan_percent = 100;
+    in.snap.mode = PB_MODE_FAN_ONLY;
     in.snap.effective_fan_percent = 100;
     o = state_doc(&in);
-    CHECK(cJSON_IsTrue(get(o, "fan.on")) && cJSON_IsTrue(get(o, "fan.filter")));
-    CHECK(str_is(o, "fan.reason", "filter"));
+    CHECK(str_is(o, "mode", "fan_only"));
+    CHECK(cJSON_IsTrue(get(o, "fan.on")) && get(o, "fan.filter") == NULL);
+    CHECK(str_is(o, "fan.reason", "fan_only"));
+    CHECK(str_is(o, "status.action", "filtering"));
+    CHECK(str_is(o, "status.reason", "mode_fan_only"));
+    CHECK(cJSON_IsNull(get(o, "run.remaining_s")));
     cJSON_Delete(o);
     in.snap.thermal_purge = true;
     o = state_doc(&in);
@@ -685,8 +698,8 @@ static const body_case_t k_valid[] = {
               "\"command\":{\"name\":\"heat\",\"target_c\":45.5,\"hours\":2}}" },
     { "dry", "{\"request_id\":\"r5\",\"expected_revision\":7,\"actor\":{\"kind\":\"web\",\"id\":\"tab-1\"},"
              "\"command\":{\"name\":\"dry\",\"target_c\":50,\"hours\":12}}" },
-    { "filter", "{\"request_id\":\"r6\",\"actor\":{\"kind\":\"web\",\"id\":\"tab-1\"},"
-                "\"command\":{\"name\":\"filter\",\"on\":true}}" },
+    { "fan_only", "{\"request_id\":\"r6\",\"actor\":{\"kind\":\"web\",\"id\":\"tab-1\"},"
+                  "\"command\":{\"name\":\"fan_only\"}}" },
     { "clear_fault", "{\"request_id\":\"r7\",\"expected_revision\":7,"
                      "\"actor\":{\"kind\":\"web\",\"id\":\"tab-1\"},\"command\":{\"name\":\"clear_fault\"}}" },
 };
@@ -716,8 +729,8 @@ static const body_case_t k_invalid[] = {
     { "auto_preheat_partial", "{\"request_id\":\"r\",\"expected_revision\":1," ACTOR ","
                               "\"command\":{\"name\":\"auto\",\"bed_preheat\":{\"enabled\":true}}}" },
     { "clear_fault_no_revision", "{\"request_id\":\"r\"," ACTOR ",\"command\":{\"name\":\"clear_fault\"}}" },
-    { "filter_no_on", "{\"request_id\":\"r\"," ACTOR ",\"command\":{\"name\":\"filter\"}}" },
-    { "filter_on_number", "{\"request_id\":\"r\"," ACTOR ",\"command\":{\"name\":\"filter\",\"on\":1}}" },
+    // The command "filter" of the first v3 has no compat path: fan only is a mode.
+    { "filter_removed", "{\"request_id\":\"r\"," ACTOR ",\"command\":{\"name\":\"filter\",\"on\":true}}" },
     { "unknown_command", "{\"request_id\":\"r\"," ACTOR ",\"command\":{\"name\":\"power_on\"}}" },
     { "no_command", "{\"request_id\":\"r\"," ACTOR "}" },
     { "no_request_id", "{" ACTOR ",\"command\":{\"name\":\"off\"}}" },
@@ -774,14 +787,14 @@ static void check_commands(void)
     CHECK(pb_v3_command_parse(o, &c));
     CHECK(c.name == PB_V3_COMMAND_NAME_AUTO && !c.has_bed_preheat);
     cJSON_Delete(o);
-    o = cJSON_Parse(k_valid[5].body);          // filter
+    o = cJSON_Parse(k_valid[5].body);          // fan_only
     CHECK(pb_v3_command_parse(o, &c));
-    CHECK(c.name == PB_V3_COMMAND_NAME_FILTER && c.filter_on && !c.has_revision);
+    CHECK(c.name == PB_V3_COMMAND_NAME_FAN_ONLY && !c.has_revision);
     cJSON_Delete(o);
 
-    // The replay cache rule of v2: off and filter run again.
+    // The replay cache rule: off and fan_only run again.
     CHECK(!pb_v3_command_cacheable(PB_V3_COMMAND_NAME_OFF));
-    CHECK(!pb_v3_command_cacheable(PB_V3_COMMAND_NAME_FILTER));
+    CHECK(!pb_v3_command_cacheable(PB_V3_COMMAND_NAME_FAN_ONLY));
     CHECK(pb_v3_command_cacheable(PB_V3_COMMAND_NAME_HEAT));
     CHECK(pb_v3_command_cacheable(PB_V3_COMMAND_NAME_CLEAR_FAULT));
 
@@ -1249,7 +1262,7 @@ static void write_doc(const char *dir, const char *kind, const char *name, cJSON
 
 int main(int argc, char **argv)
 {
-    state_case_t states[16];
+    state_case_t states[20];
     info_case_t infos[4];
     size_t ns, ni;
     make_states(states, &ns);

@@ -618,6 +618,7 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
   - Done: the card "Filter" has the toggle "Run the filter" and the text "Filter: on" or "Filter: off". Thus the state is not only in the border. The filter is apart from the mode ([pb_policy.c:920-950][db-set-fan]). With stale data, the toggle is disabled. v3 has the code `busy`, not `heater_busy` (the v2 name).
 - **Acceptance:** "Turn off" does not change the filter.
 - **Test first:** A second tap sends `on: false`.
+- Changed (2026-12-11): fan only is a mode, as `fan_only` of a Home Assistant climate entity. The command `filter` is removed. The mode card has the tab "Fan only" with "Start fan only". "Turn off" sends only `off`, and `off` stops fan only. The cool-down after heat continues after each command.
 - **Depends on:** S4. **Size:** S.
 
 ### S10. Attention banners

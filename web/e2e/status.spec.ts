@@ -71,6 +71,17 @@ const CASES: [FixtureName, Expected][] = [
 		}
 	],
 	[
+		'fan_only',
+		{
+			chamber: '24.3°C',
+			target: null,
+			ptc: '62°C',
+			mode: 'Fan only',
+			action: 'Cooling down',
+			reason: null
+		}
+	],
+	[
 		'fault',
 		{
 			chamber: '24.3°C',
@@ -133,12 +144,15 @@ test('the action is a live region, also while its row is hidden', async ({ page,
 	await openFixture(page, network, 'off');
 	const card = page.getByRole('region', { name: 'Status' });
 	await expect(card.getByRole('status').filter({ hasText: 'Off' })).toHaveCount(1);
+	await page.getByRole('tab', { name: 'Fan only' }).click();
 	await page.getByRole('button', { name: 'Start fan only' }).click();
 	await expect(statusRow(page, 'Action')).toHaveText('Fan only');
 	await expect(card.getByRole('status').filter({ hasText: 'Fan only' })).toHaveCount(1);
-	// A screen reader reads the action once, not in the live region and again in the row.
+	// A screen reader reads the action once, not in the live region and again in the row. The
+	// other "Fan only" is the mode.
 	const tree = await card.ariaSnapshot();
-	expect(tree.match(/Fan only/g)).toHaveLength(1);
+	expect(tree.match(/Fan only/g)).toHaveLength(2);
+	expect(tree).toContain('Mode');
 	expect(tree).toContain('Action: Fan only');
 });
 

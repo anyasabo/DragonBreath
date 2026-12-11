@@ -41,7 +41,6 @@
 		"fan":	{
 			"on":	false,
 			"percent":	0,
-			"filter":	false,
 			"reason":	"off"
 		},
 		"params":	{

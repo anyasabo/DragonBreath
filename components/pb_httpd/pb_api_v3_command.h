@@ -28,20 +28,19 @@ typedef struct {
     uint8_t hours;                            // heat, dry
     bool has_bed_preheat;                     // auto
     bool bed_preheat_enabled;
-    bool filter_on;                           // filter
 } pb_v3_command_t;
 
 // Parse the body. Return true and fill *out, or return false: the error is
 // invalid_command. A command that can start heat (auto, heat, dry) and
-// clear_fault need expected_revision. off and filter do not: a stale client
-// can always stop the heat.
+// clear_fault need expected_revision. off and fan_only do not: they stop the
+// heat, and a stale client can always stop the heat.
 bool pb_v3_command_parse(const cJSON *root, pb_v3_command_t *out);
 
-// Some commands send no response from the replay cache: off and filter are
+// Some commands send no response from the replay cache: off and fan_only are
 // idempotent and safe, so a retry runs them again.
 static inline bool pb_v3_command_cacheable(pb_v3_command_name_t name)
 {
-    return name != PB_V3_COMMAND_NAME_OFF && name != PB_V3_COMMAND_NAME_FILTER;
+    return name != PB_V3_COMMAND_NAME_OFF && name != PB_V3_COMMAND_NAME_FAN_ONLY;
 }
 
 // The v3 error code and the HTTP status of a policy result (not PB_POLICY_OK).

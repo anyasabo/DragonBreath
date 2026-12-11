@@ -50,10 +50,15 @@ int main(void)
     s.thermal_purge = true;
     s.effective_fan_percent = 100;
     expect("cooling_down", &s, PB_V3_PRINTER_STATE_IDLE, PB_V3_ACTION_COOLING_DOWN, "mode_off");
+
+    // Fan only: the blower runs with no heat. The cool-down after heat wins.
     s = base();
-    s.requested_fan_percent = 100;
+    s.mode = PB_MODE_FAN_ONLY;
     s.effective_fan_percent = 100;
-    expect("filter", &s, PB_V3_PRINTER_STATE_IDLE, PB_V3_ACTION_FILTERING, "mode_off");
+    expect("fan_only", &s, PB_V3_PRINTER_STATE_IDLE, PB_V3_ACTION_FILTERING, "mode_fan_only");
+    s.thermal_purge = true;
+    expect("fan_only_cooling_down", &s, PB_V3_PRINTER_STATE_IDLE, PB_V3_ACTION_COOLING_DOWN,
+           "mode_fan_only");
 
     // Heat: heating below the band, holding in it and above it.
     s = base();
@@ -133,17 +138,18 @@ int main(void)
     expect("inhibited", &s, PB_V3_PRINTER_STATE_PRINTING, PB_V3_ACTION_FAULT, "inhibited");
 
     // Each policy value has a v3 code.
-    for (int m = PB_MODE_OFF; m <= PB_MODE_DRYING; m++)
+    for (int m = PB_MODE_OFF; m <= PB_MODE_FAN_ONLY; m++)
         CHECK(pb_v3_mode_str(pb_v3_mode_of((pb_mode_t)m)) != NULL);
     CHECK(pb_v3_mode_of(PB_MODE_POWER_ON) == PB_V3_MODE_HEAT);
     CHECK(pb_v3_mode_of(PB_MODE_DRYING) == PB_V3_MODE_DRY);
+    CHECK(pb_v3_mode_of(PB_MODE_FAN_ONLY) == PB_V3_MODE_FAN_ONLY);
     for (int f = PB_FOLLOW_NONE; f <= PB_FOLLOW_ABOVE_MAX_IGNORED; f++)
         for (int g = f + 1; g <= PB_FOLLOW_ABOVE_MAX_IGNORED; g++)
             CHECK(pb_v3_follow_of((pb_follow_status_t)f) != pb_v3_follow_of((pb_follow_status_t)g));
 
     // The action does not depend on the printer state: only the reason does. pb_ha
     // (pb_ha_fmt.c) publishes the action with no printer input, so this must stay true.
-    for (int mode = PB_MODE_OFF; mode <= PB_MODE_DRYING; mode++)
+    for (int mode = PB_MODE_OFF; mode <= PB_MODE_FAN_ONLY; mode++)
         for (int bits = 0; bits < 64; bits++) {
             pb_policy_snapshot_t s = base();
             s.mode = (pb_mode_t)mode;

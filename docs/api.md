@@ -46,13 +46,14 @@ A failed check gives 403 `auth_failed`, 403 `token_required` or 429 `auth_locked
 
 ## Commands
 
-`POST /api/v3/command` takes a `request_id`, the `actor` (`kind` is `web` or `klipper`, `id` has at most 31 characters), the `expected_revision` and one command. The commands are `off`, `heat`, `dry`, `auto`, `filter` and `clear_fault`. The fields are in `CommandRequest` of `api/openapi.yaml`.
+`POST /api/v3/command` takes a `request_id`, the `actor` (`kind` is `web` or `klipper`, `id` has at most 31 characters), the `expected_revision` and one command. The commands are `off`, `heat`, `dry`, `auto`, `fan_only` and `clear_fault`. The fields are in `CommandRequest` of `api/openapi.yaml`.
 
-- `off` and `filter` need no revision. A missing or old revision never blocks `off`. `off` also ends a Dry run.
+- `off` and `fan_only` need no revision. A missing or old revision never blocks them: they stop the heat. `off` ends each mode, also a Dry run and fan only.
 - `heat`, `dry`, `auto` and `clear_fault` need `expected_revision`. If the state changed since that revision, the device refuses with 409 `revision_conflict`. Thus a command never acts on a state that the client did not see.
-- The device keeps a small replay cache of the responses, with the key `(actor.id, request_id)`. A retry gets the first response again while the state revision is the same. After a change, the retry gets 409 `revision_conflict`. `off` and `filter` are not in the cache: they are safe and idempotent, so each request runs again.
+- The device keeps a small replay cache of the responses, with the key `(actor.id, request_id)`. A retry gets the first response again while the state revision is the same. After a change, the retry gets 409 `revision_conflict`. `off` and `fan_only` are not in the cache: they are safe and idempotent, so each request runs again.
 - The response of a command has the `request_id` and the new state. An error has the `error` code, the `request_id` and the state.
-- Filtration on is idle-only. If the heater heats or the cooldown purge runs, `filter` with `on: true` gives 409 `busy`. Filtration off always passes.
+- `fan_only` is a mode, as `fan_only` of a Home Assistant climate entity. The blower runs and the heater does not heat. It ends the current mode, as each mode command does. It has no deadline and does not survive a reboot. It is accepted also with a latched fault, because it has no heat path.
+- No command stops the cool-down after heat. The blower runs until both sensors are below `cool_release_c`. During the cool-down, `fan_only` and `off` change the mode, and the blower keeps running. Then `status.action` is `cooling_down` and `fan.reason` is `cooling_down`. The device does not refuse these commands, because the result is safe and the state tells the truth.
 
 ## Safety
 
@@ -107,7 +108,7 @@ Rules:
 | `dragonbreath_heater_demand` | gauge | | 1 if a target is armed and no fault is latched. |
 | `dragonbreath_heater_relay_on` | gauge | | 1 if the SSR output is on. |
 | `dragonbreath_fan_percent` | gauge | | Effective blower level. |
-| `dragonbreath_mode` | gauge | `mode` = `off`, `auto`, `heat`, `dry` | Control mode (state set). The labels are the mode codes of API v3. |
+| `dragonbreath_mode` | gauge | `mode` = `off`, `auto`, `heat`, `dry`, `fan_only` | Control mode (state set). The labels are the mode codes of API v3. |
 | `dragonbreath_action` | gauge | `action` = the `Action` codes of `api/openapi.yaml` | What the heater does now (state set). The same value as `status.action` of the v3 state. |
 | `dragonbreath_heat_reason` | gauge | `reason` = the `HeatReason` codes of `api/openapi.yaml` | Why the heater does not heat (state set). All samples are 0 while it heats. |
 | `dragonbreath_target_celsius` | gauge | | Effective heater target. 0 when off. |

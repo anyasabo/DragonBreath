@@ -54,7 +54,7 @@ test('selecting a tab sends no request', async ({ page, network }) => {
 		'true'
 	);
 	await page.keyboard.press('End');
-	await expect(card.getByRole('tab', { name: 'Dry', exact: true })).toBeFocused();
+	await expect(card.getByRole('tab', { name: 'Fan only', exact: true })).toBeFocused();
 	await page.keyboard.press('Home');
 	await expect(card.getByRole('tab', { name: 'AUTO', exact: true })).toBeFocused();
 	await expect(page.getByRole('button', { name: 'Arm AUTO' })).toBeVisible();

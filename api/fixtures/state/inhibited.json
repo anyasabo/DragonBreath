@@ -39,7 +39,6 @@
 	"fan":	{
 		"on":	true,
 		"percent":	100,
-		"filter":	false,
 		"reason":	"fault"
 	},
 	"params":	{

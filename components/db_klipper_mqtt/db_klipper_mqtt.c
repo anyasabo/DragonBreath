@@ -243,7 +243,9 @@ static void publish_telemetry(void)
     char cb[16], pb[16];
     if (isfinite(snap.chamber_c)) snprintf(cb, sizeof cb, "%.1f", snap.chamber_c); else strcpy(cb, "null");
     if (isfinite(snap.ptc_c))     snprintf(pb, sizeof pb, "%.1f", snap.ptc_c);     else strcpy(pb, "null");
-    const char *mode = (snap.mode == PB_MODE_OFF) ? "off" : "heat";
+    // The Klipper side is a heater: "heat" for each heat mode. Off and fan only
+    // (the blower alone) give "off".
+    const char *mode = (snap.mode == PB_MODE_OFF || snap.mode == PB_MODE_FAN_ONLY) ? "off" : "heat";
 
     long seq_ack; bool armed; bool comms;
     xSemaphoreTake(s_lock, portMAX_DELAY);

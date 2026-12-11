@@ -16,6 +16,7 @@ test('the banners of each fixture', () => {
 		manual: [],
 		manual_over_auto: [],
 		dry: [],
+		fan_only: [],
 		fault: ['fault'],
 		inhibited: ['inhibited'],
 		setup_ap: []

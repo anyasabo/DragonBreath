@@ -10,6 +10,7 @@ pb_v3_mode_t pb_v3_mode_of(pb_mode_t mode)
     case PB_MODE_AUTO:     return PB_V3_MODE_AUTO;
     case PB_MODE_POWER_ON: return PB_V3_MODE_HEAT;
     case PB_MODE_DRYING:   return PB_V3_MODE_DRY;
+    case PB_MODE_FAN_ONLY: return PB_V3_MODE_FAN_ONLY;
     case PB_MODE_OFF:
     default:               return PB_V3_MODE_OFF;
     }
@@ -98,6 +99,10 @@ pb_policy_status_t pb_policy_status(const pb_policy_snapshot_t *s, pb_v3_printer
         st.reason = auto_reason(s, printer);
         st.action = PB_V3_ACTION_WAITING;
         break;
+    case PB_MODE_FAN_ONLY:
+        st.reason = PB_V3_HEAT_REASON_MODE_FAN_ONLY;
+        st.action = PB_V3_ACTION_FILTERING;
+        break;
     case PB_MODE_POWER_ON:
     case PB_MODE_DRYING:
     default:
@@ -108,9 +113,11 @@ pb_policy_status_t pb_policy_status(const pb_policy_snapshot_t *s, pb_v3_printer
         break;
     }
     // The blower can run with no heat. That action wins over off, waiting and idle.
+    // The cool-down after heat also wins over fan only: it tells that the blower
+    // cannot stop yet.
     if (s->thermal_purge)
         st.action = PB_V3_ACTION_COOLING_DOWN;
-    else if (s->auto_filtering || s->requested_fan_percent > 0)
+    else if (s->auto_filtering)
         st.action = PB_V3_ACTION_FILTERING;
     return st;
 }

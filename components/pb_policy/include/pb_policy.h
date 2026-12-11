@@ -44,6 +44,7 @@ typedef enum {
     PB_MODE_POWER_ON,
     PB_MODE_AUTO,
     PB_MODE_DRYING,
+    PB_MODE_FAN_ONLY,   // the blower alone, never heat (the fan_only mode of Home Assistant)
 } pb_mode_t;
 
 typedef enum {
@@ -133,7 +134,7 @@ typedef enum {
     PB_POLICY_INHIBITED,
     PB_POLICY_STALE_LEASE,
     PB_POLICY_PERSIST_FAILED,   // action succeeded in RAM path but NVS persist failed -> HTTP 500
-    PB_POLICY_BUSY,             // rejected: heater is heating / cooling down (e.g. manual fan is idle-only)
+    PB_POLICY_BUSY,             // rejected: the On button selects a run length only while unbound
 } pb_policy_result_t;
 
 typedef struct {
@@ -191,7 +192,6 @@ typedef struct {
     bool heater_demand;
     bool heater_output;
 
-    uint8_t requested_fan_percent;
     uint8_t effective_fan_percent;
     bool thermal_purge;
 
@@ -335,15 +335,14 @@ pb_policy_result_t pb_policy_start_drying(
 void pb_policy_set_mode_off(db_source_t source);
 void pb_policy_stop_drying(db_source_t source);
 
-// Manual filtration blower: run the blower fan-only (0 = off, 1..100 = on; the
-// hardware fan is on/off, so any non-zero runs it). Heater is untouched.
-// Independent of mode — not cleared by OFF, additive over any heat airflow — and
-// safe (no heat path), so it is accepted regardless of revision. Cleared on reboot.
-// ENABLE is idle-only: turning it ON (percent > 0) returns PB_POLICY_BUSY while the
-// heater is heating or the cooldown purge is running, so a manual toggle can't
-// disturb the heat cycle. Turning it OFF (percent == 0) is always allowed, so
-// "Stop" can clear a lingering filtration request mid-cycle.
-pb_policy_result_t pb_policy_set_fan(uint8_t percent, db_source_t source);
+// Mode FAN_ONLY: the blower runs and the heater never heats. It replaces the
+// current mode, as each mode command does, and OFF ends it. It has no heat path,
+// so it needs no revision and is accepted also with a latched fault (a fault edge
+// still forces OFF). It has no deadline and does not survive a reboot.
+// The cool-down after heat (pb_purge_decide) does not depend on the mode: during
+// a cool-down this command changes the mode and the blower keeps running. No
+// command ends the cool-down early. Already FAN_ONLY: no change, no new revision.
+pb_policy_result_t pb_policy_set_fan_only(db_source_t source);
 
 // AUTO fan-only filtration band (persisted): when enabled, AUTO runs the blower
 // alone once the printer bed reaches filter_temp_c, before the heater engages at

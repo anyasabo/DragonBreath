@@ -554,6 +554,10 @@ static void control_tick(void)
     // With failed NVS writes, the parameters stay dirty and it tries again.
     (void)pb_policy_persist_pending();
     heater_check();
+    pb_policy_snapshot_t snap;
+    pb_policy_get_snapshot(&snap);
+    FUZZ_CHECK(snap.mode != PB_MODE_FAN_ONLY || H.target_c == 0.0f,
+               "heater target above 0 in fan only");
 }
 
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)

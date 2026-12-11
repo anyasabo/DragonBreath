@@ -137,42 +137,59 @@ export function patchSettings(
 }
 
 /**
- * The fan after a change of the heat or of fan only (simplified fan_reason() of
- * pb_api_v3_json.c). Fan only and the fan band of a warm bed (`auto_filter`) are apart from the
- * mode: `off` does not stop them. The mock has no cooldown after heat.
+ * The fan after a command (simplified fan_reason() of pb_api_v3_json.c). `cooling`: the
+ * cool-down after heat runs. The mock never ends a cool-down: a test sets a new state for that.
  */
-function fanOf(state: State, filter: boolean): State['fan'] {
+function fanOf(state: State, cooling: boolean): State['fan'] {
 	const band = state.fan.reason === 'auto_filter';
 	const reason = state.safety.fault_latched
 		? 'fault'
-		: state.heater.demand
-			? 'heater'
-			: band
-				? 'auto_filter'
-				: filter
-					? 'filter'
-					: 'off';
-	const on = reason !== 'off' || filter;
-	return { on, percent: on ? 100 : 0, filter, reason };
+		: cooling
+			? 'cooling_down'
+			: state.heater.demand
+				? 'heater'
+				: state.mode === 'fan_only'
+					? 'fan_only'
+					: band
+						? 'auto_filter'
+						: 'off';
+	const on = reason !== 'off';
+	return { on, percent: on ? 100 : 0, reason };
+}
+
+/**
+ * A mode with no heat: `off` or `fan_only` (set_no_heat_locked() of pb_policy.c). The end of
+ * heat starts the cool-down, and no command stops a cool-down.
+ */
+function noHeat(state: State, mode: 'off' | 'fan_only'): State {
+	const next = structuredClone(state);
+	const cooling = state.heater.demand || state.fan.reason === 'cooling_down';
+	next.mode = mode;
+	next.target = { ...next.target, source: 'none', requested_c: 0, effective_c: 0 };
+	next.heater = { demand: false, output: false, duty: 0, constraint: 'off' };
+	next.run = { remaining_s: null, next_mode: null };
+	next.fan = fanOf(next, cooling);
+	const reason = mode === 'fan_only' ? 'mode_fan_only' : 'mode_off';
+	// A latched fault stays the action and the reason (pb_policy_status.c).
+	next.status = next.safety.fault_latched
+		? { action: 'fault', reason: 'fault_latched', follow: 'none' }
+		: {
+				action: cooling ? 'cooling_down' : next.fan.on ? 'filtering' : 'off',
+				reason,
+				follow: 'none'
+			};
+	return next;
 }
 
 /** The mode, the action and the reason after a command (simplified). */
 function applyCommand(state: State, command: CommandRequest['command']): State {
-	const next = structuredClone(state);
+	// The same mode again changes nothing (pb_policy_set_fan_only()).
+	if (command.name === 'fan_only' && state.mode === 'fan_only') return state;
+	let next = structuredClone(state);
 	switch (command.name) {
 		case 'off':
-			next.mode = 'off';
-			// A latched fault stays the action and the reason (pb_policy_status.c).
-			next.status = next.safety.fault_latched
-				? { action: 'fault', reason: 'fault_latched', follow: 'none' }
-				: { action: next.fan.filter ? 'filtering' : 'off', reason: 'mode_off', follow: 'none' };
-			next.target = { ...next.target, source: 'none', requested_c: 0, effective_c: 0 };
-			next.heater = { demand: false, output: false, duty: 0, constraint: 'off' };
-			next.run = { remaining_s: null, next_mode: null };
-			next.fan = fanOf(next, next.fan.filter);
-			if (next.fan.on && !next.safety.fault_latched) {
-				next.status = { ...next.status, action: 'filtering' };
-			}
+		case 'fan_only':
+			next = noHeat(state, command.name);
 			break;
 		case 'auto':
 			next.mode = 'auto';
@@ -211,13 +228,6 @@ function applyCommand(state: State, command: CommandRequest['command']): State {
 			next.heater = { demand: true, output: true, duty: 1, constraint: 'none' };
 			next.params.dry = { target_c: command.target_c, hours: command.hours };
 			next.run = { remaining_s: command.hours * 3600, next_mode: 'off' };
-			break;
-		case 'filter':
-			// Fan only. It is apart from the mode: `off` does not change it.
-			next.fan = fanOf(next, command.on);
-			if (next.mode === 'off' && next.status.action !== 'fault') {
-				next.status = { ...next.status, action: next.fan.on ? 'filtering' : 'off' };
-			}
 			break;
 		case 'clear_fault':
 			next.safety = { ...next.safety, fault_latched: false, code: 'none' };
@@ -427,14 +437,9 @@ export function createHandlers(
 			}
 			if (token !== undefined && !signedIn) return error(403, 'auth_failed');
 			const { name } = body.command;
-			const needsRevision = name !== 'off' && name !== 'filter';
+			const needsRevision = name !== 'off' && name !== 'fan_only';
 			if (needsRevision && body.expected_revision !== state.revision) {
 				return error(409, 'revision_conflict', { request_id: body.request_id, state });
-			}
-			// The device starts the filter only while the heater is idle (pb_policy_set_fan).
-			const heats = state.heater.demand || state.status.action === 'cooling_down';
-			if (body.command.name === 'filter' && body.command.on && heats) {
-				return error(409, 'busy', { request_id: body.request_id, state });
 			}
 			state = applyCommand(state, body.command);
 			return HttpResponse.json({ request_id: body.request_id, state });

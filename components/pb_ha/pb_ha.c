@@ -160,6 +160,16 @@ static void stop_heat(void)
     ESP_LOGI(TAG, "HA -> off");
 }
 
+// Fan only ends a Manual run, as off does: forget its lease.
+static void stop_heat_fan_only(void)
+{
+    (void)pb_policy_set_fan_only(DB_SOURCE_WEB);
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    s_have_lease = false;
+    xSemaphoreGive(s_lock);
+    ESP_LOGI(TAG, "HA -> fan_only");
+}
+
 static void handle_cmd(const char *topic, int tlen, const char *data, int dlen)
 {
     char t[96];
@@ -185,6 +195,9 @@ static void handle_cmd(const char *topic, int tlen, const char *data, int dlen)
         }
         case PB_HA_MODE_CMD_AUTO:
             arm_auto();
+            break;
+        case PB_HA_MODE_CMD_FAN_ONLY:
+            stop_heat_fan_only();
             break;
         case PB_HA_MODE_CMD_REFUSED:
             // Dry needs a target and hours: the web page or API v3 starts it. The

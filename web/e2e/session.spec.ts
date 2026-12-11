@@ -90,16 +90,18 @@ test('a second waiting command replaces the first: one sign-in sends one command
 }) => {
 	await openFixture(page, network, 'off', { token: 'secret' });
 	const bodies = commandBodies(page);
+	await page.getByRole('tab', { name: 'Fan only' }).click();
 	await page.getByRole('button', { name: 'Start fan only' }).click();
 	const dialog = page.getByRole('dialog', { name: 'Sign in' });
 	await expect(dialog.getByLabel('Control token')).toBeFocused();
 	await page.keyboard.press('Escape');
 	await expect(dialog).toBeHidden();
+	await page.getByRole('tab', { name: 'AUTO', exact: true }).click();
 	await page.getByRole('button', { name: 'Arm AUTO' }).click();
 	await dialog.getByLabel('Control token').fill('secret');
 	await dialog.getByRole('button', { name: 'Sign in' }).click();
 	await expect(page.getByText('AUTO armed.')).toBeVisible();
-	expect(bodies.map((b) => b.command.name)).toEqual(['filter', 'auto', 'auto']);
+	expect(bodies.map((b) => b.command.name)).toEqual(['fan_only', 'auto', 'auto']);
 });
 
 test('the Security group and the header agree after each sign-in', async ({ page, network }) => {
@@ -215,6 +217,7 @@ test('Escape while the sign-in is sent does not stop the waiting command', async
 			await held;
 		})
 	);
+	await page.getByRole('tab', { name: 'Fan only' }).click();
 	await page.getByRole('button', { name: 'Start fan only' }).click();
 	const dialog = page.getByRole('dialog', { name: 'Sign in' });
 	await dialog.getByLabel('Control token').fill('secret');

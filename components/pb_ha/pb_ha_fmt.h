@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // pb_ha_fmt: the Home Assistant MQTT climate vocabulary of DragonBreath (roadmap I1).
-// The modes are the v3 modes (off, auto, heat, dry), and the action is the v3 action
+// The modes are the v3 modes (off, auto, heat, dry, fan_only), and the action is the v3 action
 // with the C4 mapping to the hvac_action values of Home Assistant. Thus Home Assistant,
 // API v3 and the metrics use one vocabulary (D6).
 //
@@ -14,7 +14,7 @@
 
 #include "pb_policy_status.h"
 
-// The climate mode of a policy mode: "off", "auto", "heat" or "dry".
+// The climate mode of a policy mode: "off", "auto", "heat", "dry" or "fan_only".
 const char *pb_ha_mode(pb_mode_t mode);
 
 // The hvac_action of a v3 action: waiting and holding give "idle", cooling_down
@@ -26,6 +26,7 @@ typedef enum {
     PB_HA_MODE_CMD_HEAT,     // Manual heat at the remembered target
     PB_HA_MODE_CMD_AUTO,     // arm AUTO with its remembered values
     PB_HA_MODE_CMD_REFUSED,  // "dry": a drying run needs a target and hours
+    PB_HA_MODE_CMD_FAN_ONLY, // the blower alone, no heat
 } pb_ha_mode_cmd_t;
 
 // The command of a payload of <prefix>/mode/set (a C string).

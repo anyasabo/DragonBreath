@@ -26,10 +26,14 @@
 		if (doc.target.source === 'none' || c === null || c <= 0) return null;
 		return { value: formatTemperature(c), source: t(TARGET_KEYS[doc.target.source]) };
 	});
-	const off = $derived(doc.mode === 'off');
+	/** A mode with no heat: the target row tells nothing. */
+	const noHeat = $derived(doc.mode === 'off' || doc.mode === 'fan_only');
 	const action = $derived(t(ACTION_KEYS[doc.status.action]));
 	const reason = $derived(
-		doc.status.reason === null || doc.status.reason === 'mode_off'
+		// The reasons that only repeat the mode.
+		doc.status.reason === null ||
+			doc.status.reason === 'mode_off' ||
+			doc.status.reason === 'mode_fan_only'
 			? null
 			: t(REASON_KEYS[doc.status.reason])
 	);
@@ -59,7 +63,7 @@
 			<dt>{t('status.chamber')}</dt>
 			<dd class:big={doc.sensors.chamber.status === 'ok'}>{reading(doc.sensors.chamber)}</dd>
 		</div>
-		{#if target !== null || !off}
+		{#if target !== null || !noHeat}
 			<div>
 				<dt>{t('status.target')}</dt>
 				<dd>

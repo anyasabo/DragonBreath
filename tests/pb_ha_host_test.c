@@ -39,7 +39,7 @@ int main(void)
     // The climate entity: the four modes of v3, and the action topic.
     int n = pb_ha_climate_config(buf, sizeof buf, "db");
     CHECK(n > 0 && n < (int)sizeof buf);
-    CHECK_HAS(buf, "\"modes\":[\"off\",\"auto\",\"heat\",\"dry\"]");
+    CHECK_HAS(buf, "\"modes\":[\"off\",\"auto\",\"heat\",\"dry\",\"fan_only\"]");
     CHECK_HAS(buf, "\"act_t\":\"db/state\",\"act_tpl\":\"{{value_json.action}}\"");
     CHECK_HAS(buf, "\"mode_stat_t\":\"db/state\",\"mode_stat_tpl\":\"{{value_json.mode}}\"");
     CHECK_HAS(buf, "\"mode_cmd_t\":\"db/mode/set\"");
@@ -57,6 +57,7 @@ int main(void)
     CHECK_STR(pb_ha_mode(PB_MODE_AUTO), "auto");
     CHECK_STR(pb_ha_mode(PB_MODE_POWER_ON), "heat");
     CHECK_STR(pb_ha_mode(PB_MODE_DRYING), "dry");
+    CHECK_STR(pb_ha_mode(PB_MODE_FAN_ONLY), "fan_only");
 
     // The action: the C4 mapping to the hvac_action values of Home Assistant.
     CHECK_STR(pb_ha_action(PB_V3_ACTION_OFF), "off");
@@ -100,12 +101,20 @@ int main(void)
     pb_ha_state_json(buf, sizeof buf, &s);
     CHECK_STR(buf, "{\"chamber\":null,\"ptc\":25.0,\"target\":0,\"mode\":\"heat\",\"action\":\"off\",\"fan\":0}");
 
-    // The mode commands: off, heat and auto. Dry needs a target and hours, so it is refused.
+    // Fan only: the mode and the action "fan".
+    s = base();
+    s.mode = PB_MODE_FAN_ONLY;
+    s.effective_fan_percent = 100;
+    pb_ha_state_json(buf, sizeof buf, &s);
+    CHECK_STR(buf, "{\"chamber\":25.0,\"ptc\":25.0,\"target\":0,\"mode\":\"fan_only\",\"action\":\"fan\",\"fan\":100}");
+
+    // The mode commands: off, heat, auto and fan_only. Dry needs a target and hours, so it is refused.
     // Another payload gives off, as before I1: the safe side.
     CHECK(pb_ha_parse_mode("off") == PB_HA_MODE_CMD_OFF);
     CHECK(pb_ha_parse_mode("heat") == PB_HA_MODE_CMD_HEAT);
     CHECK(pb_ha_parse_mode("auto") == PB_HA_MODE_CMD_AUTO);
     CHECK(pb_ha_parse_mode("dry") == PB_HA_MODE_CMD_REFUSED);
+    CHECK(pb_ha_parse_mode("fan_only") == PB_HA_MODE_CMD_FAN_ONLY);
     CHECK(pb_ha_parse_mode("cool") == PB_HA_MODE_CMD_OFF);
     CHECK(pb_ha_parse_mode("") == PB_HA_MODE_CMD_OFF);
 

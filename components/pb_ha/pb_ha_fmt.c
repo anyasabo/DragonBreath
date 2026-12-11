@@ -36,6 +36,7 @@ pb_ha_mode_cmd_t pb_ha_parse_mode(const char *payload)
     if (strcmp(payload, "heat") == 0) return PB_HA_MODE_CMD_HEAT;
     if (strcmp(payload, "auto") == 0) return PB_HA_MODE_CMD_AUTO;
     if (strcmp(payload, "dry") == 0) return PB_HA_MODE_CMD_REFUSED;
+    if (strcmp(payload, "fan_only") == 0) return PB_HA_MODE_CMD_FAN_ONLY;
     return PB_HA_MODE_CMD_OFF;   // "off", or an unknown payload: the safe side
 }
 
@@ -58,7 +59,7 @@ int pb_ha_climate_config(char *buf, size_t len, const char *p)
         "\"temp_unit\":\"C\","
         // "dry" is in the list, so that HA accepts the state of a Dry run. HA can
         // also send it as a command: pb_ha refuses it (pb_ha_parse_mode()).
-        "\"modes\":[\"off\",\"auto\",\"heat\",\"dry\"],\"min_temp\":20,\"max_temp\":70,\"temp_step\":1,"
+        "\"modes\":[\"off\",\"auto\",\"heat\",\"dry\",\"fan_only\"],\"min_temp\":20,\"max_temp\":70,\"temp_step\":1,"
         "\"dev\":{\"ids\":[\"%s\"],\"name\":\"DragonBreath\",\"mdl\":\"Panda Breath\",\"mf\":\"DragonBreath\"}}",
         p, p, p, p, p, p, p, p, p);
 }

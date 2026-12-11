@@ -46,3 +46,34 @@ void db_prusa_auto_input(const dc_prusa_status_t *ps, db_zone_resolve_fn resolve
         }
     }
 }
+
+static void copy_state(char dst[DB_PRINTER_LOG_LEN], const char *src)
+{
+    size_t n = 0;
+    while (n < DB_PRINTER_LOG_LEN - 1 && src[n] != '\0') {
+        dst[n] = src[n];
+        n++;
+    }
+    dst[n] = '\0';
+}
+
+bool db_printer_log_step(db_printer_log_t *l, const char *state, uint32_t now_ms,
+                         char prev[DB_PRINTER_LOG_LEN])
+{
+    char now[DB_PRINTER_LOG_LEN];
+    copy_state(now, state);
+    if (strcmp(now, l->logged) == 0) {
+        l->pending[0] = '\0';
+        return false;
+    }
+    if (strcmp(now, l->pending) != 0) {
+        copy_state(l->pending, now);
+        l->pending_since_ms = now_ms;
+        return false;
+    }
+    if ((uint32_t)(now_ms - l->pending_since_ms) < DB_PRINTER_LOG_HOLD_MS) return false;
+    copy_state(prev, l->logged);
+    copy_state(l->logged, now);
+    l->pending[0] = '\0';
+    return true;
+}

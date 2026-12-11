@@ -14,6 +14,8 @@
 #include "esp_random.h"
 #include "esp_timer.h"
 #include "esp_wifi.h"
+#include <errno.h>
+#include <sys/socket.h>
 #include "esp_netif.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -186,10 +188,8 @@ static pb_auth_result_t auth_check_kind(httpd_req_t *req, bool is_read)
         // One line for each refusal. A refused request leaves no other trace on the device.
         // "cookie=1" with "missing": the browser sent a session that the device does not
         // know, for example after a restart (the sessions are in RAM).
-        static const char *const names[] = { "ok", "missing", "mismatch", "token_required", "locked" };
         ESP_LOGI(TAG, "auth: %s %s refused: %s cookie=%d", http_method_str(req->method), req->uri,
-                 (size_t)r < sizeof names / sizeof names[0] ? names[r] : "?",
-                 httpd_req_get_hdr_value_len(req, "Cookie") > 0);
+                 pb_auth_result_str(r), httpd_req_get_hdr_value_len(req, "Cookie") > 0);
     }
     return r;
 }
@@ -337,6 +337,7 @@ bool pb_httpd_read_body(httpd_req_t *req, char *buf, size_t len)
 typedef struct {
     esp_err_t (*handler)(httpd_req_t *req);
     void *user_ctx;
+    const char *uri;   // the registered pattern: the http_route label
 } route_t;
 static route_t s_routes[ROUTES_MAX];
 static size_t s_route_count;
@@ -371,14 +372,78 @@ static esp_err_t route_finish(httpd_req_t *req, esp_err_t err, int64_t start_us)
                                 PB_HTTPD_BODY_LIMITS);
 }
 
+// http_server_request_duration_seconds. Only the httpd task changes the table and copies
+// it for /metrics, so it needs no lock.
+static pb_metrics_http_t s_http;
+
+void pb_httpd_http_stats(pb_metrics_http_t *out) { *out = s_http; }
+
+// The status code of the response of the current request. 0: nothing sent yet. httpd keeps
+// the status in a private struct and has no getter, so the send function of the socket
+// reads it from the status line. The send function stays on the socket for the session,
+// and the event stream tasks also send through it. Thus only a send on the socket of the
+// current request (s_status_fd) counts. Atomics: the stream tasks read s_status_fd.
+static uint16_t s_resp_status;
+static int s_status_fd = -1;
+// An events handler gave its socket to a stream task, which sends the 200 later.
+static bool s_stream_started;
+
+void pb_httpd_stream_started(void) { s_stream_started = true; }
+
+// The send function of a socket with a route of pb_httpd_register_route(). It is the body
+// of httpd_default_send() and httpd_sock_err() of ESP-IDF v6.1.1 (httpd_txrx.c L776-810),
+// which ESP-IDF does not export, plus the status capture. If a TLS server comes, this
+// override replaces its send function: then this approach does not work.
+// https://github.com/espressif/esp-idf/blob/v6.1.1/components/esp_http_server/src/httpd_txrx.c#L776-L810
+static int status_capture_send(httpd_handle_t hd, int sockfd, const char *buf, size_t len, int flags)
+{
+    (void)hd;
+    if (buf == NULL) return HTTPD_SOCK_ERR_INVALID;
+    int ret = send(sockfd, buf, len, flags);
+    uint16_t cur = __atomic_load_n(&s_resp_status, __ATOMIC_RELAXED);
+    uint16_t next = pb_metrics_http_capture(cur, __atomic_load_n(&s_status_fd, __ATOMIC_RELAXED),
+                                            sockfd, buf, len, ret);
+    if (next != cur) __atomic_store_n(&s_resp_status, next, __ATOMIC_RELAXED);
+    if (ret >= 0) return ret;
+    ESP_LOGW(TAG, "error in send : %d", errno);
+    switch (errno) {
+    case EAGAIN:
+    case EINTR:
+        return HTTPD_SOCK_ERR_TIMEOUT;
+    case EINVAL:
+    case EBADF:
+    case EFAULT:
+    case ENOTSOCK:
+        return HTTPD_SOCK_ERR_INVALID;
+    default:
+        return HTTPD_SOCK_ERR_FAIL;
+    }
+}
+
 static esp_err_t route_handler(httpd_req_t *req)
 {
     const int64_t start_us = esp_timer_get_time();
     s_body_read = 0;
-    if (read_reject(req)) return route_finish(req, ESP_FAIL, start_us);
+    const int fd = httpd_req_to_sockfd(req);
+    __atomic_store_n(&s_resp_status, 0, __ATOMIC_RELAXED);
+    __atomic_store_n(&s_status_fd, fd, __ATOMIC_RELAXED);
+    s_stream_started = false;
+    httpd_sess_set_send_override(req->handle, fd, status_capture_send);
     const route_t *route = req->user_ctx;
-    req->user_ctx = route->user_ctx;
-    return route_finish(req, route->handler(req), start_us);
+    esp_err_t err;
+    if (read_reject(req)) {
+        err = route_finish(req, ESP_FAIL, start_us);
+    } else {
+        req->user_ctx = route->user_ctx;
+        err = route_finish(req, route->handler(req), start_us);
+    }
+    __atomic_store_n(&s_status_fd, -1, __ATOMIC_RELAXED);
+    uint16_t status = __atomic_load_n(&s_resp_status, __ATOMIC_RELAXED);
+    // A stream: the duration is the time to the handoff, and the 200 comes from the task.
+    if (status == 0 && s_stream_started && err == ESP_OK) status = 200;
+    pb_metrics_http_record(&s_http, route->uri, http_method_str(req->method), status,
+                           (uint64_t)(esp_timer_get_time() - start_us));
+    return err;
 }
 
 esp_err_t pb_httpd_register_route(httpd_handle_t server, const httpd_uri_t *uri)
@@ -388,7 +453,7 @@ esp_err_t pb_httpd_register_route(httpd_handle_t server, const httpd_uri_t *uri)
         return ESP_ERR_NO_MEM;
     }
     route_t *route = &s_routes[s_route_count];
-    *route = (route_t){ .handler = uri->handler, .user_ctx = uri->user_ctx };
+    *route = (route_t){ .handler = uri->handler, .user_ctx = uri->user_ctx, .uri = uri->uri };
     httpd_uri_t wrapped = *uri;
     wrapped.handler = route_handler;
     wrapped.user_ctx = route;

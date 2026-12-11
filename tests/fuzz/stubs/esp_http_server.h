@@ -89,6 +89,8 @@ typedef struct {
 esp_err_t httpd_register_uri_handler(httpd_handle_t hd, const httpd_uri_t *uri);
 int httpd_req_recv(httpd_req_t *r, char *buf, size_t buf_len);
 int httpd_req_to_sockfd(httpd_req_t *r);
+typedef int (*httpd_send_func_t)(httpd_handle_t hd, int sockfd, const char *buf, size_t buf_len, int flags);
+esp_err_t httpd_sess_set_send_override(httpd_handle_t hd, int sockfd, httpd_send_func_t send_func);
 size_t httpd_req_get_url_query_len(httpd_req_t *r);
 esp_err_t httpd_req_get_url_query_str(httpd_req_t *r, char *buf, size_t buf_len);
 esp_err_t httpd_query_key_value(const char *qry, const char *key, char *val, size_t val_size);

@@ -24,7 +24,7 @@ if grep -Eq 'pb_httpd_auth_ok|auth_check|PB_AUTH_HEADER' "$root/components/pb_ht
     echo "GET /metrics must not have its own auth check: read_auth is the one read gate" >&2
     exit 1
 fi
-grep -q 'if (read_reject(req)) return route_finish(req, ESP_FAIL, start_us);' "$httpd" || {
+grep -A1 'if (read_reject(req)) {' "$httpd" | grep -q 'err = route_finish(req, ESP_FAIL, start_us);' || {
     echo "route_handler must apply the read gate of read_auth (read_reject)" >&2
     exit 1
 }

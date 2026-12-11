@@ -33,6 +33,7 @@
 #include "pb_metrics.h"
 #include "pb_status.h"
 #include "dc_evlog.h"
+#include "esp_app_desc.h"
 
 #include "esp_mac.h"
 #include "dc_wifi.h"
@@ -340,6 +341,15 @@ static void control_task(void *arg)
                 if (s_prusa_up) {
                     dc_prusa_status_t ps;
                     dc_prusa_get_status(&ps);
+                    // The event log: each printer state that holds for 30 s. No state:
+                    // the PrusaLink state (offline, auth_failed, ...). Control task only.
+                    static db_printer_log_t s_printer_log;
+                    char prev[DB_PRINTER_LOG_LEN];
+                    if (db_printer_log_step(&s_printer_log,
+                                            ps.printer_state[0] ? ps.printer_state
+                                                                : dc_prusa_state_str(ps.state),
+                                            (uint32_t)(esp_timer_get_time() / 1000), prev))
+                        dc_evlog_add("printer: %s -> %s", prev[0] ? prev : "none", s_printer_log.logged);
                     db_auto_input_t in;
                     db_prusa_auto_input(&ps, dc_bambu_zone_resolve, &in);
                     src_connected = in.connected;
@@ -550,6 +560,15 @@ void app_main(void)
     // loop. The software restarts (OTA, settings, factory reset, provisioning)
     // are actions of a person.
     pb_policy_apply_boot_mode(pb_policy_reset_is_clean(esp_reset_reason()));
+    {
+        // The first line of the event log (GET /api/v3/logs): a restart clears the log.
+        pb_policy_snapshot_t boot;
+        pb_policy_get_snapshot(&boot);
+        dc_evlog_add("boot: reset %s, firmware %s, boot mode %s",
+                     pb_metrics_reset_reason_str((unsigned)esp_reset_reason()),
+                     esp_app_get_description()->version,
+                     pb_v3_boot_mode_result_str(boot.boot_mode_result));
+    }
     s_src = dc_source_get();                 // persisted, stable until restart
     pb_policy_set_control_source(s_src);
 

@@ -16,7 +16,16 @@ typedef enum {
     PB_AUTH_MISMATCH,        // a token is set and the header does not equal it
     PB_AUTH_TOKEN_REQUIRED,  // the build requires a token, none is set, LAN-reachable
     PB_AUTH_LOCKED,          // too many recent mismatches: all checks fail for a time
+    PB_AUTH__COUNT
 } pb_auth_result_t;
+
+// The name of a result, for the log line of a refusal.
+static inline const char *pb_auth_result_str(pb_auth_result_t r)
+{
+    static const char *const names[PB_AUTH__COUNT] = { "ok", "missing", "mismatch", "token_required",
+                                                       "locked" };
+    return (unsigned)r < PB_AUTH__COUNT ? names[r] : "?";
+}
 
 typedef struct {
     bool header_present;  // a non-empty header that fits PB_AUTH_TOKEN_MAX

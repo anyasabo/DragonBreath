@@ -89,6 +89,9 @@ typedef struct {
     bool auto_engaged;
     bool auto_filtering;         // AUTO fan-only band latch (blower on, no heat)
     pb_v3_boot_mode_result_t boot_mode_result;   // set once by pb_policy_apply_boot_mode()
+    // The mode and the fault state of the last event log line (pb_policy_tick).
+    pb_mode_t logged_mode;
+    bool logged_faulted;
     float src_target_c;          // source-requested chamber target (e.g. Bambu filament
                                  // zone); 0 = none. When >0 in AUTO it engages heat to
                                  // this target directly, bypassing the bed threshold.
@@ -1194,8 +1197,11 @@ pb_policy_result_t pb_policy_clear_fault(
         return PB_POLICY_PERSIST_FAILED;
     }
     s.last_faulted = false;
+    // The event log: this line, and a new "fault: latched" if the next tick latches again.
+    s.logged_faulted = false;
     set_off_locked(source);
     xSemaphoreGive(s_lock);
+    dc_evlog_add("fault: cleared (%s)", pb_policy_source_str(source));
     wake_control_task();
     return PB_POLICY_OK;
 }
@@ -1614,8 +1620,23 @@ void pb_policy_tick(void)
                    || (s.params_dirty && now >= s_persist_retry_us);
     s_auto_armed_notified = s.params.auto_armed;
     if (persist) s_persist_retry_us = now + PB_PERSIST_RETRY_US;
+    // The event log (GET /api/v3/logs): each mode change and each fault, whatever made it.
+    // The tick sees each change of a command within one period, so the log is here only.
+    const pb_mode_t mode_was = s.logged_mode, mode_now = s.mode;
+    const db_source_t mode_source = s.source;
+    const bool fault_changed = faulted != s.logged_faulted;
+    s.logged_mode = s.mode;
+    s.logged_faulted = faulted;
     xSemaphoreGive(s_lock);
     if (persist) params_notify();
+    if (fault_changed) {
+        const char *why = pb_heater_fault_reason();
+        if (faulted) dc_evlog_add("fault: latched %s", why ? why : "unknown");
+        else dc_evlog_add("fault: cleared");   // not by pb_policy_clear_fault(), which logs itself
+    }
+    if (mode_now != mode_was)
+        dc_evlog_add("mode: %s -> %s (%s)", pb_policy_mode_str(mode_was), pb_policy_mode_str(mode_now),
+                     pb_policy_source_str(mode_source));
 
     if (on_button_clicks != 0) {
         pb_policy_params_t params;

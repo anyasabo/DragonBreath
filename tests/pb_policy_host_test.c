@@ -142,6 +142,7 @@ static void count_wake(void) { wake_calls++; }
 
 static bool panic_logged_before_wake;
 static char last_evlog[128];
+static char all_evlog[2048];   // each line since reset_fixture(), with "\n"
 void dc_evlog_init(void) {}
 void dc_evlog_add(const char *fmt, ...)
 {
@@ -151,6 +152,8 @@ void dc_evlog_add(const char *fmt, ...)
     va_start(ap, fmt);
     vsnprintf(last_evlog, sizeof last_evlog, fmt, ap);
     va_end(ap);
+    size_t n = strlen(all_evlog);
+    snprintf(all_evlog + n, sizeof all_evlog - n, "%s\n", last_evlog);
 }
 
 // --- In-memory NVS ----------------------------------------------------------
@@ -263,6 +266,7 @@ static void reset_fixture(void)
     wake_calls = 0;
     panic_logged_before_wake = false;
     last_evlog[0] = '\0';
+    all_evlog[0] = '\0';
     memset(led_pattern, 0, sizeof led_pattern);
     selected_source = DC_SRC_KLIPPER;
     chamber_c = 25.0f;
@@ -279,6 +283,40 @@ static pb_policy_snapshot_t snapshot(void)
     pb_policy_snapshot_t snap;
     pb_policy_get_snapshot(&snap);
     return snap;
+}
+
+// The event log has each mode change and each fault, from each source (the page shows it).
+static void test_event_log_mode_and_fault(void)
+{
+    reset_fixture();
+    CHECK(pb_policy_set_auto(60.0f, 100.0f, false, DB_SOURCE_WEB, 1) == PB_POLICY_OK);
+    pb_policy_tick();
+    CHECK(strstr(all_evlog, "mode: off -> auto (web)\n") != NULL);
+    all_evlog[0] = '\0';
+    pb_policy_tick();
+    CHECK(all_evlog[0] == '\0');   // no change, no line
+
+    heater_fault = true;
+    heater_reason = "ptc_overtemp";
+    pb_policy_tick();
+    CHECK(strstr(all_evlog, "fault: latched ptc_overtemp\n") != NULL);
+    CHECK(strstr(all_evlog, "mode: auto -> off (safety)\n") != NULL);
+    all_evlog[0] = '\0';
+    CHECK(pb_policy_clear_fault(DB_SOURCE_WEB, snapshot().state_revision) == PB_POLICY_OK);
+    CHECK(strstr(all_evlog, "fault: cleared (web)\n") != NULL);
+    pb_policy_tick();
+    CHECK(strstr(all_evlog, "fault: latched") == NULL);
+
+    // A clear while the hazard stays: the tick latches again, and the log has both lines.
+    heater_fault = true;
+    heater_reason = "ptc_overtemp";
+    pb_policy_tick();
+    all_evlog[0] = '\0';
+    CHECK(pb_policy_clear_fault(DB_SOURCE_WEB, snapshot().state_revision) == PB_POLICY_OK);
+    heater_fault = true;   // the next pb_heater_tick() latches again
+    heater_reason = "ptc_overtemp";
+    pb_policy_tick();
+    CHECK(strstr(all_evlog, "fault: cleared (web)\nfault: latched ptc_overtemp\n") != NULL);
 }
 
 static void test_boot_is_off(void)
@@ -2552,6 +2590,7 @@ static void test_reset_reason_rule(void)
 
 int main(void)
 {
+    test_event_log_mode_and_fault();
     test_boot_is_off();
     test_remote_lease_and_stale_revision();
     test_new_command_supersedes_old_lease_and_off_is_unconditional();

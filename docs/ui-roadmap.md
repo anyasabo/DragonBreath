@@ -967,6 +967,13 @@ Design of the code: put the v3 handlers in `components/pb_httpd/pb_api_v3.c` and
 - **Acceptance:** The ELF has no symbol `_binary_dc_ui_app_html_gz_start`. The C1 route check passes.
 - **Test first:** A check in `tools/elf_check.py` for that symbol. It fails before the change.
 - **Depends on:** R1, R2, and Anya uses the new page on the heater first (D43). **Repos:** dragon-core, DragonBreath. **Size:** M.
+- Done: if the build has `dc_ui`, `dc_portal` links it. Otherwise it does not need it. Without it and without a page callback, `/` gives 404. DragonBreath pins the dragon-core commit of that change.
+- Done: `/diag` reads `/api/v3/info` and `/api/v3/events`. The plan did not name it, but it used v2.
+- Done: `tests/check_portal_contract.sh` (task `check:portal`) keeps the checks of the old script that are not about v2. `tests/check_openapi_routes.py` now refuses a `/api/v2` route.
+- Done: step 3 of `smoke.py` checks the device deadline of a timed v3 heat run. No HTTP route starts a lease now. Only Home Assistant and Klipper MQTT start one.
+- Open: no smoke step tests the comms watchdog on the heater now. Step 4 needs a latched fault, so it skips in a full run. A v3 lease (D21) or an MQTT step can close the gap.
+- Open: the Klipper helper `dragonbreath-klipper` sends v2 commands and the v2 heartbeat. It needs a v3 release before a Klipper user installs R3.
+- Open: the old NVS key of the presets stays until a factory reset. No code reads it.
 
 ### R4. Documents
 

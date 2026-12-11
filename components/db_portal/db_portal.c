@@ -64,9 +64,9 @@ extern const unsigned char favicon_png_start[] asm("_binary_favicon_png_start");
 extern const unsigned char favicon_png_end[] asm("_binary_favicon_png_end");
 
 // ---- product-local diagnostics page (/diag) ---------------------------------
-// The shared dc_ui SPA owns the dashboard and dc_portal owns the generic /console;
+// The web UI (db_ui) owns the dashboard and dc_portal owns the generic /console;
 // /diag is device-specific (chamber/element/PTC/SSR/fault chain) so it stays here,
-// rendering DragonBreath's own /api/v2 telemetry. Compact copy of the portal chrome
+// rendering DragonBreath's own /api/v3 telemetry. Compact copy of the portal chrome
 // since dc_portal owns the shared head. Restored after the pb_portal->db_portal
 // extraction dropped it.
 
@@ -113,7 +113,7 @@ static void send_version_inject(httpd_req_t *req)
 }
 
 // Diagnostics page (GET /diag): the tools/diag.py logger in the browser. Pure
-// client-side over the read-only SSE stream (/api/v2/events) + /api/v2/info — no
+// client-side over the read-only SSE stream (/api/v3/events) + /api/v3/info — no
 // new device state, no persistence. Shows chamber/element temps, SSR output, mode,
 // fault, a running element-temp peak, a live trend, and a client-side CSV download.
 static const char DIAG_BODY[] =
@@ -152,12 +152,12 @@ static const char DIAG_BODY[] =
     "var peak=0,samples=[],t0=null,MAX=900;"
     "function $(i){return document.getElementById(i);}"
     "if(window.DB_VER)$('ver').textContent='DragonBreath '+window.DB_VER;"
-    "fetch('/api/v2/info',{cache:'no-store'}).then(function(r){return r.json();}).then(function(i){"
+    "fetch('/api/v3/info',{cache:'no-store'}).then(function(r){return r.json();}).then(function(i){"
     "$('d-meta').innerHTML='<small>device '+i.device_id+' \\u00b7 fw '+i.firmware+' \\u00b7 Rref '+i.rref_kohm+'k</small>';"
     "}).catch(function(){});"
     "function f1(x){return (x==null)?'--':Number(x).toFixed(1);}"
     "function apply(s){"
-    "if(!s||s.api_version!==2)return;"
+    "if(!s||s.api_version!==3)return;"
     "var ch=s.sensors.chamber,pt=s.sensors.ptc,saf=s.safety||{};"
     "var chv=ch.temperature_c,ptv=pt.temperature_c,out=!!s.heater.output,fl=!!saf.fault_latched;"
     "if(ptv!=null&&ptv>peak)peak=ptv;"
@@ -166,16 +166,14 @@ static const char DIAG_BODY[] =
     "$('d-peak').textContent=f1(peak)+' \\u00b0C';"
     "$('d-ssr').textContent=out?'ON':'off';"
     "$('d-mode').textContent=s.mode;"
-    "var fe=$('d-fault');fe.textContent=fl?('FAULT: '+(saf.reason||'?')):'none';fe.className='dval'+(fl?' warn':'');"
+    "var fe=$('d-fault');fe.textContent=fl?('FAULT: '+(saf.code||'?')):'none';fe.className='dval'+(fl?' warn':'');"
     "var fh=s.first_heat,fs='';if(fh){fs=fh.state+' (stored '+fh.stored+')';"
-    "if(fh.state!=='idle'||fh.stored!=='unknown')fs+=' PTC +'+f1(fh.ptc_rise_c)+', chamber +'+f1(fh.ch_rise_c)+' \u00b0C';"
-    "if(fh.stock_hint!=='none')fs+=', stock '+fh.stock_hint;if(!fh.enforced)fs+=', report only';"
-    "if(fh.restarts)fs+=', restarts '+fh.restarts;if(fh.skipped)fs+=', skipped '+fh.skipped;"
-    "if(fh.uncertain_streak)fs+=', uncertain x'+fh.uncertain_streak;if(fh.advice)fs+='. '+fh.advice;}"
+    "if(fh.state!=='idle'||fh.stored!=='unknown')fs+=' PTC +'+f1(fh.ptc_rise_c)+', chamber +'+f1(fh.chamber_rise_c)+' \u00b0C';"
+    "if(fh.stock_hint!=='none')fs+=', stock '+fh.stock_hint;if(fh.advice_code)fs+=', advice '+fh.advice_code;}"
     "var fhe=$('d-fh');fhe.textContent=fs||'--';"
     "fhe.className='dval'+(fh&&(fh.state==='wrong_roles'||fh.state==='no_rise'||fh.stored==='wrong_roles'||fh.stored==='no_rise')?' warn':'');"
     "var now=Date.now()/1000;if(t0==null)t0=now;"
-    "samples.push({t:now-t0,ch:chv,pt:ptv,ps:pt.status,o:out?1:0,m:s.mode,fl:fl?1:0,rs:saf.reason||'',pk:peak,fh:fh?fh.state:''});"
+    "samples.push({t:now-t0,ch:chv,pt:ptv,ps:pt.status,o:out?1:0,m:s.mode,fl:fl?1:0,rs:fl?saf.code:'',pk:peak,fh:fh?fh.state:''});"
     "if(samples.length>MAX)samples.shift();"
     "$('d-stat').textContent=samples.length+' samples';draw();"
     "}"
@@ -200,7 +198,7 @@ static const char DIAG_BODY[] =
     "});"
     "$('d-clear').addEventListener('click',function(){samples=[];peak=0;t0=null;$('d-stat').textContent='0 samples';draw();});"
     "window.addEventListener('resize',draw);"
-    "var es=new EventSource('/api/v2/events');"
+    "var es=new EventSource('/api/v3/events');"
     "function ev(e){try{apply(JSON.parse(e.data));}catch(_){}}"
     "es.addEventListener('state',ev);es.addEventListener('telemetry',ev);"
     "})();</script></body></html>";
@@ -334,8 +332,8 @@ static cJSON *describe_product(void *ctx)
     // fills bb_host + bb_serial, so the user only enters the access code. This MUST
     // stay attached to the Bambu section's `s` — keep it before the next section().
     cJSON *disc = cJSON_AddObjectToObject(s, "discovery");
-    cJSON_AddStringToObject(disc, "scan", "/api/v2/bambu/scan");
-    cJSON_AddStringToObject(disc, "endpoint", "/api/v2/bambu/discovered");
+    cJSON_AddStringToObject(disc, "scan", "/api/v3/bambu/scan");
+    cJSON_AddStringToObject(disc, "endpoint", "/api/v3/bambu/discovered");
     cJSON_AddStringToObject(disc, "list", "printers");
     cJSON_AddStringToObject(disc, "label", "Search for printers on the network");
     cJSON *bb_fill = cJSON_AddObjectToObject(disc, "fill");   // discovered key -> field key
@@ -847,116 +845,6 @@ static esp_err_t favicon_get(httpd_req_t *req)
     return httpd_resp_send(req, (const char *)favicon_png_start, length);
 }
 
-static esp_err_t send_json_obj(httpd_req_t *req, cJSON *root)
-{
-    char *s = cJSON_PrintUnformatted(root);
-    cJSON_Delete(root);
-    if (!s) { httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "oom"); return ESP_FAIL; }
-    httpd_resp_set_type(req, "application/json");
-    esp_err_t err = httpd_resp_send(req, s, HTTPD_RESP_USE_STRLEN);
-    free(s);
-    return err;
-}
-
-// POST /api/v2/bambu/scan — start a one-shot LAN scan (user-initiated only). The
-// setup UI calls this when the operator opens/clicks Bambu setup, then polls GET.
-static esp_err_t bambu_scan_post(httpd_req_t *req)
-{
-    if (pb_httpd_auth_reject(req)) return ESP_FAIL;   // starts network activity
-    dc_bambu_scan_start();
-    cJSON *root = cJSON_CreateObject();
-    cJSON_AddBoolToObject(root, "scanning", dc_bambu_scanning());
-    return send_json_obj(req, root);
-}
-
-// GET /api/v2/bambu/discovered — printers found by the most recent scan, plus
-// whether a scan is still running, for the setup picker to fill host + serial.
-static esp_err_t bambu_discovered_get(httpd_req_t *req)
-{
-    dc_bambu_found_t found[DC_BAMBU_DISCOVER_MAX];
-    int n = dc_bambu_discover_get(found, DC_BAMBU_DISCOVER_MAX);
-    cJSON *root = cJSON_CreateObject();
-    cJSON_AddBoolToObject(root, "scanning", dc_bambu_scanning());
-    cJSON *arr = cJSON_AddArrayToObject(root, "printers");
-    for (int i = 0; i < n; ++i) {
-        cJSON *p = cJSON_CreateObject();
-        cJSON_AddStringToObject(p, "host", found[i].host);
-        cJSON_AddStringToObject(p, "serial", found[i].serial);
-        cJSON_AddStringToObject(p, "model", found[i].model);
-        cJSON_AddStringToObject(p, "name", found[i].name);
-        cJSON_AddNumberToObject(p, "age_s", found[i].age_s);
-        cJSON_AddItemToArray(arr, p);
-    }
-    return send_json_obj(req, root);
-}
-
-// ---- Dashboard quick-control temperature presets (user-customizable) ----
-// Four target temps shown as one-tap buttons on the dashboard. Persisted in NVS
-// (app_nvs blob "quick_preset"); default 50/55/60/65. Clamped to the heater range.
-#define QP_COUNT 4
-static const uint8_t QP_DEFAULT[QP_COUNT] = { 50, 55, 60, 65 };
-
-static void qp_load(uint8_t out[QP_COUNT])
-{
-    memcpy(out, QP_DEFAULT, QP_COUNT);
-    nvs_handle_t h;
-    if (nvs_open("app_nvs", NVS_READONLY, &h) == ESP_OK) {
-        size_t len = QP_COUNT;
-        nvs_get_blob(h, "quick_preset", out, &len);   // leaves defaults if absent
-        nvs_close(h);
-    }
-}
-
-static cJSON *qp_json(const uint8_t p[QP_COUNT])
-{
-    cJSON *root = cJSON_CreateObject();
-    cJSON *arr = cJSON_AddArrayToObject(root, "presets");
-    for (int i = 0; i < QP_COUNT; i++) cJSON_AddItemToArray(arr, cJSON_CreateNumber(p[i]));
-    return root;
-}
-
-// GET /api/v2/presets — the four dashboard quick-control temps.
-static esp_err_t presets_get(httpd_req_t *req)
-{
-    uint8_t p[QP_COUNT];
-    qp_load(p);
-    return send_json_obj(req, qp_json(p));
-}
-
-// POST /api/v2/presets  body {"presets":[t0,t1,t2,t3]} — save + echo back (clamped).
-static esp_err_t presets_post(httpd_req_t *req)
-{
-    if (pb_httpd_auth_reject(req)) return ESP_FAIL;   // writes NVS: CSRF-gate it
-    int len = req->content_len;
-    if (len <= 0 || len > 256) { httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "bad body"); return ESP_FAIL; }
-    char buf[257];
-    if (!pb_httpd_read_body(req, buf, (size_t)len)) { httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "recv failed"); return ESP_FAIL; }
-    buf[len] = '\0';
-    cJSON *body = cJSON_Parse(buf);
-    cJSON *arr = body ? cJSON_GetObjectItemCaseSensitive(body, "presets") : NULL;
-    if (!cJSON_IsArray(arr) || cJSON_GetArraySize(arr) != QP_COUNT) {
-        cJSON_Delete(body);
-        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "presets must be four numbers");
-        return ESP_FAIL;
-    }
-    uint8_t p[QP_COUNT];
-    for (int i = 0; i < QP_COUNT; i++) {
-        cJSON *e = cJSON_GetArrayItem(arr, i);
-        int v = cJSON_IsNumber(e) ? e->valueint : 0;
-        p[i] = (uint8_t)(v < 0 ? 0 : v > 70 ? 70 : v);   // heater hard ceiling is 70 C
-    }
-    cJSON_Delete(body);
-    nvs_handle_t h;
-    esp_err_t err = nvs_open("app_nvs", NVS_READWRITE, &h);
-    if (err == ESP_OK) {
-        err = nvs_set_blob(h, "quick_preset", p, QP_COUNT);
-        if (err == ESP_OK) err = nvs_commit(h);
-        nvs_close(h);
-    }
-    if (err != ESP_OK) { httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "save failed"); return ESP_FAIL; }
-    return send_json_obj(req, qp_json(p));
-}
-
 // The TXT records of the _http._tcp service (I2, db_mdns.h). dc_wifi_start() starts
 // mDNS and adds the service. The portal start sets the device ID (pb_httpd_register()),
 // so the records come after it. A failure only loses the records: log and continue.
@@ -979,26 +867,14 @@ static esp_err_t register_product_routes(httpd_handle_t server, void *ctx)
     (void)ctx;
     esp_err_t err = pb_httpd_register(server);
     if (err != ESP_OK) return err;
-    const httpd_uri_t presets_g = { .uri = "/api/v2/presets", .method = HTTP_GET, .handler = presets_get };
-    err = pb_httpd_register_route(server, &presets_g);
-    if (err != ESP_OK) return err;
-    const httpd_uri_t presets_p = { .uri = "/api/v2/presets", .method = HTTP_POST, .handler = presets_post };
-    err = pb_httpd_register_route(server, &presets_p);
-    if (err != ESP_OK) return err;
-    const httpd_uri_t bambu_scan = { .uri = "/api/v2/bambu/scan", .method = HTTP_POST, .handler = bambu_scan_post };
-    err = pb_httpd_register_route(server, &bambu_scan);
-    if (err != ESP_OK) return err;
-    const httpd_uri_t bambu_disc = { .uri = "/api/v2/bambu/discovered", .method = HTTP_GET, .handler = bambu_discovered_get };
-    err = pb_httpd_register_route(server, &bambu_disc);
-    if (err != ESP_OK) return err;
     const httpd_uri_t km_config = { .uri = "/km-config", .method = HTTP_GET, .handler = km_config_get };
     err = pb_httpd_register_route(server, &km_config);
     if (err != ESP_OK) return err;
     const httpd_uri_t diag = { .uri = "/diag", .method = HTTP_GET, .handler = diag_page };
     err = pb_httpd_register_route(server, &diag);
     if (err != ESP_OK) return err;
-    // The web UI (docs/ui-roadmap.md R1): "/next" for old links, and the old page at
-    // "/classic" until R3. dc_portal serves "/" through serve_page.
+    // The web UI (docs/ui-roadmap.md R1): "/next" for old links. dc_portal serves "/"
+    // through serve_page.
     err = db_ui_register(server);
     if (err != ESP_OK) return err;
     const httpd_uri_t favicon = { .uri = "/favicon.ico", .method = HTTP_GET, .handler = favicon_get };

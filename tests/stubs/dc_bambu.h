@@ -41,3 +41,13 @@ typedef struct {
     float progress;
     dc_bambu_print_state_t print_state;
 } dc_bambu_status_t;
+
+// Discovery (dc_bambu.h of the pinned dragon-core fork).
+#define DC_BAMBU_DISCOVER_MAX 8
+typedef struct {
+    char     host[64];
+    char     serial[32];
+    char     model[24];
+    char     name[32];
+    uint32_t age_s;
+} dc_bambu_found_t;

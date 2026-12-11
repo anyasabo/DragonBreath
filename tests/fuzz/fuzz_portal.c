@@ -1,6 +1,6 @@
 // libFuzzer harness for the DragonBreath part of the setup portal in
-// db_portal.c: the product settings form (apply_product), the dashboard
-// presets and the other product routes. A LAN client can send each of these
+// db_portal.c: the product settings form (apply_product) and the other product
+// routes. A LAN client can send each of these
 // requests. The harness compiles the real db_portal.c and db_portal_config.c.
 // dc_portal (dragon-core) parses the form body and calls apply_product(). Small
 // stand-ins below copy that behaviour of dc_portal v0.36.0, with the body
@@ -14,7 +14,6 @@
 //   persistence error (the form is all or nothing),
 // - each config that reaches a setter has terminated strings, a port that is
 //   not 0, and a valid source and hostname,
-// - the presets in NVS are 4 values of at most 70 C,
 // - a factory reset runs only while the heater is off.
 // Build and run: tests/run_fuzz.sh.
 
@@ -146,21 +145,6 @@ esp_err_t dc_wifi_set_hostname(const char *h)
 
 // ---- other fakes ---------------------------------------------------------------------
 
-static bool s_scanning;
-esp_err_t dc_bambu_scan_start(void) { s_scanning = true; return ESP_OK; }
-bool dc_bambu_scanning(void) { return s_scanning; }
-
-int dc_bambu_discover_get(dc_bambu_found_t *out, int max)
-{
-    FUZZ_CHECK(max >= 1, "empty discovery buffer");
-    memset(out, 0, sizeof *out);
-    snprintf(out->host, sizeof out->host, "192.168.1.20");
-    snprintf(out->serial, sizeof out->serial, "01P00A000000000");
-    snprintf(out->model, sizeof out->model, "C12");
-    snprintf(out->name, sizeof out->name, "P1S \"lab\"");
-    return 1;
-}
-
 static bool s_armed;
 
 void pb_policy_get_snapshot(pb_policy_snapshot_t *out)
@@ -174,16 +158,6 @@ bool pb_httpd_auth_ok(httpd_req_t *req)
 {
     // The real check is in fuzz_httpd. Here: the header must be present.
     return httpd_req_get_hdr_value_len(req, PB_AUTH_HEADER) > 0;
-}
-
-// As the real one: on failure, send the API v2 error and return true.
-bool pb_httpd_auth_reject(httpd_req_t *req)
-{
-    if (pb_httpd_auth_ok(req)) return false;
-    httpd_resp_set_status(req, "403 Forbidden");
-    httpd_resp_set_type(req, "application/json");
-    httpd_resp_sendstr(req, "{\"error\":{\"code\":\"auth_failed\"}}");
-    return true;
 }
 
 // pb_netlog (fork): the settings in RAM. pb_netlog_config.c is the real host check.
@@ -412,19 +386,6 @@ esp_err_t dc_portal_start(const dc_portal_config_t *config)
 
 // ---- harness ------------------------------------------------------------------------------
 
-static void presets_check(void)
-{
-    nvs_handle_t h;
-    if (nvs_open("app_nvs", NVS_READONLY, &h) != ESP_OK) return;
-    uint8_t p[8];
-    size_t len = sizeof p;
-    esp_err_t err = nvs_get_blob(h, "quick_preset", p, &len);
-    nvs_close(h);
-    if (err != ESP_OK) return;
-    FUZZ_CHECK(len == 4, "presets blob is not 4 bytes");
-    for (size_t i = 0; i < len; i++) FUZZ_CHECK(p[i] <= 70, "preset above 70 C");
-}
-
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 {
     size_t used = fuzz_read_knobs(data, size, &s_knobs);
@@ -451,7 +412,6 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
     s_source = (dc_ctl_source_t)((s_knobs.device[0] >> 4) % DC_SRC_MAX);
     snprintf(s_hostname, sizeof s_hostname, "dragonbreath");
     s_armed = s_knobs.device[0] & 0x02;
-    s_scanning = false;
     s_persist_failures = 0;
     pb_netlog_config_default(&s_netlog);
     s_wrapped_count = 0;
@@ -461,8 +421,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
         "GET /api/v1/provisioning", "POST /api/v1/provisioning/product",
         "POST /api/v1/system/reset",
         // db_portal.c
-        "GET /api/v2/presets", "POST /api/v2/presets", "POST /api/v2/bambu/scan",
-        "GET /api/v2/bambu/discovered", "GET /km-config", "GET /diag", "GET /favicon.ico",
+        "GET /km-config", "GET /diag", "GET /favicon.ico",
     };
     fuzz_check_routes(routes, sizeof routes / sizeof routes[0]);
 
@@ -474,7 +433,6 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
         fuzz_response_t resp;
         fuzz_run(route, &req, &resp);
         fuzz_response_free(&resp);
-        presets_check();
     }
     return 0;
 }

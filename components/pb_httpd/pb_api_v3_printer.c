@@ -130,3 +130,43 @@ void pb_v3_printer_from_link(dc_ctl_source_t source, bool configured, bool conne
     reset(out, source, state);
     out->source_connected = configured && connected;
 }
+
+// ---- GET /api/v3/bambu/discovered -------------------------------------------------------
+
+// Add a string field of a char array of size bytes. The string has at most size - 1 bytes
+// (the maxLength of the schema), also if the array has no NUL.
+#define FOUND_FIELD_FITS(f) (sizeof ((dc_bambu_found_t *)0)->f <= 64)
+_Static_assert(FOUND_FIELD_FITS(host) && FOUND_FIELD_FITS(serial) && FOUND_FIELD_FITS(model)
+               && FOUND_FIELD_FITS(name), "add_field() buffer");
+
+static bool add_field(cJSON *o, const char *k, const char *v, size_t size)
+{
+    char b[64];
+    snprintf(b, sizeof b, "%.*s", (int)(size - 1), v);
+    return cJSON_AddStringToObject(o, k, b) != NULL;
+}
+
+cJSON *pb_v3_bambu_discovered_json(bool scanning, const dc_bambu_found_t *found, unsigned n)
+{
+    cJSON *o = cJSON_CreateObject();
+    bool ok = o && cJSON_AddBoolToObject(o, "scanning", scanning);
+    cJSON *arr = ok ? cJSON_AddArrayToObject(o, "printers") : NULL;
+    ok = ok && arr;
+    for (unsigned i = 0; ok && i < n && i < DC_BAMBU_DISCOVER_MAX; i++) {
+        const dc_bambu_found_t *f = &found[i];
+        cJSON *p = cJSON_CreateObject();
+        if (!p || !cJSON_AddItemToArray(arr, p)) {
+            cJSON_Delete(p);
+            ok = false;
+            break;
+        }
+        ok = add_field(p, "host", f->host, sizeof f->host)
+             && add_field(p, "serial", f->serial, sizeof f->serial)
+             && add_field(p, "model", f->model, sizeof f->model)
+             && add_field(p, "name", f->name, sizeof f->name)
+             && cJSON_AddNumberToObject(p, "age_s", f->age_s);
+    }
+    if (ok) return o;
+    cJSON_Delete(o);
+    return NULL;
+}

@@ -36,7 +36,7 @@ These changes affect the use of a release build of this fork. Read them before y
 7. **ESP-IDF v6.1.1.** Upstream builds with ESP-IDF v5.3. The fork image uses ESP-IDF v6.1.1, with a new C library (picolibc), GCC 15, Mbed TLS 4 and new Wi-Fi binaries. The image also has a stack protector and light heap poisoning. If a function with a local array returns after an overrun of that array, the stack protector stops the firmware with a panic. If `free()` finds a damaged block border, heap poisoning stops it.
 8. **New endpoints and settings:** `GET /metrics` (Prometheus), syslog over UDP and SNTP time (Setup, "Syslog and time"). All are off or read-only by default.
 
-The [API documentation](api-v2.md) and [SAFETY.md](SAFETY.md) on this branch include these changes.
+The [API documentation](api.md) and [SAFETY.md](SAFETY.md) on this branch include these changes.
 
 ## Checks
 

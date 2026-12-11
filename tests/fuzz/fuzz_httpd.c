@@ -5,7 +5,8 @@
 //
 // Input: 4 knob bytes (see fuzz_read_knobs), then requests in the format of
 // fuzz_next_request(). The requests run one after the other on one device, so
-// the fuzzer can find bugs that need a sequence (power_on, then heartbeat).
+// the fuzzer can find bugs that need a sequence (heat, then a command at the old
+// revision).
 //
 // Invariants, in addition to the ones in fuzz_run():
 // - each target that reaches the heater is finite and in [0, max], and max <= 70,
@@ -401,12 +402,20 @@ size_t dc_evlog_snapshot(dc_evlog_entry_t *out, size_t max)
     return 1;
 }
 
-size_t dc_evlog_console_snapshot(char *out, size_t max)
+// The Bambu discovery of the setup page (dc_bambu.h).
+static bool s_scanning;
+esp_err_t dc_bambu_scan_start(void) { s_scanning = true; return ESP_OK; }
+bool dc_bambu_scanning(void) { return s_scanning; }
+
+int dc_bambu_discover_get(dc_bambu_found_t *out, int max)
 {
-    FUZZ_CHECK(max >= 1, "empty console buffer");
-    memset(out, 'x', max - 1);   // a full ring
-    out[max - 1] = '\0';
-    return max - 1;
+    FUZZ_CHECK(max >= 1, "empty discovery buffer");
+    memset(out, 0, sizeof *out);
+    snprintf(out->host, sizeof out->host, "192.168.1.20");
+    snprintf(out->serial, sizeof out->serial, "01P00A000000000");
+    snprintf(out->model, sizeof out->model, "C12");
+    snprintf(out->name, sizeof out->name, "P1S \"lab\"");
+    return 1;
 }
 
 // ---- ESP-IDF fakes ------------------------------------------------------------------------
@@ -498,10 +507,8 @@ static void device_reset(const fuzz_knobs_t *k)
     // A configured control token: then the auth header must match it.
     if (k->device[0] & 0x01) fuzz_nvs_put_str("ctl_token", "fuzz-token");
 
-    // State of pb_httpd.c from earlier inputs.
-    for (size_t i = 0; i < PB_REPLAY_ENTRIES; i++) s_replay.free_fn(s_replay.e[i].response);
-    memset(s_replay.e, 0, sizeof s_replay.e);
-    s_replay.next = 0;
+    // State of pb_httpd.c and pb_api_v3.c from earlier inputs.
+    s_scanning = false;
     for (size_t i = 0; i < PB_REPLAY_ENTRIES; i++) s_v3_replay.free_fn(s_v3_replay.e[i].response);
     memset(s_v3_replay.e, 0, sizeof s_v3_replay.e);
     s_v3_replay.next = 0;
@@ -513,15 +520,9 @@ static void device_reset(const fuzz_knobs_t *k)
     pb_policy_set_control_source(s_source);
     FUZZ_CHECK(pb_httpd_register((httpd_handle_t)1) == ESP_OK, "pb_httpd_register failed");
     static const char *const routes[] = {
-        "GET /api/v2/info", "GET /api/v2/state", "POST /api/v2/command",
-        "POST /api/v2/heartbeat", "GET /api/v2/events", "GET /api/v2/health",
-        "GET /settings", "POST /settings", "GET /api/v2/logs", "GET /api/v2/console",
-        "POST /api/v2/restart", "POST /api/v2/boot-inactive", "POST /api/v2/factory-reset",
-        "POST /api/v2/token", "GET /api/v2/calibration", "POST /api/v2/calibration",
-        "GET /api/v2/zones", "POST /api/v2/zones", "GET /api/v2/heater_method",
-        "POST /api/v2/heater_method", "GET /metrics",
+        "GET /metrics",
         // API v3: the operations of api/openapi.yaml, then the 404 routes.
-        "POST /api/v3/command", "GET /api/v3/events", "POST /api/v3/first-heat",
+        "GET /api/v3/bambu/discovered", "POST /api/v3/bambu/scan", "POST /api/v3/command", "GET /api/v3/events", "POST /api/v3/first-heat",
         "POST /api/v3/device/boot-inactive", "POST /api/v3/device/factory-reset",
         "POST /api/v3/device/restart", "GET /api/v3/info", "GET /api/v3/logs",
         "GET /api/v3/session", "POST /api/v3/session", "DELETE /api/v3/session",
@@ -580,6 +581,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
         pb_policy_get_snapshot(&before);
         bool armed = device_armed_now();
         unsigned mutations = fuzz_mutation_count();
+        bool was_scanning = s_scanning;
 
         fuzz_response_t resp;
         fuzz_run(route, &req, &resp);
@@ -596,15 +598,15 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
         if (resp.status >= 400 && resp.status < 500)
             FUZZ_CHECK(after.state_revision == before.state_revision,
                        "policy state changed, but the response is 4xx");
-        if (armed && (!strcmp(req.uri, "/api/v2/restart")
-                      || !strcmp(req.uri, "/api/v2/factory-reset")
-                      || !strcmp(req.uri, "/api/v2/boot-inactive")
-                      || !strncmp(req.uri, "/api/v3/device/", 15)))
+        if (armed && !strncmp(req.uri, "/api/v3/device/", 15))
             FUZZ_CHECK(fuzz_mutation_count() == mutations,
                        "maintenance action ran while the heater was armed");
         // A login needs the CSRF header, so a cross-site page gets no session.
         if (req.method == HTTP_POST && !strcmp(req.uri, "/api/v3/session") && !req.has_auth)
             FUZZ_CHECK(resp.status != 204, "a login with no X-DragonBreath-Auth got a session");
+        // A Bambu scan sends multicast on the LAN, so it needs the control auth.
+        if (req.method == HTTP_POST && !strcmp(req.uri, "/api/v3/bambu/scan") && !req.has_auth)
+            FUZZ_CHECK(s_scanning == was_scanning, "a Bambu scan with no X-DragonBreath-Auth started");
         // read_auth on with a token: a read with no credential never gets data.
         if (req.method == HTTP_GET && s_read_auth && !req.has_auth && !req.authorization[0]
                 && !req.cookie[0] && fuzz_token_set())

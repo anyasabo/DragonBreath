@@ -99,10 +99,17 @@ class RouteCheckTest(unittest.TestCase):
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("/api/v1/system/other", r.stdout + r.stderr)
 
-    def test_v2_routes_are_not_compared(self):
-        httpd = HTTPD + 'httpd_uri_t v2 = { .uri = "/api/v2/state", .method = HTTP_GET, .handler = x };\n'
+    def test_other_routes_are_not_compared(self):
+        httpd = HTTPD + 'httpd_uri_t diag = { .uri = "/diag", .method = HTTP_GET, .handler = x };\n'
         r = run(self.tree(httpd=httpd))
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def test_v2_route_fails(self):
+        # R3 removed API v2. A new /api/v2 route fails.
+        httpd = HTTPD + 'httpd_uri_t v2 = { .uri = "/api/v2/state", .method = HTTP_GET, .handler = x };\n'
+        r = run(self.tree(httpd=httpd))
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("GET /api/v2/state", r.stdout + r.stderr)
 
     def test_registration_that_the_check_cannot_read_fails(self):
         httpd = HTTPD + 'httpd_uri_t odd = {\n    .uri = "/api/v1/odd",\n    .method = HTTP_GET };\n'

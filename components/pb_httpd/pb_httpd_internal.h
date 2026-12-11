@@ -13,7 +13,7 @@
 const char *pb_httpd_boot_id(void);
 
 // Register the /api/v3 routes (pb_api_v3.c). pb_httpd_register() calls it after
-// the v2 routes.
+// the route /metrics.
 esp_err_t pb_api_v3_register(httpd_handle_t server);
 
 // The fault code of the heater latch. An out-of-range code gives emergency. The
@@ -24,16 +24,15 @@ pb_v3_fault_code_t pb_api_v3_fault_code(void);
 // and the metrics read it.
 void pb_api_v3_printer(pb_v3_printer_t *out, bool klipper_helper_present);
 
-// The auth check of the control token (the same check as v2). It counts a
-// wrong token for the lockout.
+// The auth check of the control token. It counts a wrong token for the lockout.
 pb_auth_result_t pb_httpd_auth_check(httpd_req_t *req);
 
-// Read the body (at most the v2 limit, with the v2 time limits) and parse it.
+// Read the body (at most PB_HTTPD_BODY_MAX bytes, with the time limits of a body
+// read) and parse it.
 // NULL if the body is empty, too long, slow or not JSON.
 cJSON *pb_httpd_recv_json(httpd_req_t *req);
 
-// One client limit for the event streams of v2 and v3. Take a slot before a
-// stream starts. false: the limit is full. Give the slot back at the end.
+// The client limit of the event stream. Take a slot before a stream starts. false: the limit is full. Give the slot back at the end.
 bool pb_httpd_sse_slot_take(void);
 void pb_httpd_sse_slot_give(void);
 

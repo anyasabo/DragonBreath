@@ -1185,6 +1185,53 @@ static void dump_device(const char *dir)
 
 // ---- dump --------------------------------------------------------------------------------
 
+// ---- the Bambu discovery (R3) ------------------------------------------------------------
+
+static dc_bambu_found_t k_found[2];
+
+static void make_found(void)
+{
+    memset(k_found, 0, sizeof k_found);
+    snprintf(k_found[0].host, sizeof k_found[0].host, "192.168.1.50");
+    snprintf(k_found[0].serial, sizeof k_found[0].serial, "01S00A000000001");
+    snprintf(k_found[0].model, sizeof k_found[0].model, "BL-P001");
+    snprintf(k_found[0].name, sizeof k_found[0].name, "X1C-Garage");
+    k_found[0].age_s = 2;
+    // A name with no NUL: the document has the first 31 bytes (the maxLength of the schema).
+    snprintf(k_found[1].host, sizeof k_found[1].host, "192.168.1.51");
+    snprintf(k_found[1].serial, sizeof k_found[1].serial, "01P00A000000002");
+    snprintf(k_found[1].model, sizeof k_found[1].model, "C12");
+    memset(k_found[1].name, 'N', sizeof k_found[1].name);
+    k_found[1].age_s = 40;
+}
+
+static void check_bambu(void)
+{
+    make_found();
+    cJSON *d = pb_v3_bambu_discovered_json(true, k_found, 2);
+    CHECK(d != NULL);
+    CHECK(cJSON_IsTrue(get(d, "scanning")));
+    const cJSON *printers = get(d, "printers");
+    CHECK(cJSON_GetArraySize(printers) == 2);
+    const cJSON *second = cJSON_GetArrayItem(printers, 1);
+    const cJSON *name = cJSON_GetObjectItemCaseSensitive(second, "name");
+    CHECK(cJSON_IsString(name) && strlen(name->valuestring) == sizeof k_found[1].name - 1);
+    cJSON_Delete(d);
+    // More printers than the limit: the document has the limit.
+    dc_bambu_found_t many[DC_BAMBU_DISCOVER_MAX + 1];
+    memset(many, 0, sizeof many);
+    d = pb_v3_bambu_discovered_json(false, many, DC_BAMBU_DISCOVER_MAX + 1);
+    CHECK(d != NULL && cJSON_GetArraySize(get(d, "printers")) == DC_BAMBU_DISCOVER_MAX);
+    cJSON_Delete(d);
+}
+
+static void dump_bambu(const char *dir)
+{
+    make_found();
+    write_doc(dir, "bambu_discovered", "scanning_empty", pb_v3_bambu_discovered_json(true, NULL, 0));
+    write_doc(dir, "bambu_discovered", "found", pb_v3_bambu_discovered_json(false, k_found, 1));
+}
+
 static void write_doc(const char *dir, const char *kind, const char *name, cJSON *o)
 {
     char path[512];
@@ -1219,6 +1266,7 @@ int main(int argc, char **argv)
     check_device();
     check_logs();
     check_session();
+    check_bambu();
 
     if (argc == 3 && strcmp(argv[1], "--dump") == 0) {
         if (mkdir(argv[2], 0755) != 0 && errno != EEXIST) { perror(argv[2]); return 2; }
@@ -1229,6 +1277,7 @@ int main(int argc, char **argv)
         dump_commands(argv[2]);
         dump_settings(argv[2]);
         dump_device(argv[2]);
+        dump_bambu(argv[2]);
     }
     if (s_fail) {
         fprintf(stderr, "pb_api_v3 host test: %d failures\n", s_fail);

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Host test for the replay cache of POST /api/v2/command (pb_httpd_replay.c).
+// Host test for the replay cache of POST /api/v3/command (pb_httpd_replay.c).
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

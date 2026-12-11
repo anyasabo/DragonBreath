@@ -358,9 +358,9 @@ jobs:
             build/sbom/*
             !build/sbom/.venv
 
-      # It reads the dc_ui page of managed_components/, which the build downloads.
-      - name: Check API v2 contract and shared dashboard ownership
-        run: mise run check:api-v2
+      # It reads the dc_portal.c of managed_components/, which the build downloads.
+      - name: Check the static contract of the product portal
+        run: mise run check:portal
 
       # The release profile (build-release/, as release.yml builds it) with
       # -fstack-usage (DB_STACK_USAGE): the .su files do not change the image.

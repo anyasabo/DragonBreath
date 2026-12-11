@@ -168,7 +168,7 @@ toggle. Fault airflow is always forced on regardless.
 
 ## Control API (port 80)
 
-Versioned JSON API — full contract in [`api-v2.md`](api-v2.md):
+Versioned JSON API — full contract in [`api.md`](api.md):
 
 - `GET /api/v2/info` · `state` · `health` · `logs` · `calibration` — identity,
   authoritative snapshot, diagnostics, event ring, calibration (no side effects).

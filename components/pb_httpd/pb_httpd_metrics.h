@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // GET /metrics — Prometheus text format 0.0.4. Unauthenticated and read-only,
-// like GET /api/v2/state. Private to pb_httpd.
+// like GET /api/v3/state. Private to pb_httpd.
 #pragma once
 #include "esp_http_server.h"
 

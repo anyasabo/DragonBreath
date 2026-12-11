@@ -76,7 +76,7 @@ paths:
       operationId: postCommand
       summary: Run a command.
       description: |
-        The same policy checks as `POST /api/v2/command`. v3 has no lease and no heartbeat: each heat run ends at a device deadline.
+        v3 has no lease and no heartbeat: each heat run ends at a device deadline.
 
         A retry with the same `actor.id` and `request_id` gets the first response again, if the state revision did not change. Else it gets 409 `revision_conflict`. `off` and `filter` run again: they are safe and idempotent.
       security:
@@ -105,7 +105,7 @@ paths:
       operationId: getEvents
       summary: A stream of the state (Server-Sent Events).
       description: |
-        A `state` event (with the revision as its `id`) at each revision change, and a `telemetry` event each 2 s. The data of each event is a `State` document. v2 and v3 streams share one client limit: 503 `busy` if the limit is full.
+        A `state` event (with the revision as its `id`) at each revision change, and a `telemetry` event each 2 s. The data of each event is a `State` document. The device has a limit of clients: 503 `busy` if the limit is full.
       security:
         - {}
         - {session: []}
@@ -145,7 +145,7 @@ paths:
       operationId: patchSettings
       summary: Change some settings.
       description: |
-        The body has only the settings to change. The device checks each field first: one bad field changes nothing, and the error is `invalid_setting` with `field`, `constraint` and `limit`. A lower `max_target_c` also lowers the follow range, as in v2.
+        The body has only the settings to change. The device checks each field first: one bad field changes nothing, and the error is `invalid_setting` with `field`, `constraint` and `limit`. A lower `max_target_c` also lowers the follow range.
       security:
         - controlHeader: []
         - {session: [], controlHeader: []}
@@ -236,6 +236,44 @@ paths:
         '403': {$ref: '#/components/responses/Error'}
         '429': {$ref: '#/components/responses/Error'}
         '500': {$ref: '#/components/responses/Error'}
+  /api/v3/bambu/scan:
+    post:
+      tags: [settings]
+      operationId: postBambuScan
+      summary: Start a search for Bambu printers on the LAN.
+      description: |
+        The search takes a few seconds. Then `GET /api/v3/bambu/discovered` gives the printers. A request during a search does not start a second search. The setup page uses it to fill the host and the serial of the Bambu LAN source. It moved from v2 in R3.
+      security:
+        - controlHeader: []
+        - {session: [], controlHeader: []}
+        - bearer: []
+      responses:
+        '200':
+          description: The search started, or a search runs now.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/BambuScan'}
+        '403': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/Error'}
+        '500': {$ref: '#/components/responses/Error'}
+  /api/v3/bambu/discovered:
+    get:
+      tags: [settings]
+      operationId: getBambuDiscovered
+      summary: The Bambu printers of the last search, the newest first.
+      security:
+        - {}
+        - {session: []}
+        - bearer: []
+        - controlHeader: []
+      responses:
+        '200':
+          description: The printers.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/BambuDiscovered'}
+        '403': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/Error'}
   /api/v3/session:
     get:
       tags: [auth]
@@ -763,7 +801,7 @@ components:
             - $ref: '#/components/schemas/AdviceCode'
     ResetReason:
       description: |
-        `esp_reset_reason()` of this boot, in its order. The same codes as the label `reason` of the metric `dragonbreath_reset_reason_info` and `reset_reason` of `/api/v2/info`.
+        `esp_reset_reason()` of this boot, in its order. The same codes as the label `reason` of the metric `dragonbreath_reset_reason_info`.
       type: string
       enum: [unknown, poweron, ext, sw, panic, int_wdt, task_wdt, wdt, deepsleep, brownout, sdio, usb, jtag, efuse, pwr_glitch, cpu_lockup]
     NextMode:
@@ -1006,7 +1044,7 @@ components:
         heater_method: {$ref: '#/components/schemas/HeaterMethodSetting'}
         read_auth:
           $ref: '#/components/schemas/BoolSetting'
-          description: If it is on and a token is set, each read of a product route (`/api/v2`, `/api/v3`, `/metrics`, `/settings`) needs a session or the token. Else the read gets 403 `auth_failed` or 429 `auth_locked`. Prometheus then needs the bearer token. The dragon-core portal pages and the `/api/v1` reads are not covered. With no token, the setting has no effect until a token is set.
+          description: If it is on and a token is set, each read of a product route (`/api/v3`, `/metrics`, `/diag`, `/km-config`) needs a session or the token. Else the read gets 403 `auth_failed` or 429 `auth_locked`. Prometheus then needs the bearer token. The dragon-core portal pages and the `/api/v1` reads are not covered. With no token, the setting has no effect until a token is set.
         ui:
           type: object
           additionalProperties: false
@@ -1104,6 +1142,32 @@ components:
         remove:
           type: array
           items: {type: string, minLength: 1, maxLength: 11}
+    BambuScan:
+      type: object
+      additionalProperties: false
+      required: [scanning]
+      properties:
+        scanning: {type: boolean, description: A search runs now.}
+    BambuPrinter:
+      type: object
+      additionalProperties: false
+      required: [host, serial, model, name, age_s]
+      properties:
+        host: {type: string, maxLength: 63, description: The IP address of the printer.}
+        serial: {type: string, maxLength: 31}
+        model: {type: string, maxLength: 23, description: 'The model code of the printer, for example `C12`.'}
+        name: {type: string, maxLength: 31, description: The name that the owner gave to the printer.}
+        age_s: {type: integer, minimum: 0, description: Seconds since the search found the printer.}
+    BambuDiscovered:
+      type: object
+      additionalProperties: false
+      required: [scanning, printers]
+      properties:
+        scanning: {type: boolean, description: A search runs now. Read again until it is false.}
+        printers:
+          type: array
+          maxItems: 8
+          items: {$ref: '#/components/schemas/BambuPrinter'}
     SessionRequest:
       type: object
       additionalProperties: false

@@ -23,3 +23,7 @@ void pb_v3_printer_from_bambu(const dc_bambu_status_t *bs, pb_v3_printer_t *out)
 // and DC_SRC_NONE has no printer. configured: the source has a host.
 void pb_v3_printer_from_link(dc_ctl_source_t source, bool configured, bool connected,
                              pb_v3_printer_t *out);
+
+// The document of GET /api/v3/bambu/discovered: {scanning, printers}. n is at most
+// DC_BAMBU_DISCOVER_MAX. NULL if an allocation failed.
+cJSON *pb_v3_bambu_discovered_json(bool scanning, const dc_bambu_found_t *found, unsigned n);

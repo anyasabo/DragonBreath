@@ -543,12 +543,12 @@ export function createHandlers(
 			}
 			return HttpResponse.json({ ok: true });
 		}),
-		http.post(`${origin}/api/v2/bambu/scan`, ({ request }) => {
-			if (!authorized(request)) return v1Error(403, 'authorization required');
+		http.post(`${origin}/api/v3/bambu/scan`, ({ request }) => {
+			if (!authorized(request)) return error(403, 'auth_failed');
 			bambuScans += 1;
 			return HttpResponse.json({ scanning: true });
 		}),
-		http.get(`${origin}/api/v2/bambu/discovered`, () =>
+		http.get(`${origin}/api/v3/bambu/discovered`, () =>
 			HttpResponse.json({
 				scanning: false,
 				printers:

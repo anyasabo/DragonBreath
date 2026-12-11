@@ -2607,6 +2607,28 @@ static void test_reset_reason_rule(void)
 
 // Fan only is a mode (the fan_only mode of a Home Assistant climate entity): the
 // blower runs, the heater never heats, and "off" stops it. It replaces a heat mode.
+// The automatic stop of a controller (the Klipper MQTT link drops, the printer
+// powers off) ends heat, and leaves fan only and its blower alone.
+static void test_end_heat_keeps_fan_only(void)
+{
+    reset_fixture();
+    CHECK(pb_policy_set_power_on(50.0f, DB_SOURCE_WEB, "web", 1, NULL) == PB_POLICY_OK);
+    pb_policy_end_heat(DB_SOURCE_WEB);
+    CHECK(snapshot().mode == PB_MODE_OFF);
+    CHECK(pb_policy_set_fan_only(DB_SOURCE_WEB) == PB_POLICY_OK);
+    uint32_t rev = snapshot().state_revision;
+    pb_policy_end_heat(DB_SOURCE_WEB);
+    pb_policy_tick();
+    pb_policy_snapshot_t snap = snapshot();
+    CHECK(snap.mode == PB_MODE_FAN_ONLY && snap.state_revision == rev);
+    CHECK(snap.effective_fan_percent == 100);
+    // Off has nothing to end: no new revision.
+    pb_policy_set_mode_off(DB_SOURCE_WEB);
+    rev = snapshot().state_revision;
+    pb_policy_end_heat(DB_SOURCE_WEB);
+    CHECK(snapshot().state_revision == rev);
+}
+
 static void test_fan_only_mode(void)
 {
     reset_fixture();
@@ -2740,6 +2762,7 @@ static void test_power_button_stops_fan_only(void)
 int main(void)
 {
     test_fan_only_mode();
+    test_end_heat_keeps_fan_only();
     test_fan_only_and_off_keep_the_cool_down();
     test_fan_only_with_a_fault();
     test_power_button_stops_fan_only();

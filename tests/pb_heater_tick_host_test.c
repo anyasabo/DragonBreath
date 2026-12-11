@@ -234,6 +234,15 @@ static void t_holding_comes_from_the_controller(void)
     sensors(49.5f, 80.0f); tick();
     pb_heater_get_telemetry(&tel);
     CHECK(tel.holding && relay() == 0);          // in the band, the intent stays off
+    // A new target: the state of a command response must not say "holding" for the
+    // old target. The next tick decides again.
+    CHECK(set_target(60.0f) == ESP_OK);
+    pb_heater_get_telemetry(&tel);
+    CHECK(!tel.holding);
+    CHECK(set_target(50.0f) == ESP_OK);
+    tick();
+    pb_heater_get_telemetry(&tel);
+    CHECK(tel.holding && relay() == 0);
     sensors(48.9f, 80.0f); tick();
     pb_heater_get_telemetry(&tel);
     CHECK(!tel.holding && relay() == 1);         // below the band: it heats again

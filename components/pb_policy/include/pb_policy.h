@@ -339,6 +339,13 @@ pb_policy_result_t pb_policy_start_drying(
 // OFF is deliberately unconditional: stale state must never prevent a caller
 // from making the device safer.
 void pb_policy_set_mode_off(db_source_t source);
+
+// The automatic stop of a controller link (Klipper MQTT: the link drops, the
+// lease ends, the printer powers off): OFF only if a heat mode (AUTO, Manual,
+// Dry) is on. Fan only and OFF stay, with no new revision: they have no heat,
+// and a person started fan only for the air. An explicit `off` command uses
+// pb_policy_set_mode_off().
+void pb_policy_end_heat(db_source_t source);
 void pb_policy_stop_drying(db_source_t source);
 
 // Mode FAN_ONLY: the blower runs and the heater never heats. It replaces the

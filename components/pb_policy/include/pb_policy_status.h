@@ -27,8 +27,10 @@ pb_policy_status_t pb_policy_status(const pb_policy_snapshot_t *s,
 
 // The temperature that the controller regulates on, and its source: the printer
 // value (control_chamber_c) if it is finite, else the chamber sensor of the
-// heater. The same selection as pb_heater_pid_process_variable(). NAN if the
-// chamber sensor has no reading. The v3 state, the metrics and Home Assistant
+// heater. The same source as pb_heater_pid_process_variable(). For the chamber
+// sensor, the value is the smoothed reading of the snapshot: the controller uses
+// the instantaneous reading, so the two can differ by a few tenths of a degree.
+// NAN if the chamber sensor has no reading. The v3 state, the metrics and Home Assistant
 // use it.
 float pb_policy_regulation_c(const pb_policy_snapshot_t *s, pb_v3_regulation_source_t *source);
 

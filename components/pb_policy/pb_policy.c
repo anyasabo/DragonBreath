@@ -916,6 +916,15 @@ void pb_policy_set_mode_off(db_source_t source)
     wake_control_task();
 }
 
+void pb_policy_end_heat(db_source_t source)
+{
+    if (!s_lock) return;
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    if (s.mode != PB_MODE_OFF && s.mode != PB_MODE_FAN_ONLY) set_off_locked(source);
+    xSemaphoreGive(s_lock);
+    wake_control_task();
+}
+
 // #72: stop a manual run *as a run* (the on-device On-button toggle-off) — revert
 // to AUTO "waiting" if this run was a one-off override of AUTO, else OFF. This is
 // NOT the master-OFF path; the Power button and the `off` command stay hard OFF.
@@ -1670,6 +1679,7 @@ void pb_policy_get_snapshot(pb_policy_snapshot_t *out)
 {
     if (!out) return;
     memset(out, 0, sizeof *out);
+    out->control_chamber_c = NAN;   // the zero value would mean "the printer, 0 C"
     if (!s_lock) return;
 
     int64_t now = esp_timer_get_time();

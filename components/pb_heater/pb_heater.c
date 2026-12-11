@@ -268,6 +268,9 @@ esp_err_t pb_heater_set_target_c(float target_c)
     if ((s_latched_off || s_inhibited) && target_c > 0.0f) {
         r = ESP_ERR_INVALID_STATE;       // never queue heat behind a fault/inhibit
     } else {
+        // "holding" was for the old target. The next tick decides again, so a
+        // command response does not say "holding" for a new target.
+        if (target_c != s_target_c) s_holding = false;
         s_target_c = target_c;
     }
     taskEXIT_CRITICAL(&s_mux);

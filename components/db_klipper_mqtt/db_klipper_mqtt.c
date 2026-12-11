@@ -147,7 +147,8 @@ static void start_heat(float target_c)
 
 static void stop_heat(bool comms_lost)
 {
-    pb_policy_set_mode_off(DB_SOURCE_WEB);
+    // Ends heat only: a fan-only run of the page or of Home Assistant stays.
+    pb_policy_end_heat(DB_SOURCE_WEB);
     xSemaphoreTake(s_lock, portMAX_DELAY);
     s_have_lease = false;
     s_status.engaged = false;

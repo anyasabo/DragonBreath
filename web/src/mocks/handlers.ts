@@ -69,6 +69,11 @@ function warm(state: State): State {
 	const heats = next.heater.demand && target > 0;
 	step(next.sensors.chamber, heats ? target : 24.3, 0.05);
 	step(next.sensors.ptc, heats ? 95 : 30, 0.2);
+	// The heater sensor regulates: the regulation value follows it. A fixture with the printer
+	// value (auto_holding) keeps its value.
+	if (next.heater.regulation.source === 'chamber_sensor') {
+		next.heater.regulation.temperature_c = next.sensors.chamber.temperature_c;
+	}
 	return next;
 }
 

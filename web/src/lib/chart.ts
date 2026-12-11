@@ -35,7 +35,9 @@ export function addSample(list: readonly Sample[], doc: State, now: number): Sam
 	const sample: Sample = {
 		t: now,
 		boot: doc.boot_id,
-		chamber: reading(doc.sensors.chamber),
+		// The regulation temperature, as the chamber value of the status card: it is the value
+		// that the controller compares with the target line.
+		chamber: doc.heater.regulation.temperature_c,
 		target: doc.target.source === 'none' || c === null || c <= 0 ? null : c,
 		ptc: reading(doc.sensors.ptc)
 	};

@@ -19,7 +19,7 @@ lockfile = true
 node = "26.14.0"
 # The Python of the Python tests and of the pipx tools (gcovr). mise installs pipx tools only with its own Python.
 python = "3.15.2"
-uv = "0.13.13"
+uv = "0.13.15"
 "github:oasdiff/oasdiff" = "1.42.0"
 "npm:@redocly/cli" = "2.87.0"
 "pipx:gcovr" = "8.9"

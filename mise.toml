@@ -28,7 +28,7 @@ uv = "0.13.13"
 # The Prusa Connect Local module (integrations/connect-local). Its go.mod has the minimum Go
 # version (the one of the Prusa Connect SDK). This pin is the toolchain.
 go = "1.27.4"
-"aqua:golangci/golangci-lint" = "2.15.0"
+"aqua:golangci/golangci-lint" = "2.16.0"
 
 [tasks.build]
 description = "Build the UI, then the firmware (dev profile)"

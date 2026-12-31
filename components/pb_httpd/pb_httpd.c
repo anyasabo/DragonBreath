@@ -19,7 +19,7 @@
 #include "esp_netif.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
-#include "lwip/sockets.h"   // getsockname() of request_on_setup_ap()
+#include "lwip/sockets.h"   // getsockname(), getpeername()
 #include <stdio.h>
 #include <string.h>
 
@@ -391,6 +391,24 @@ static bool s_stream_started;
 
 void pb_httpd_stream_started(void) { s_stream_started = true; }
 
+// Log a failed send with the address of the client, to find a client that does not read its
+// event stream. errno 11 (EAGAIN) is a full send buffer for send_wait_timeout. After a reset,
+// the socket has no peer: then the address is "unknown".
+static void log_send_error(int sockfd, int err)
+{
+    struct sockaddr_storage peer = {0};
+    socklen_t len = sizeof peer;
+    char addr[INET6_ADDRSTRLEN] = "unknown";
+    if (getpeername(sockfd, (struct sockaddr *)&peer, &len) == 0) {
+        // The server listens on IPv6, so an IPv4 client shows as ::FFFF:a.b.c.d.
+        const void *ip = peer.ss_family == AF_INET
+            ? (const void *)&((const struct sockaddr_in *)&peer)->sin_addr
+            : (const void *)&((const struct sockaddr_in6 *)&peer)->sin6_addr;
+        inet_ntop(peer.ss_family, ip, addr, sizeof addr);
+    }
+    ESP_LOGW(TAG, "send failed: client=%s errno=%d", addr, err);
+}
+
 // The send function of a socket with a route of pb_httpd_register_route(). It is the body
 // of httpd_default_send() and httpd_sock_err() of ESP-IDF v6.1.1 (httpd_txrx.c L776-810),
 // which ESP-IDF does not export, plus the status capture. If a TLS server comes, this
@@ -406,8 +424,9 @@ static int status_capture_send(httpd_handle_t hd, int sockfd, const char *buf, s
                                             sockfd, buf, len, ret);
     if (next != cur) __atomic_store_n(&s_resp_status, next, __ATOMIC_RELAXED);
     if (ret >= 0) return ret;
-    ESP_LOGW(TAG, "error in send : %d", errno);
-    switch (errno) {
+    const int err = errno;   // getpeername() can change errno
+    log_send_error(sockfd, err);
+    switch (err) {
     case EAGAIN:
     case EINTR:
         return HTTPD_SOCK_ERR_TIMEOUT;

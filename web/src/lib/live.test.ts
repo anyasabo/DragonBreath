@@ -23,7 +23,7 @@ function doc(revision: number, boot = 'boot-a', chamber = 24.3): State {
 }
 
 /** A store with a fake stream and a fake poll. */
-function setup(pollResults: PollResult[] = []) {
+function setup(pollResults: (PollResult | Promise<PollResult>)[] = []) {
 	const streams: { handlers: StreamHandlers; closed: boolean }[] = [];
 	const polls: number[] = [];
 	const snaps: LiveSnapshot[] = [];
@@ -218,5 +218,125 @@ describe('the live state', () => {
 		expect(stream().closed).toBe(true);
 		await vi.advanceTimersByTimeAsync(STALE_MS * 10);
 		expect(polls).toHaveLength(0);
+	});
+
+	test('a hidden page closes the stream, and a visible page opens it again', async () => {
+		const { live, streams, stream, polls } = setup();
+		live.start();
+		stream().handlers.onDoc(doc(7));
+		live.setVisible(false);
+		expect(stream().closed).toBe(true);
+		await vi.advanceTimersByTimeAsync(STALE_MS * 10);
+		expect(polls).toHaveLength(0);
+		expect(streams).toHaveLength(1);
+		live.setVisible(true);
+		expect(streams).toHaveLength(2);
+		expect(stream().closed).toBe(false);
+	});
+
+	test('after a long time hidden, the old values are "Last known", not online', async () => {
+		const { live, stream } = setup();
+		live.start();
+		stream().handlers.onDoc(doc(7));
+		const since = Date.now();
+		live.setVisible(false);
+		await vi.advanceTimersByTimeAsync(STALE_MS);
+		live.setVisible(true);
+		expect(live.snapshot.connection).toEqual({ kind: 'stale', since });
+		stream().handlers.onDoc(doc(8));
+		expect(live.snapshot.connection).toEqual({ kind: 'online' });
+	});
+
+	test('after a short time hidden, the values stay online', async () => {
+		const { live, stream } = setup();
+		live.start();
+		stream().handlers.onDoc(doc(7));
+		live.setVisible(false);
+		await vi.advanceTimersByTimeAsync(STALE_MS - 1);
+		live.setVisible(true);
+		expect(live.snapshot.connection).toEqual({ kind: 'online' });
+	});
+
+	test('a page that starts hidden opens no stream until it shows', () => {
+		const { live, streams } = setup();
+		live.setVisible(false);
+		live.start();
+		expect(streams).toHaveLength(0);
+		live.setVisible(true);
+		expect(streams).toHaveLength(1);
+	});
+
+	test('a hidden page does not poll, also after a command or "Try again"', async () => {
+		const { live, streams, stream, polls } = setup();
+		live.start();
+		stream().handlers.onDoc(doc(7));
+		live.setVisible(false);
+		expect(live.apply(doc(8))).toBe(true);
+		live.retryNow();
+		await vi.advanceTimersByTimeAsync(STALE_MS * 3);
+		expect(polls).toHaveLength(0);
+		expect(streams).toHaveLength(1);
+	});
+
+	test('a poll that ends while the page is hidden opens no stream', async () => {
+		const { live, streams } = setup([{ ok: true, doc: doc(7) }]);
+		live.start();
+		live.retryNow();
+		live.setVisible(false);
+		await vi.advanceTimersByTimeAsync(0);
+		expect(streams).toHaveLength(1);
+	});
+
+	test('setVisible with the same value does not open a second stream', () => {
+		const { live, streams } = setup();
+		live.start();
+		live.setVisible(true);
+		expect(streams).toHaveLength(1);
+	});
+
+	test('a stopped store opens no stream when the page shows', () => {
+		const { live, streams } = setup();
+		live.start();
+		live.setVisible(false);
+		live.stop();
+		live.setVisible(true);
+		expect(streams).toHaveLength(1);
+	});
+
+	test('after a short time hidden, silence makes the values stale at STALE_MS, not later', async () => {
+		const { live, stream } = setup();
+		live.start();
+		stream().handlers.onDoc(doc(7));
+		live.setVisible(false);
+		await vi.advanceTimersByTimeAsync(STALE_MS - 500);
+		live.setVisible(true);
+		await vi.advanceTimersByTimeAsync(500);
+		expect(live.snapshot.connection.kind).not.toBe('online');
+	});
+
+	test.each<[string, PollResult]>([
+		['failed', { ok: false, status: 0, error: null }],
+		['good', { ok: true, doc: doc(7, 'boot-a', 99) }]
+	])('a %s poll from before the page was hidden changes nothing', async (_name, result) => {
+		let answer: (r: PollResult) => void = () => undefined;
+		const old = new Promise<PollResult>((resolve) => {
+			answer = resolve;
+		});
+		const { live, streams, stream, polls } = setup([old]);
+		live.start();
+		live.retryNow();
+		live.setVisible(false);
+		live.setVisible(true);
+		stream().handlers.onDoc(doc(7));
+		const open = streams.length;
+		answer(result);
+		await vi.advanceTimersByTimeAsync(0);
+		expect(live.snapshot.connection).toEqual({ kind: 'online' });
+		expect(live.snapshot.doc?.sensors.chamber.temperature_c).toBe(24.3);
+		expect(streams).toHaveLength(open);
+		expect(stream().closed).toBe(false);
+		// The old poll does not block a new one.
+		live.retryNow();
+		expect(polls).toHaveLength(2);
 	});
 });

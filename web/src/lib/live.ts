@@ -8,6 +8,10 @@
 //   samples of the chart.
 // - After STALE_MS with no document, the values are "Last known". The store closes the stream
 //   and polls GET /api/v3/state with a back-off. A poll that works opens the stream again.
+// - A hidden page has no stream and no poll (setVisible). Each stream uses about 8 KB of the
+//   RAM of the heater and one of its 2 stream slots. A phone or a laptop that sleeps does not
+//   read its stream, and the data for it stays in the RAM of the heater. The chart has a gap
+//   for that time.
 // The store has no framework code, so that the unit tests run it with fake timers.
 import type { Schemas } from '../api/client';
 import { addSample, type Sample } from './chart';
@@ -63,7 +67,10 @@ export class LiveState {
 	#pollTimer: ReturnType<typeof setTimeout> | undefined;
 	#failedPolls = 0;
 	#polling = false;
-	#stopped = true;
+	/** The current poll. A poll from before a pause has an old number: its result has no effect. */
+	#pollId = 0;
+	#started = false;
+	#visible = true;
 	#streamId = 0;
 	/** Streams in a row that closed before their first document. */
 	#streamFailures = 0;
@@ -78,16 +85,53 @@ export class LiveState {
 		return this.#snap;
 	}
 
+	/** The store reads the device: it is started and the page is visible. */
+	get #running(): boolean {
+		return this.#started && this.#visible;
+	}
+
 	start(): void {
-		this.#stopped = false;
-		this.#openStream();
+		this.#started = true;
+		if (this.#running) this.#openStream();
 	}
 
 	stop(): void {
-		this.#stopped = true;
+		this.#started = false;
+		this.#pause();
+	}
+
+	/** The page shows or hides (the Page Visibility API). */
+	setVisible(visible: boolean): void {
+		if (visible === this.#visible) return;
+		this.#visible = visible;
+		if (!visible) {
+			this.#pause();
+			return;
+		}
+		if (!this.#running) return;
+		this.#markStale();
+		this.#openStream();
+		// The values that still show as online go stale at STALE_MS after their document.
+		const { connection, receivedAt } = this.#snap;
+		if (connection.kind === 'online' && receivedAt !== null) {
+			this.#armWatchdog(STALE_MS - (this.#deps.now() - receivedAt));
+		}
+	}
+
+	#pause(): void {
 		this.#closeStream();
 		clearTimeout(this.#watchdog);
 		clearTimeout(this.#pollTimer);
+		this.#pollId += 1;
+		this.#polling = false;
+	}
+
+	/** Values that are STALE_MS old or older are the last known, not online. */
+	#markStale(): void {
+		const since = this.#snap.receivedAt;
+		if (since === null || this.#snap.connection.kind !== 'online') return;
+		if (this.#deps.now() - since < STALE_MS) return;
+		this.#set({ ...this.#snap, connection: { kind: 'stale', since } });
 	}
 
 	/**
@@ -113,7 +157,7 @@ export class LiveState {
 
 	/** Poll now, for example after a sign-in or a tap on "Try again". */
 	retryNow(): void {
-		if (this.#stopped) return;
+		if (!this.#running) return;
 		this.#closeStream();
 		clearTimeout(this.#pollTimer);
 		void this.#poll();
@@ -124,11 +168,12 @@ export class LiveState {
 		this.#listener(next);
 	}
 
-	#armWatchdog(): void {
+	#armWatchdog(delay = STALE_MS): void {
 		clearTimeout(this.#watchdog);
+		if (!this.#running) return;
 		this.#watchdog = setTimeout(() => {
 			this.#onSilence();
-		}, STALE_MS);
+		}, delay);
 	}
 
 	#openStream(): void {
@@ -179,18 +224,16 @@ export class LiveState {
 		}, delay);
 	}
 
-	/** STALE_MS with no document: the values are the last known. */
+	/** STALE_MS with no document. */
 	#onSilence(): void {
-		const since = this.#snap.receivedAt;
-		if (since !== null && this.#snap.connection.kind === 'online') {
-			this.#set({ ...this.#snap, connection: { kind: 'stale', since } });
-		}
+		this.#markStale();
 		this.retryNow();
 	}
 
 	async #poll(): Promise<void> {
 		if (this.#polling) return;
 		this.#polling = true;
+		const id = ++this.#pollId;
 		clearTimeout(this.#watchdog);
 		let r: PollResult;
 		try {
@@ -198,10 +241,9 @@ export class LiveState {
 		} catch {
 			// A bug, not the device: count it as a failed poll, so that the polls go on.
 			r = { ok: false, status: 0, error: null };
-		} finally {
-			this.#polling = false;
 		}
-		if (this.#stopped) return;
+		if (id !== this.#pollId) return;
+		this.#polling = false;
 		if (r.ok) {
 			this.#failedPolls = 0;
 			this.apply(r.doc);

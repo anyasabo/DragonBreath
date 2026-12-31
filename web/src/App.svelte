@@ -25,6 +25,7 @@
 	});
 	let snap: LiveSnapshot = $state.raw(live.snapshot);
 	setLive(live);
+	live.setVisible(document.visibilityState === 'visible');
 	live.start();
 	loadDisplayUnit();
 
@@ -40,10 +41,13 @@
 		bootId = id;
 	});
 
-	// A phone keeps the tab in the background for hours. When it shows again, read the session
-	// again: another client can have ended it.
+	// A phone keeps the tab in the background for hours. A hidden page closes its event stream.
+	// When it shows again, it opens the stream and reads the session again: another client can
+	// have ended the session.
 	function onVisibility(): void {
-		if (document.visibilityState === 'visible') void loadSession();
+		const visible = document.visibilityState === 'visible';
+		live.setVisible(visible);
+		if (visible) void loadSession();
 	}
 
 	// The setup access point serves the page: the Dashboard shows the setup steps first (F7).
